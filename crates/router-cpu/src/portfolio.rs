@@ -198,6 +198,9 @@ pub fn route_board_with_constraints(
             allow_via_in_pad: cfg.allow_via_in_pad,
             enable_crosstalk_halo: cfg.enable_crosstalk_halo,
             enable_return_vias: cfg.enable_return_vias,
+            enable_window_opt: cfg.enable_window_opt,
+            focus_windows: cfg.focus_windows.clone(),
+            window_ranker_url: cfg.window_ranker_url.clone(),
         }
     };
 

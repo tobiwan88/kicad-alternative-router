@@ -420,8 +420,18 @@ def run_server(host: str, port: int, mode: str, model_id: str | None, adapter: s
             if self.path not in ("/policy", "/rank-windows"):
                 self._send_json(404, {"error": "not found"})
                 return
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length)
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except (TypeError, ValueError):
+                self._send_json(400, {"error": "invalid Content-Length"})
+                return
+            if length < 0:
+                self._send_json(400, {"error": "invalid Content-Length"})
+                return
+            if length > 16 * 1024 * 1024:
+                self._send_json(413, {"error": "request body too large"})
+                return
+            raw = self.rfile.read(length) if length else b""
             try:
                 req = json.loads(raw.decode("utf-8"))
                 if self.path == "/rank-windows":

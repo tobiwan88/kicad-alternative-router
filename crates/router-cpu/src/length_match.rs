@@ -333,7 +333,9 @@ fn build_meander_chain(
         } else {
             ((i + 1) as f64 + 0.5) * span - bw * 0.5 - margin // next bump's t0 - margin
         };
-        ch_b = ch_b.min(t0 - prev_limit).min(next_limit - t1);
+        ch_b = ch_b
+            .min((t0 - prev_limit) * 0.5)
+            .min((next_limit - t1) * 0.5);
         if ch_b < 10_000.0 {
             return None;
         }
@@ -990,5 +992,33 @@ mod tests {
             g1
         );
         assert!(drc.check_all().is_empty(), "meanders must stay DRC clean");
+    }
+
+    #[test]
+    fn adjacent_meander_bumps_have_non_overlapping_baseline() {
+        let seg = SegmentIR {
+            net_id: 1,
+            layer_idx: 0,
+            width_nm: 200_000,
+            ax_nm: 2_000_000,
+            ay_nm: 10_000_000,
+            bx_nm: 4_600_000,
+            by_nm: 10_000_000,
+        };
+        let chain = build_meander_chain(&seg, 2, 800_000, 1.0, 900_000).expect("tight chain");
+        let mut verts: Vec<(i64, i64)> = vec![(chain[0].ax_nm, chain[0].ay_nm)];
+        for s in &chain {
+            verts.push((s.bx_nm, s.by_nm));
+        }
+        let baseline_xs: Vec<i64> = verts
+            .iter()
+            .filter(|v| v.1 == seg.ay_nm)
+            .map(|v| v.0)
+            .collect();
+        assert!(baseline_xs.len() >= 6, "baseline {baseline_xs:?}");
+        assert!(
+            baseline_xs.windows(2).all(|w| w[0] < w[1]),
+            "adjacent chamfers must not cross: {baseline_xs:?}"
+        );
     }
 }

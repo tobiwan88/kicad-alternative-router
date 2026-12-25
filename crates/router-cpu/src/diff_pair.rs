@@ -1006,7 +1006,9 @@ pub fn route_diff_pairs(
             let plen_nm: f64 = pos_segs.iter().map(seg_len_nm).sum();
             let nlen_nm: f64 = neg_segs.iter().map(seg_len_nm).sum();
             let thresh_nm = (dp.width_nm + dp.gap_nm + 150_000) as f64;
-            let coupled = coupled_length_fraction(&pos_segs, &neg_segs, thresh_nm) >= 0.5;
+            let coupled = coupled_length_fraction(&pos_segs, &neg_segs, thresh_nm)
+                .min(coupled_length_fraction(&neg_segs, &pos_segs, thresh_nm))
+                >= 0.5;
             let mut vias_per_leg = drc
                 .vias
                 .iter()
@@ -1418,5 +1420,120 @@ mod tests {
             "stripline routing must be DRC clean: {:?}",
             viols
         );
+    }
+
+    #[test]
+    fn asymmetric_fixed_pair_is_not_coupled() {
+        let mk_pad = |id: usize, net_id: NetId, x_nm: i64, y_nm: i64| PadIR {
+            id,
+            reference: "U1".into(),
+            pad_num: format!("{id}"),
+            net_id,
+            x_nm,
+            y_nm,
+            layer_mask: 0b11,
+            shape: PadShape::Circle,
+            hx_nm: 300_000,
+            hy_nm: 300_000,
+            corner_r_nm: 300_000,
+            angle_deg: 0.0,
+            is_through_hole: true,
+            drill_nm: 300_000,
+            bound_r_nm: 300_000,
+        };
+        let mk_seg = |net_id: NetId, a: (i64, i64), b: (i64, i64)| SegmentIR {
+            net_id,
+            layer_idx: 0,
+            width_nm: 150_000,
+            ax_nm: a.0,
+            ay_nm: a.1,
+            bx_nm: b.0,
+            by_nm: b.1,
+        };
+        let board = BoardIR {
+            name: "asym_dp".into(),
+            layers: (0..2)
+                .map(|i| LayerIR {
+                    index: i,
+                    name: if i == 0 { "F.Cu".into() } else { "B.Cu".into() },
+                    is_power_plane: false,
+                })
+                .collect(),
+            outline_nm: vec![
+                (0, 0),
+                (30_000_000, 0),
+                (30_000_000, 20_000_000),
+                (0, 20_000_000),
+            ],
+            bbox_nm: (0, 0, 30_000_000, 20_000_000),
+            rules: DesignRules::default(),
+            netclasses: vec![NetClassIR {
+                id: 0,
+                name: "Default".into(),
+                width_nm: 150_000,
+                clearance_nm: 150_000,
+                via_def_idx: 0,
+            }],
+            nets: vec![
+                NetIR {
+                    id: 1,
+                    name: "DP".into(),
+                    class_id: 0,
+                    width_nm: 150_000,
+                    clearance_nm: 150_000,
+                    via_def_idx: 0,
+                    pad_ids: vec![0, 2],
+                },
+                NetIR {
+                    id: 2,
+                    name: "DN".into(),
+                    class_id: 0,
+                    width_nm: 150_000,
+                    clearance_nm: 150_000,
+                    via_def_idx: 0,
+                    pad_ids: vec![1, 3],
+                },
+            ],
+            pads: vec![
+                mk_pad(0, 1, 2_000_000, 10_000_000),
+                mk_pad(1, 2, 2_000_000, 9_700_000),
+                mk_pad(2, 1, 18_000_000, 10_000_000),
+                mk_pad(3, 2, 18_000_000, 9_700_000),
+            ],
+            keepouts: vec![],
+            planes: vec![],
+            via_defs: vec![DsnViaDef {
+                name: "V".into(),
+                diameter_nm: 500_000,
+                drill_nm: 300_000,
+                layers: vec!["F.Cu".into(), "B.Cu".into()],
+            }],
+            dominant_inner_plane_net: vec![None, None],
+            ref_pad_pair_clearance_nm: HashMap::new(),
+            stackup: StackupIR::default_fr4(&["F.Cu".into(), "B.Cu".into()]),
+            fixed_segments: vec![
+                mk_seg(1, (2_000_000, 10_000_000), (4_000_000, 10_000_000)),
+                mk_seg(2, (2_000_000, 9_700_000), (4_000_000, 9_700_000)),
+                mk_seg(2, (4_000_000, 5_000_000), (14_000_000, 5_000_000)),
+            ],
+            fixed_vias: vec![],
+        };
+        let grid = RoutingGrid::build(&board, 125_000);
+        let mut constraints = CompiledConstraints::empty(&board);
+        constraints.diff_pairs = vec![CompiledDiffPair {
+            name: "DP".into(),
+            pos_net: 1,
+            neg_net: 2,
+            width_nm: 150_000,
+            gap_nm: 150_000,
+            max_skew_nm: 250_000,
+            allowed_layer_mask: 0b11,
+            preferred_layer_mask: 0b11,
+        }];
+        let mut drc = DrcEngine::new(&board);
+        let (results, _) =
+            route_diff_pairs(&board, &grid, &mut drc, &constraints, |_, _, _| true, 100);
+        assert_eq!(results.len(), 1, "{results:?}");
+        assert!(!results[0].coupled, "asymmetric pair: {:?}", results[0]);
     }
 }

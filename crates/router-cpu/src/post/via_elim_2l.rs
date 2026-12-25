@@ -76,6 +76,7 @@ pub(crate) fn eliminate_unnecessary_vias_2l(
                 Some(layer_only),
                 smd_via_pen,
                 false,
+                true,
             ) {
                 if !vias.is_empty() {
                     continue;

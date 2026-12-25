@@ -9,6 +9,8 @@ use drc_check::DrcEngine;
 use grid_core::BoardIR;
 use grid_core::CompiledConstraints;
 use grid_core::RoutingGrid;
+use policy_api::WindowRanker;
+use router_metal::MetalBackend;
 use std::time::Instant;
 
 pub(crate) struct FinalizeArgs<'a, 'd> {
@@ -41,6 +43,8 @@ pub(crate) struct FinalizeArgs<'a, 'd> {
     pub(crate) threads_used: usize,
     pub(crate) via_cost: u32,
     pub(crate) smd_via_pen_pf: u32,
+    pub(crate) metal_backend: Option<&'a mut MetalBackend>,
+    pub(crate) window_ranker: &'a dyn WindowRanker,
 }
 
 pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
@@ -66,14 +70,16 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
         skipped_already_connected,
         pf_iters,
         t_pf,
-        metal_batches,
-        metal_ms,
+        mut metal_batches,
+        mut metal_ms,
         used_rayon,
         t_arm_start,
         t_grid,
         threads_used,
         via_cost,
         smd_via_pen_pf,
+        metal_backend,
+        window_ranker,
     } = args;
     use crate::config::round2;
     use crate::config::ConstraintReport;
@@ -81,7 +87,6 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
     use crate::config::RouteResult;
     use crate::geometry::deduplicate_vias;
     use crate::geometry::final_connectivity_rescue;
-    use crate::geometry::merge_collinear_segments;
     use crate::post::compute_thermal_and_split_risk;
     use crate::post::eliminate_unnecessary_vias_2l;
     use crate::post::polish_via_in_pad_thermals;
@@ -189,48 +194,18 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
     //   1. `prune_short_hop_vias_ml` already ran above (3L+ boards).
     //   2. Merge collinear & normalize mutable segments into `drc`
     //      (preserving `fixed_seg_count` / `fixed_via_count` via clear_routes).
-    //   3. Chamfer acute angles BEFORE Phase D, so length matching measures
+    //   3. Final connectivity rescue, then window optimization BEFORE
+    //      acute-angle polish & Phase D (window-opt must never invalidate
+    //      acute chamfers or length-match meanders).
+    //   4. Chamfer acute angles BEFORE Phase D, so length matching measures
     //      true post-chamfer copper (meanders already use 45°-chamfered
     //      135° corners, so they need no second acute pass).
-    //   4. Phase D length matching on the normalized, chamfered geometry.
-    //   5. Normalize/merge again (without re-running acute-angle elimination
+    //   5. Phase D length matching on the normalized, chamfered geometry.
+    //   6. Normalize/merge again (without re-running acute-angle elimination
     //      on length-matched traces), then return-path vias.
     let fsc = drc.fixed_seg_count;
     let fvc = drc.fixed_via_count;
-    {
-        let mut_segs: Vec<SegmentIR> = drc.segs[fsc..].iter().filter_map(|s| s.clone()).collect();
-        let cur_vias: Vec<ViaIR> =
-            deduplicate_vias(drc.vias[fvc..].iter().filter_map(|v| v.clone()).collect());
-        let merged_segs =
-            crate::length_match::normalize_and_dedup_segments(merge_collinear_segments(mut_segs));
-        drc.clear_routes();
-        for s in merged_segs {
-            drc.add_segment(s);
-        }
-        for v in cur_vias {
-            drc.add_via(v);
-        }
-    }
-    let acute_angles_fixed = crate::polish::eliminate_acute_angles(board, drc, &exempt_diff_nets);
-    let length_match_results = if !lm_groups.is_empty() {
-        crate::length_match::apply_length_matching(board, drc, &lm_groups)
-    } else {
-        Vec::new()
-    };
-
-    // Re-normalize after Phase D (no second acute-angle pass), then return vias.
-    let mut_segs: Vec<SegmentIR> = drc.segs[fsc..].iter().filter_map(|s| s.clone()).collect();
-    let cur_vias: Vec<ViaIR> =
-        deduplicate_vias(drc.vias[fvc..].iter().filter_map(|v| v.clone()).collect());
-    let merged_segs =
-        crate::length_match::normalize_and_dedup_segments(merge_collinear_segments(mut_segs));
-    drc.clear_routes();
-    for s in merged_segs {
-        drc.add_segment(s);
-    }
-    for v in cur_vias {
-        drc.add_via(v);
-    }
+    super::route_norm::normalize_routes(drc, fsc, fvc);
     let _rescue_bridges = final_connectivity_rescue(
         board,
         grid,
@@ -240,6 +215,41 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
         via_cost,
         main_scratch,
     );
+    let (window_opt_windows_tried, window_opt_accepted, window_opt_ms) = if cfg.enable_window_opt {
+        let t_wo = Instant::now();
+        let wo_config = crate::window_opt::WindowOptConfig {
+            max_windows: 12,
+            max_elapsed_ms: 1800,
+            allow_via_in_pad: cfg.allow_via_in_pad,
+        };
+        let wo_stats = crate::window_opt::run_window_optimizer(
+            board,
+            grid,
+            drc,
+            tap_ports,
+            constraints,
+            metal_backend,
+            &wo_config,
+            &cfg.focus_windows,
+            window_ranker,
+        );
+        metal_batches += wo_stats.metal_batches;
+        metal_ms += wo_stats.metal_ms;
+        (
+            wo_stats.windows_scanned,
+            wo_stats.windows_accepted,
+            t_wo.elapsed().as_secs_f64() * 1000.0,
+        )
+    } else {
+        (0, 0, 0.0)
+    };
+    let acute_angles_fixed = crate::polish::eliminate_acute_angles(board, drc, &exempt_diff_nets);
+    let length_match_results = if !lm_groups.is_empty() {
+        crate::length_match::apply_length_matching(board, drc, &lm_groups)
+    } else {
+        Vec::new()
+    };
+    super::route_norm::normalize_routes(drc, fsc, fvc);
     let return_vias_added = if cfg.enable_return_vias {
         crate::polish::insert_return_path_vias(board, drc, constraints)
     } else {
@@ -469,6 +479,9 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
             backend_used,
             metal_batches,
             metal_ms: round2(metal_ms),
+            window_opt_windows_tried,
+            window_opt_accepted,
+            window_opt_ms: round2(window_opt_ms),
             grid_ms: round2(t_grid),
             pathfinder_ms: round2(t_pf),
             repair_polish_ms: round2(t_rep),

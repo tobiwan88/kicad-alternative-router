@@ -100,7 +100,13 @@ pub(crate) fn run_phase_b(args: PhaseBArgs<'_>) -> PhaseBOut {
                         remove_path_occ_halo(grid, halo_sc, pi, &old);
                         if cfg.enable_crosstalk_halo {
                             let w = net_crosstalk_weight(board, &tasks[tid], constraints);
-                            remove_path_crosstalk(grid, &old, w);
+                            remove_path_crosstalk(
+                                grid,
+                                &old,
+                                tasks[tid].net_id,
+                                tasks[tid].width_nm,
+                                w,
+                            );
                         }
                     }
                     list.push(tid);
@@ -148,7 +154,9 @@ pub(crate) fn run_phase_b(args: PhaseBArgs<'_>) -> PhaseBOut {
                     let mut tile_w = 1usize;
                     let mut tile_h = 1usize;
                     let mut batch_tasks_m: Vec<BatchFieldTask> = Vec::new();
-                    let can_try_metal = metal_backend.is_some() && cfg.backend != BackendMode::Cpu;
+                    let can_try_metal = metal_backend.is_some()
+                        && cfg.backend != BackendMode::Cpu
+                        && !constraints.active;
 
                     let metal_paths: Option<Vec<Option<crate::types::GridPath>>> =
                         if can_try_metal && batch.len() >= 8 && default_slack < i64::MAX / 8 {
@@ -334,7 +342,13 @@ pub(crate) fn run_phase_b(args: PhaseBArgs<'_>) -> PhaseBOut {
                             add_path_occ_halo(grid, halo_sc, pi, &path);
                             if cfg.enable_crosstalk_halo {
                                 let w = net_crosstalk_weight(board, &tasks[tid], constraints);
-                                add_path_crosstalk(grid, &path, w);
+                                add_path_crosstalk(
+                                    grid,
+                                    &path,
+                                    tasks[tid].net_id,
+                                    tasks[tid].width_nm,
+                                    w,
+                                );
                             }
                             if path_is_overused_halo(grid, halo_sc, pi, &path, is_plane) {
                                 overused_now += 1;
@@ -376,7 +390,7 @@ pub(crate) fn run_phase_b(args: PhaseBArgs<'_>) -> PhaseBOut {
                     add_path_occ_halo(grid, halo_sc, pi, &path);
                     if cfg.enable_crosstalk_halo {
                         let w = net_crosstalk_weight(board, &tasks[tid], constraints);
-                        add_path_crosstalk(grid, &path, w);
+                        add_path_crosstalk(grid, &path, tasks[tid].net_id, tasks[tid].width_nm, w);
                     }
                     if path_is_overused_halo(grid, halo_sc, pi, &path, is_plane) {
                         overused_now += 1;

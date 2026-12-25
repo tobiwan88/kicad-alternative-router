@@ -1061,13 +1061,29 @@ mod macos {
                 }
                 let tile_w = tile_w.min(grid.width.max(1));
                 let tile_h = tile_h.min(grid.height.max(1));
-                let plane = tile_w * tile_h;
-                let n3 = plane * layers;
+                let plane = tile_w.checked_mul(tile_h).ok_or_else(|| {
+                    MetalError::InvalidInput(format!(
+                        "local window tile overflow: {tile_w}x{tile_h}"
+                    ))
+                })?;
+                let n3 = plane.checked_mul(layers).ok_or_else(|| {
+                    MetalError::InvalidInput(format!(
+                        "local window volume overflow: {plane}x{layers}"
+                    ))
+                })?;
+                let n3_batch = n3.checked_mul(batch).ok_or_else(|| {
+                    MetalError::InvalidInput(format!("local window batch overflow: {n3}x{batch}"))
+                })?;
+                let plane_batch = plane.checked_mul(batch).ok_or_else(|| {
+                    MetalError::InvalidInput(format!(
+                        "local window plane batch overflow: {plane}x{batch}"
+                    ))
+                })?;
                 let max_via = chunk.iter().map(|t| t.via_cost).max().unwrap_or(0);
 
-                let mut init_dist = vec![COST_MAX; n3 * batch];
-                let mut cell_cost = vec![COST_MAX; n3 * batch];
-                let mut via_cost_grid = vec![COST_MAX; plane * batch];
+                let mut init_dist = vec![COST_MAX; n3_batch];
+                let mut cell_cost = vec![COST_MAX; n3_batch];
+                let mut via_cost_grid = vec![COST_MAX; plane_batch];
                 for (bi, t) in chunk.iter().enumerate() {
                     pack_window_costs(
                         board,
@@ -1099,8 +1115,12 @@ mod macos {
                     let c_tile = &cell_cost[bi * n3..(bi + 1) * n3];
                     let v_tile = &via_cost_grid[bi * plane..(bi + 1) * plane];
                     let (gx0, gy0, gx1, gy1) = t.roi;
-                    let rw = (gx1.saturating_sub(gx0) + 1).min(tile_w);
-                    let rh = (gy1.saturating_sub(gy0) + 1).min(tile_h);
+                    let rw = (gx1.saturating_sub(gx0) + 1)
+                        .min(tile_w)
+                        .min(grid.width.saturating_sub(gx0));
+                    let rh = (gy1.saturating_sub(gy0) + 1)
+                        .min(tile_h)
+                        .min(grid.height.saturating_sub(gy0));
 
                     let mut best_goal: Option<(usize, usize, usize, u32)> = None;
                     if t.is_plane_drop {
@@ -1865,6 +1885,7 @@ fn local_window_fixture() -> (BoardIR, RoutingGrid, Vec<LocalWindowTask>) {
         smd_via_penalty: vec![0u16; plane],
         ref_plane_solid: vec![1u8; total],
         crosstalk_occ: vec![0u16; total],
+        crosstalk: grid_core::CrosstalkField::new(w, h, layers),
     };
     // Inner GND plane (net 2) on layer 1; own-plane cell for net 1 on layer 0.
     let cidx = |x: usize, y: usize, l: usize| (l * h + y) * w + x;

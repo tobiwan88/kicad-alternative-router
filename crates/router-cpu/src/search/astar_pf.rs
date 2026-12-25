@@ -3,6 +3,7 @@ use crate::search::net_crosstalk_weight;
 use crate::search::octile_heuristic;
 use crate::search::reconstruct_path;
 use crate::search::DIRS_8;
+use crate::search::TURN_PENALTY;
 use crate::types::AStarScratch;
 use crate::types::HeapEntry;
 use crate::types::RouteTask;
@@ -204,8 +205,12 @@ pub(crate) fn astar_pathfinder(
             let hist = grid.hist_cost[nidx] as f32 / 100.0;
             let pres = 1.0 + pres_fac * occ;
             let mut step = (base_step as f32 * hist * pres) as u32;
-            if cur.dir != 255 && cur.dir != dir_i as u8 {
-                step = step.saturating_add(2);
+            if cur.dir != 255 {
+                let tp = TURN_PENALTY[cur.dir as usize][dir_i];
+                if tp == u32::MAX {
+                    continue;
+                }
+                step = step.saturating_add(tp);
             }
             let skip_own_prox = is_plane_drop
                 && dogbone_penalty > 0
@@ -234,7 +239,14 @@ pub(crate) fn astar_pathfinder(
                 step = step.saturating_add((base_step * lm).max(60));
             }
             if enable_crosstalk_halo && !is_plane_drop {
-                step = step.saturating_add(((grid.crosstalk_occ[nidx] as u32) * 4).min(32));
+                let pen = if dx != 0 && dy != 0 {
+                    grid.crosstalk
+                        .penalty_at(nxu, nyu, l, true, task.net_id)
+                        .max(grid.crosstalk.penalty_at(nxu, nyu, l, false, task.net_id))
+                } else {
+                    grid.crosstalk.penalty_at(nxu, nyu, l, dx != 0, task.net_id)
+                };
+                step = step.saturating_add(pen);
             }
             if has_inner_planes
                 && !is_plane_drop

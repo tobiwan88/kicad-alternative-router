@@ -1,3 +1,4 @@
+use crate::crosstalk::CrosstalkField;
 use crate::geom::{dist_pt_obb, dist_pt_polygon, dist_pt_polygon_boundary, point_in_polygon};
 use crate::ir::{BoardIR, NetId, PadIR, PadShape};
 use rayon::prelude::*;
@@ -50,6 +51,8 @@ pub struct RoutingGrid {
     pub ref_plane_solid: Vec<u8>,
     /// Dynamic crosstalk occupancy per `(layer, y, x)` (zeroed by `clone_clean`).
     pub crosstalk_occ: Vec<u16>,
+    /// Direction- and net-owner-aware 3W crosstalk field.
+    pub crosstalk: CrosstalkField,
 }
 
 #[inline]
@@ -653,6 +656,7 @@ impl RoutingGrid {
             smd_via_penalty,
             ref_plane_solid,
             crosstalk_occ,
+            crosstalk: CrosstalkField::new(width, height, layers),
         }
     }
 
@@ -846,6 +850,7 @@ impl RoutingGrid {
             smd_via_penalty: self.smd_via_penalty.clone(),
             ref_plane_solid: self.ref_plane_solid.clone(),
             crosstalk_occ: vec![0u16; total_cells],
+            crosstalk: CrosstalkField::new(self.width, self.height, self.layers),
         }
     }
 }

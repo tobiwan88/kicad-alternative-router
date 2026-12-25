@@ -318,6 +318,7 @@ pub(crate) fn final_connectivity_rescue(
                     None,
                     180,
                     false,
+                    true,
                 );
                 scratch.steiner_goals.clear();
                 scratch.steiner_goal_pads.clear();

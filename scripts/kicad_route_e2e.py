@@ -16,6 +16,7 @@ import argparse
 import collections
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -149,15 +150,82 @@ def run_drc(pcb_path: Path, drc_json: Path, refill: bool, overlaps: list[dict[st
     ]
     by_type = collections.Counter(v.get("type", "unknown") for v in errs)
     overlap_cnt = len(overlaps)
+    starved = by_type.get("starved_thermal", 0)
     return {
         "unconnected_count": len(unconn),
         "error_count": len(errs),
+        "geometric_drc_errors": len(errs) - starved,
+        "starved_thermal_count": starved,
+        "_unconnected_items": unconn,
+        "_violations": errs,
         "hole_warning_count": len(hole_warns),
         "overlapping_drills": overlap_cnt,
         "overlapping_drill_samples": overlaps[:5],
         "by_type": dict(by_type),
         "clean_pass": len(unconn) == 0 and len(errs) == 0 and overlap_cnt == 0,
     }
+
+
+def _drc_score(d: dict[str, Any]) -> tuple[int, int, int, int]:
+    return (
+        d["overlapping_drills"],
+        d["unconnected_count"],
+        d.get("geometric_drc_errors", d["error_count"]),
+        d["error_count"],
+    )
+
+
+def _focus_from_drc(drc_res: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+
+    def add(item: dict[str, Any], default_kind: str) -> None:
+        desc = str(item.get("description", ""))
+        typ = str(item.get("type", ""))
+        net_m = re.search(r"\[([^\]]+)\]", desc)
+        net_name = (
+            net_m.group(1).strip()
+            if net_m
+            else item.get("net") or item.get("net_name") or item.get("netname")
+        )
+        if not net_name:
+            for sub in item.get("items", []) or []:
+                m2 = re.search(r"\[([^\]]+)\]", str(sub.get("description", "")))
+                if m2:
+                    net_name = m2.group(1).strip()
+                    break
+        pos = item.get("pos") or item.get("position")
+        x = y = None
+        if isinstance(pos, dict):
+            x, y = pos.get("x"), pos.get("y")
+        if x is None:
+            for sub in item.get("items", []) or []:
+                spos = sub.get("pos") or sub.get("position")
+                if isinstance(spos, dict) and spos.get("x") is not None:
+                    x, y = spos.get("x"), spos.get("y")
+                    break
+        if net_name and x is not None and y is not None:
+            low = f"{typ} {desc}".lower()
+            if "starved_thermal" in typ or "thermal" in low:
+                kind = "starved_thermal"
+            elif "plane" in low:
+                kind = "plane_cut"
+            else:
+                kind = default_kind
+            out.append(
+                {
+                    "kind": kind,
+                    "net_name": str(net_name),
+                    "x_mm": float(x),
+                    "y_mm": float(y),
+                    "radius_mm": 2.5,
+                }
+            )
+
+    for it in drc_res.get("_unconnected_items", []) or []:
+        add(it, "open")
+    for v in drc_res.get("_violations", []) or []:
+        add(v, "open")
+    return out
 
 
 def _copy_project_sidecars(
@@ -230,6 +298,9 @@ def main() -> int:
     ap.add_argument("--allow-via-in-pad", action="store_true", help="Allow vias inside small SMD pads (default: avoid)")
     ap.add_argument("--no-return-vias", action="store_true", help="Disable automatic GND return-path vias")
     ap.add_argument("--no-crosstalk-halo", action="store_true", help="Disable 3W/5W crosstalk halo cost")
+    ap.add_argument("--no-window-opt", action="store_true", help="Disable exact-oracle Metal window optimization")
+    ap.add_argument("--focus-windows", type=Path, default=None, help="JSON focus windows for window optimization")
+    ap.add_argument("--drc-feedback-pass", action="store_true", help="One targeted retry routing pass from KiCad DRC focus windows")
     ap.add_argument(
         "--export-dru",
         type=Path,
@@ -254,6 +325,8 @@ def main() -> int:
         input_paths.append(pro_src)
     if has_dru:
         input_paths.append(dru_src)
+    if args.focus_windows is not None:
+        input_paths.append(args.focus_windows.resolve())
 
     if args.in_place:
         out_pcb = in_pcb
@@ -411,6 +484,10 @@ def main() -> int:
             cmd.append("--no-return-vias")
         if args.no_crosstalk_halo:
             cmd.append("--no-crosstalk-halo")
+        if args.no_window_opt:
+            cmd.append("--no-window-opt")
+        if args.focus_windows is not None:
+            cmd.extend(["--focus-windows", str(args.focus_windows.resolve())])
         if args.export_dru:
             # Stage inside the temp dir; published atomically after DRC/publish
             # checks below so a failed run cannot clobber an input-side file.
@@ -459,6 +536,80 @@ def main() -> int:
         drc_res = None
         if not args.no_drc:
             drc_res = run_drc(tmp_out_pcb, tmp / "drc.json", refill=refill, overlaps=overlaps)
+
+        if (
+            args.drc_feedback_pass
+            and drc_res is not None
+            and (drc_res["unconnected_count"] > 0 or drc_res.get("starved_thermal_count", 0) > 0)
+        ):
+            focus = _focus_from_drc(drc_res)
+            if focus:
+                if args.focus_windows is not None:
+                    user_focus = json.loads(args.focus_windows.resolve().read_text(encoding="utf-8"))
+                    if isinstance(user_focus, list):
+                        focus = list(user_focus) + focus
+                    elif isinstance(user_focus, dict):
+                        focus = [user_focus] + focus
+                focus_path = tmp / "focus_windows.json"
+                focus_path.write_text(json.dumps(focus), encoding="utf-8")
+                ses2 = tmp / "routed2.ses"
+                rep2 = tmp / "router_report2.json"
+                stats2_path = tmp / "stats2.json"
+                overlap2_path = tmp / "overlaps2.json"
+                out2_pcb = tmp / f"{in_pcb.stem}_out2.kicad_pcb"
+                cmd2 = list(cmd)
+                repl = {str(ses_path): str(ses2), str(router_rep): str(rep2)}
+                cmd2 = [repl.get(a, a) for a in cmd2]
+                for flag, newval in (
+                    ("--export-trace", str(tmp / "trace2.jsonl")),
+                    ("--export-dru", str(tmp / "exported2.kicad_dru")),
+                    ("--focus-windows", str(focus_path)),
+                ):
+                    if flag in cmd2:
+                        cmd2[cmd2.index(flag) + 1] = newval
+                    elif flag == "--focus-windows":
+                        cmd2.extend(["--focus-windows", str(focus_path)])
+                t_retry = time.perf_counter()
+                subprocess.run(cmd2, check=True)
+                subprocess.run(
+                    [
+                        str(KICAD_PYTHON),
+                        "-c",
+                        PCBNEW_E2E_SCRIPT,
+                        io_dir,
+                        "import",
+                        str(prep_pcb),
+                        str(ses2),
+                        str(out2_pcb),
+                        "1" if refill else "0",
+                        str(stats2_path),
+                        "1" if strip_mode == "keep" else "0",
+                        str(overlap2_path),
+                    ],
+                    check=True,
+                )
+                if pro_src.exists():
+                    shutil.copy2(pro_src, out2_pcb.with_suffix(".kicad_pro"))
+                staged2 = tmp / "exported2.kicad_dru"
+                if args.export_dru and staged2.exists():
+                    shutil.copy2(staged2, out2_pcb.with_suffix(".kicad_dru"))
+                elif has_dru:
+                    shutil.copy2(dru_src, out2_pcb.with_suffix(".kicad_dru"))
+                stats2 = json.loads(stats2_path.read_text(encoding="utf-8"))
+                overlaps2 = json.loads(overlap2_path.read_text(encoding="utf-8"))
+                rrep2 = json.loads(rep2.read_text(encoding="utf-8"))
+                drc2 = run_drc(out2_pcb, tmp / "drc2.json", refill=refill, overlaps=overlaps2)
+                route_wall_ms = round(route_wall_ms + (time.perf_counter() - t_retry) * 1000.0, 2)
+                if _drc_score(drc2) < _drc_score(drc_res):
+                    stats, overlaps, rrep, drc_res = stats2, overlaps2, rrep2, drc2
+                    tmp_out_pcb = out2_pcb
+                    if staged2.exists():
+                        shutil.copy2(staged2, tmp / "exported.kicad_dru")
+                    if args.export_trace:
+                        trace2 = tmp / "trace2.jsonl"
+                        if trace2.exists():
+                            args.export_trace.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copy2(trace2, args.export_trace)
 
         published_path = out_pcb
         blocked_in_place = False
@@ -527,6 +678,9 @@ def main() -> int:
         )
 
     total_e2e_ms = round((time.perf_counter() - t_e2e) * 1000.0, 2)
+    drc_public = (
+        {k: v for k, v in drc_res.items() if not k.startswith("_")} if drc_res is not None else None
+    )
     summary = {
         "input_pcb": str(in_pcb),
         "output_pcb": str(published_path),
@@ -538,7 +692,7 @@ def main() -> int:
         "stats": stats,
         "router_metrics": rrep["metrics"],
         "constraint_report": rrep.get("constraint_report"),
-        "drc": drc_res,
+        "drc": drc_public,
     }
     if args.report_json:
         args.report_json.parent.mkdir(parents=True, exist_ok=True)

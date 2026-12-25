@@ -25,6 +25,7 @@ pub(crate) mod halos;
 pub(crate) mod pathfinder;
 pub(crate) mod repair;
 pub(crate) mod ripup;
+pub(crate) mod route_norm;
 pub(crate) mod sol;
 pub(crate) mod verify;
 
@@ -56,14 +57,13 @@ pub(crate) fn route_single_arm(
     let mut arm_warnings = constraints.warnings.clone();
     if matches!(cfg.backend, BackendMode::Metal) && constraints.active {
         arm_warnings.push(
-            "Metal backend disabled because routing constraints are active; running on CPU"
+            "Metal whole-board PathFinder disabled because routing constraints are active; Metal local windows still available"
                 .to_string(),
         );
     }
     let mut metal_backend = match cfg.backend {
         BackendMode::Cpu => None,
-        BackendMode::Auto | BackendMode::Metal if !constraints.active => MetalBackend::new().ok(),
-        _ => None,
+        _ => MetalBackend::new().ok(),
     };
     // Phase A.5: Coupled differential-pair routing (saved so Phase C can re-commit after `clear_routes`).
     let fixed_conn = build_fixed_connectivity(board);
@@ -140,6 +140,10 @@ pub(crate) fn route_single_arm(
         dp_vias,
         via_cost,
     });
+    let window_ranker: Box<dyn policy_api::WindowRanker> = match &cfg.window_ranker_url {
+        Some(url) => Box::new(policy_api::SidecarWindowRanker::new(url.clone(), 800)),
+        None => Box::new(policy_api::HeuristicWindowRanker),
+    };
     verify::finalize_route(verify::FinalizeArgs {
         board,
         grid: &grid,
@@ -170,5 +174,7 @@ pub(crate) fn route_single_arm(
         threads_used,
         via_cost,
         smd_via_pen_pf,
+        metal_backend: metal_backend.as_mut(),
+        window_ranker: &*window_ranker,
     })
 }

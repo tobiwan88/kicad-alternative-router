@@ -3,6 +3,7 @@ use crate::search::net_crosstalk_weight;
 use crate::search::octile_heuristic;
 use crate::search::reconstruct_path;
 use crate::search::DIRS_8;
+use crate::search::TURN_PENALTY;
 use crate::types::AStarScratch;
 use crate::types::HeapEntry;
 use crate::types::RouteTask;
@@ -13,6 +14,13 @@ use grid_core::CompiledConstraints;
 use grid_core::PadIR;
 use grid_core::PreferredDir;
 use grid_core::RoutingGrid;
+
+pub(crate) struct HardBlockedOpts<'a> {
+    pub(crate) enable_crosstalk_halo: bool,
+    pub(crate) extra_starts: &'a [TapPort],
+    pub(crate) remaining_vias: Option<usize>,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn astar_hard_blocked(
     board: &BoardIR,
@@ -30,9 +38,12 @@ pub(crate) fn astar_hard_blocked(
     force_layer: Option<usize>,
     smd_via_pen: u32,
     max_expand_override: Option<usize>,
+    opts: HardBlockedOpts<'_>,
 ) -> Option<Vec<(usize, usize, usize)>> {
+    let extra_starts = opts.extra_starts;
+    let remaining_vias = opts.remaining_vias;
     let starts = &tap_ports[task.src_pad_id];
-    if starts.is_empty() {
+    if starts.is_empty() && extra_starts.is_empty() {
         return None;
     }
 
@@ -156,6 +167,36 @@ pub(crate) fn astar_hard_blocked(
             seeded += 1;
         }
     }
+    for sp in extra_starts {
+        if force_layer.is_some_and(|fl| sp.layer != fl) {
+            continue;
+        }
+        if constraints.active && !constraints.is_layer_allowed(task.net_id, sp.layer) {
+            continue;
+        }
+        let idx = grid.cell_idx(sp.gx, sp.gy, sp.layer);
+        if scratch.dyn_stamp[idx] == dgen || scratch.ban_stamp[idx] == bgen {
+            continue;
+        }
+        if scratch.seen_gen[idx] == gen {
+            continue;
+        }
+        scratch.seen_gen[idx] = gen;
+        scratch.g_score[idx] = 0;
+        scratch.parent[idx] = u32::MAX;
+        let h = if is_plane_drop {
+            0
+        } else {
+            octile_heuristic(sp.gx, sp.gy, target_x, target_y)
+        };
+        scratch.heap.push(HeapEntry {
+            f: h,
+            g: 0,
+            idx,
+            dir: 255,
+        });
+        seeded += 1;
+    }
     if seeded == 0 {
         return None;
     }
@@ -246,8 +287,12 @@ pub(crate) fn astar_hard_blocked(
                 } else {
                     grid.pad_proximity_penalty[nidx] as u32
                 };
-            if cur.dir != 255 && cur.dir != dir_i as u8 {
-                step += 2;
+            if cur.dir != 255 {
+                let tp = TURN_PENALTY[cur.dir as usize][dir_i];
+                if tp == u32::MAX {
+                    continue;
+                }
+                step = step.saturating_add(tp);
             }
             let p_owner = grid.plane_net[nidx];
             let plane_pen_applies =
@@ -263,6 +308,16 @@ pub(crate) fn astar_hard_blocked(
                 };
                 let plane_floor = if plane_layer_mult <= 2 { 30 } else { 60 };
                 step = step.saturating_add((base_step * lm).max(plane_floor));
+            }
+            if opts.enable_crosstalk_halo && !is_plane_drop {
+                let pen = if dx != 0 && dy != 0 {
+                    grid.crosstalk
+                        .penalty_at(nxu, nyu, l, true, task.net_id)
+                        .max(grid.crosstalk.penalty_at(nxu, nyu, l, false, task.net_id))
+                } else {
+                    grid.crosstalk.penalty_at(nxu, nyu, l, dx != 0, task.net_id)
+                };
+                step = step.saturating_add(pen);
             }
             if has_inner_planes
                 && !is_plane_drop
@@ -304,6 +359,7 @@ pub(crate) fn astar_hard_blocked(
 
         if force_layer.is_none()
             && !max_vias_zero
+            && remaining_vias != Some(0)
             && !grid.is_via_blocked(x, y)
             && (via_owner[col] == 0 || via_owner[col] == task.net_id)
             && scratch.dyn_via_stamp[col] != dgen

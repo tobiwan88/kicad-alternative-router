@@ -86,6 +86,7 @@ pub(crate) fn polish_via_in_pad_thermals(
             None,
             smd_via_pen,
             false,
+            true,
         );
         let accept = new_route.as_ref().is_some_and(|(_, vias, _)| {
             !vias.is_empty()
@@ -199,6 +200,7 @@ pub(crate) fn relocate_smd_via_in_pads(
             None,
             1500,
             false,
+            true,
         );
         let new_vip = new_route.as_ref().map_or(usize::MAX, |(_, vias, _)| {
             vias.iter()

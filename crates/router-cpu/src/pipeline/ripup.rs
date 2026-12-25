@@ -4,7 +4,12 @@ use crate::geometry::path_to_geometry;
 use crate::geometry::path_to_geometry_ex;
 use crate::search::astar_hard_blocked;
 use crate::search::astar_pathfinder;
+use crate::search::committed_pad_exit_stems;
 use crate::search::intra_path_bad_via;
+use crate::search::pad_exit_stem_is_legal;
+use crate::search::remaining_via_budget;
+use crate::search::via_budget_excess_idx;
+use crate::search::HardBlockedOpts;
 use crate::types::AStarScratch;
 use crate::types::RouteTask;
 use crate::types::TapPort;
@@ -125,6 +130,50 @@ pub(crate) fn route_task_drc_clean(
     force_layer: Option<usize>,
     smd_via_pen: u32,
     fast_mode: bool,
+    enable_crosstalk_halo: bool,
+) -> Option<RoutedGeometry> {
+    let stems = committed_pad_exit_stems(board, grid, drc, task.src_pad_id, task.net_id);
+    let rem = remaining_via_budget(drc, constraints, task.net_id);
+    route_task_drc_clean_seeded(
+        board,
+        grid,
+        drc,
+        task,
+        tap_ports,
+        scratch,
+        constraints,
+        via_cost,
+        plane_layer_mult,
+        round,
+        dogbone_penalty,
+        force_layer,
+        smd_via_pen,
+        fast_mode,
+        &stems,
+        rem,
+        enable_crosstalk_halo,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn route_task_drc_clean_seeded(
+    board: &BoardIR,
+    grid: &RoutingGrid,
+    drc: &mut DrcEngine,
+    task: &RouteTask,
+    tap_ports: &[Vec<TapPort>],
+    scratch: &mut AStarScratch,
+    constraints: &CompiledConstraints,
+    via_cost: u32,
+    plane_layer_mult: u32,
+    round: usize,
+    dogbone_penalty: u32,
+    force_layer: Option<usize>,
+    smd_via_pen: u32,
+    fast_mode: bool,
+    extra_starts: &[TapPort],
+    remaining_vias: Option<usize>,
+    enable_crosstalk_halo: bool,
 ) -> Option<RoutedGeometry> {
     let bgen = scratch.next_ban_gen();
     let dgen = scratch.dyn_gen;
@@ -160,8 +209,13 @@ pub(crate) fn route_task_drc_clean(
             force_layer,
             smd_via_pen,
             if fast_mode { Some(220_000) } else { None },
+            HardBlockedOpts {
+                enable_crosstalk_halo,
+                extra_starts,
+                remaining_vias,
+            },
         )?;
-        if let Some((segs, vias)) = path_to_geometry_ex(
+        if let Some((mut segs, vias)) = path_to_geometry_ex(
             board,
             grid,
             task,
@@ -171,6 +225,13 @@ pub(crate) fn route_task_drc_clean(
             &scratch.steiner_goal_pads,
             &scratch.steiner_goals,
         ) {
+            if !extra_starts.is_empty()
+                && segs
+                    .first()
+                    .is_some_and(|s| pad_exit_stem_is_legal(board, grid, drc, task.src_pad_id, s))
+            {
+                segs.remove(0);
+            }
             let mut bad_seg_idx = None;
             let mut bad_via_idx = None;
             for (i, s) in segs.iter().enumerate() {
@@ -186,6 +247,9 @@ pub(crate) fn route_task_drc_clean(
                         break;
                     }
                 }
+            }
+            if bad_via_idx.is_none() {
+                bad_via_idx = via_budget_excess_idx(drc, &vias, remaining_vias);
             }
             if bad_via_idx.is_none() {
                 bad_via_idx = intra_path_bad_via(&vias, board.rules.min_hole_to_hole_nm);
@@ -330,4 +394,31 @@ pub(crate) fn find_blocking_tasks(
         }
     }
     BlockerProbe::Blockers(blockers)
+}
+
+pub(crate) fn stamp_xtalk(
+    g: &mut RoutingGrid,
+    b: &BoardIR,
+    c: &CompiledConstraints,
+    on: bool,
+    segs: &[SegmentIR],
+    add: bool,
+) {
+    if on {
+        super::halos::stamp_segs_crosstalk(g, b, c, segs, add);
+    }
+}
+
+pub(crate) fn stamp_xtalk_ids(
+    g: &mut RoutingGrid,
+    b: &BoardIR,
+    c: &CompiledConstraints,
+    on: bool,
+    drc: &DrcEngine,
+    ids: &[usize],
+    add: bool,
+) {
+    if on {
+        super::halos::stamp_drc_segs_crosstalk(g, b, c, drc, ids, add);
+    }
 }

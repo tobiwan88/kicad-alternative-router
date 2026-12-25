@@ -52,7 +52,8 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
         via_cost,
     } = args;
     use super::ripup::{
-        find_blocking_tasks, route_task_drc_clean, stamp_committed_into_dyn, BlockerProbe,
+        find_blocking_tasks, route_task_drc_clean_seeded, stamp_committed_into_dyn, stamp_xtalk,
+        stamp_xtalk_ids, BlockerProbe,
     };
     use crate::geometry::commit_geometry;
     use crate::geometry::path_to_geometry;
@@ -62,7 +63,10 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
 
     use crate::geometry::steiner_goal_cells;
 
+    use crate::search::committed_pad_exit_stems;
+    use crate::search::remaining_via_budget;
     use crate::search::smd_pen_for_round;
+    use crate::search::via_budget_excess_idx;
 
     use crate::types::CommittedTask;
 
@@ -76,6 +80,8 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
     // Drop speculative PathFinder crosstalk occupancy so stale halo weights
     // from the negotiation phase never leak into Phase C repair.
     grid.crosstalk_occ.fill(0);
+    grid.crosstalk.clear();
+    let xtalk = cfg.enable_crosstalk_halo;
     drc.clear_routes();
     // Re-commit Phase A.5 coupled diff-pairs on top of preserved fixed copper.
     for s in &dp_segs {
@@ -84,6 +90,7 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
     for v in &dp_vias {
         drc.add_via(v.clone());
     }
+    stamp_xtalk(grid, board, constraints, xtalk, &dp_segs, true);
     let mut committed: Vec<Option<CommittedTask>> = vec![None; tasks.len()];
     let mut pending: Vec<usize> = Vec::new();
 
@@ -92,8 +99,12 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
             if let Some((segs, vias)) =
                 path_to_geometry(board, grid, task, gpath, tap_ports, Some(drc))
             {
-                if try_commit_geometry(drc, &segs, &vias) {
+                let rem_vias = remaining_via_budget(drc, constraints, task.net_id);
+                if via_budget_excess_idx(drc, &vias, rem_vias).is_none()
+                    && try_commit_geometry(drc, &segs, &vias)
+                {
                     let (seg_ids, via_ids) = commit_geometry(drc, &segs, &vias);
+                    stamp_xtalk(grid, board, constraints, xtalk, &segs, true);
                     committed[tid] = Some(CommittedTask {
                         seg_ids,
                         via_ids,
@@ -156,7 +167,9 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
             if round >= 2 && matches!(task.goal, TaskGoal::Pad(_)) {
                 main_scratch.steiner_goals = steiner_goal_cells(grid, board, drc, task);
             }
-            let route_res = route_task_drc_clean(
+            let stems = committed_pad_exit_stems(board, grid, drc, task.src_pad_id, task.net_id);
+            let rem = remaining_via_budget(drc, constraints, task.net_id);
+            let route_res = route_task_drc_clean_seeded(
                 board,
                 grid,
                 drc,
@@ -171,10 +184,14 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
                 None,
                 cur_smd_pen,
                 false,
+                &stems,
+                rem,
+                cfg.enable_crosstalk_halo,
             );
             main_scratch.steiner_goals.clear();
             if let Some((segs, vias, gpath)) = route_res {
                 let (seg_ids, via_ids) = commit_geometry(drc, &segs, &vias);
+                stamp_xtalk(grid, board, constraints, xtalk, &segs, true);
                 record_owner(&mut seg_to_task, &mut via_owners, &seg_ids, &via_ids, tid);
                 committed[tid] = Some(CommittedTask {
                     seg_ids,
@@ -296,7 +313,8 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
                                 .iter()
                                 .filter_map(|&vid| drc.vias.get(vid).and_then(|o| o.clone()))
                                 .collect();
-                            saved_blockers.push((btid, bsegs, bvias, ct.grid_path.clone()));
+                            saved_blockers.push((btid, bsegs.clone(), bvias, ct.grid_path.clone()));
+                            stamp_xtalk(grid, board, constraints, xtalk, &bsegs, false);
                             remove_task_copper(
                                 drc,
                                 &mut seg_to_task,
@@ -311,7 +329,10 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
                     if round >= 2 && matches!(task.goal, TaskGoal::Pad(_)) {
                         main_scratch.steiner_goals = steiner_goal_cells(grid, board, drc, task);
                     }
-                    let tid_route = route_task_drc_clean(
+                    let stems =
+                        committed_pad_exit_stems(board, grid, drc, task.src_pad_id, task.net_id);
+                    let rem = remaining_via_budget(drc, constraints, task.net_id);
+                    let tid_route = route_task_drc_clean_seeded(
                         board,
                         grid,
                         drc,
@@ -326,12 +347,16 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
                         None,
                         smd_pen_for_round(cfg.allow_via_in_pad, round + 4),
                         false,
+                        &stems,
+                        rem,
+                        cfg.enable_crosstalk_halo,
                     );
                     main_scratch.steiner_goals.clear();
                     let mut new_entries: Vec<NewEntry> = Vec::new();
                     let mut ok = false;
                     if let Some((segs, vias, gpath)) = tid_route {
                         let (seg_ids, via_ids) = commit_geometry(drc, &segs, &vias);
+                        stamp_xtalk(grid, board, constraints, xtalk, &segs, true);
                         record_owner(&mut seg_to_task, &mut via_owners, &seg_ids, &via_ids, tid);
                         new_entries.push((tid, seg_ids, via_ids, gpath));
                         ok = true;
@@ -349,7 +374,15 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
                                 main_scratch.steiner_goals =
                                     steiner_goal_cells(grid, board, drc, btask);
                             }
-                            let blocker_route = route_task_drc_clean(
+                            let stems = committed_pad_exit_stems(
+                                board,
+                                grid,
+                                drc,
+                                btask.src_pad_id,
+                                btask.net_id,
+                            );
+                            let rem = remaining_via_budget(drc, constraints, btask.net_id);
+                            let blocker_route = route_task_drc_clean_seeded(
                                 board,
                                 grid,
                                 drc,
@@ -364,10 +397,14 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
                                 None,
                                 smd_pen_for_round(cfg.allow_via_in_pad, round + 3),
                                 true,
+                                &stems,
+                                rem,
+                                cfg.enable_crosstalk_halo,
                             );
                             main_scratch.steiner_goals.clear();
                             if let Some((bsegs2, bvias2, bgpath)) = blocker_route {
                                 let (bsids, bvids) = commit_geometry(drc, &bsegs2, &bvias2);
+                                stamp_xtalk(grid, board, constraints, xtalk, &bsegs2, true);
                                 record_owner(
                                     &mut seg_to_task,
                                     &mut via_owners,
@@ -395,6 +432,7 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
                         break;
                     }
                     for (ntid, sids, vids, _) in new_entries {
+                        stamp_xtalk_ids(grid, board, constraints, xtalk, drc, &sids, false);
                         remove_task_copper(
                             drc,
                             &mut seg_to_task,
@@ -406,6 +444,7 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
                     }
                     for (btid, bsegs, bvias, bgp) in saved_blockers {
                         let (bsids, bvids) = commit_geometry(drc, &bsegs, &bvias);
+                        stamp_xtalk(grid, board, constraints, xtalk, &bsegs, true);
                         record_owner(&mut seg_to_task, &mut via_owners, &bsids, &bvids, btid);
                         committed[btid] = Some(CommittedTask {
                             seg_ids: bsids,

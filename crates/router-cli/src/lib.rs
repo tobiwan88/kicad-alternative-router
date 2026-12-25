@@ -172,6 +172,14 @@ struct Args {
     #[arg(long, default_value_t = false)]
     no_crosstalk_halo: bool,
 
+    /// Disable exact-oracle Metal window optimization post-pass
+    #[arg(long, default_value_t = false)]
+    no_window_opt: bool,
+
+    /// JSON array of focus windows: {"kind","net_name","x_mm","y_mm","radius_mm"}
+    #[arg(long)]
+    focus_windows: Option<PathBuf>,
+
     /// Export compiled constraints.v1 rules as a KiCad 10 .kicad_dru file
     #[arg(long)]
     export_dru: Option<PathBuf>,
@@ -215,6 +223,56 @@ fn normalized_path(p: &Path) -> PathBuf {
 
 fn same_file_path(a: &Path, b: &Path) -> bool {
     normalized_path(a) == normalized_path(b)
+}
+
+#[derive(serde::Deserialize)]
+struct RawFocusWindow {
+    kind: String,
+    net_name: String,
+    x_mm: f64,
+    y_mm: f64,
+    radius_mm: f64,
+}
+
+fn sidecar_base_url(url: &str) -> String {
+    let u = url.trim_end_matches('/');
+    let u = u.strip_suffix("/v1/chat/completions").unwrap_or(u);
+    let u = u.strip_suffix("/policy").unwrap_or(u);
+    u.trim_end_matches('/').to_string()
+}
+
+fn load_focus_windows(path: &Path, board: &BoardIR) -> Result<Vec<router_cpu::FocusWindow>> {
+    let text = fs::read_to_string(path)
+        .with_context(|| format!("failed to read focus windows {}", path.display()))?;
+    let raw: Vec<RawFocusWindow> = serde_json::from_str(&text)
+        .with_context(|| format!("invalid focus windows JSON {}", path.display()))?;
+    let mut out = Vec::new();
+    for fw in raw {
+        let net_id = board
+            .nets
+            .iter()
+            .find(|n| {
+                n.name == fw.net_name
+                    || n.name.trim_start_matches('/') == fw.net_name.trim_start_matches('/')
+            })
+            .map(|n| n.id);
+        let Some(net_id) = net_id else {
+            eprintln!(
+                "[kicad-router] warning: skipping focus window for unknown net `{}`",
+                fw.net_name
+            );
+            continue;
+        };
+        let cx = (fw.x_mm * 1_000_000.0).round() as i64;
+        let cy = (fw.y_mm * 1_000_000.0).round() as i64;
+        let r = ((fw.radius_mm * 1_000_000.0).round() as i64).max(0);
+        out.push(router_cpu::FocusWindow {
+            kind: fw.kind,
+            net_id,
+            bbox_nm: (cx - r, cy - r, cx + r, cy + r),
+        });
+    }
+    Ok(out)
 }
 
 fn parse_len_um(s: &str) -> Result<f64> {
@@ -608,6 +666,10 @@ pub fn run() -> Result<()> {
     let compiled_constraints = board
         .apply_constraints(&constraints)
         .map_err(|e| anyhow::anyhow!("constraints error: {e}"))?;
+    let focus_windows = match &args.focus_windows {
+        Some(p) => load_focus_windows(p, &board)?,
+        None => Vec::new(),
+    };
     let parse_ms = (t_parse.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
 
     let policy_req = build_policy_request(&board, None);
@@ -645,6 +707,12 @@ pub fn run() -> Result<()> {
         allow_via_in_pad: args.allow_via_in_pad,
         enable_return_vias: !args.no_return_vias,
         enable_crosstalk_halo: !args.no_crosstalk_halo,
+        enable_window_opt: !args.no_window_opt,
+        focus_windows,
+        window_ranker_url: match args.policy {
+            CliPolicy::Sidecar => Some(sidecar_base_url(&args.sidecar_url)),
+            CliPolicy::Heuristic => None,
+        },
         ..Default::default()
     };
     if let Some(b) = args.metal_min_batch {

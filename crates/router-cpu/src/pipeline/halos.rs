@@ -1,29 +1,153 @@
 use crate::types::HaloStampScratch;
+use grid_core::BoardIR;
+use grid_core::CompiledConstraints;
+use grid_core::NetId;
 use grid_core::RoutingGrid;
 use grid_core::SegmentIR;
 use grid_core::ViaIR;
+
 #[inline]
-pub(crate) fn add_path_crosstalk(grid: &mut RoutingGrid, path: &[(usize, usize, usize)], w: u16) {
-    if w == 0 {
+fn crosstalk_radius(grid: &RoutingGrid, width_nm: i64) -> i32 {
+    (((3 * width_nm + grid.pitch_nm - 1) / grid.pitch_nm).clamp(2, 5)) as i32
+}
+
+#[inline]
+fn stamp_path_directional(
+    grid: &mut RoutingGrid,
+    path: &[(usize, usize, usize)],
+    net_id: NetId,
+    width_nm: i64,
+    w: u16,
+    add: bool,
+) {
+    if w == 0 || net_id == 0 {
         return;
     }
-    for &(x, y, l) in path {
-        grid.add_crosstalk_occ(x, y, l, 2, w);
+    let radius = crosstalk_radius(grid, width_nm);
+    for win in path.windows(2) {
+        let (a, b) = (win[0], win[1]);
+        if a.2 != b.2 {
+            continue;
+        }
+        let dx = b.0 as i32 - a.0 as i32;
+        let dy = b.1 as i32 - a.1 as i32;
+        if dx == 0 && dy == 0 {
+            continue;
+        }
+        if dx != 0 && dy != 0 {
+            grid.crosstalk
+                .stamp_step(a.0, a.1, a.2, true, net_id, radius, w, add);
+            grid.crosstalk
+                .stamp_step(a.0, a.1, a.2, false, net_id, radius, w, add);
+        } else {
+            grid.crosstalk
+                .stamp_step(a.0, a.1, a.2, dx != 0, net_id, radius, w, add);
+        }
     }
+}
+
+#[inline]
+pub(crate) fn add_path_crosstalk(
+    grid: &mut RoutingGrid,
+    path: &[(usize, usize, usize)],
+    net_id: NetId,
+    width_nm: i64,
+    w: u16,
+) {
+    stamp_path_directional(grid, path, net_id, width_nm, w, true);
 }
 
 #[inline]
 pub(crate) fn remove_path_crosstalk(
     grid: &mut RoutingGrid,
     path: &[(usize, usize, usize)],
+    net_id: NetId,
+    width_nm: i64,
     w: u16,
 ) {
-    if w == 0 {
+    stamp_path_directional(grid, path, net_id, width_nm, w, false);
+}
+
+pub(crate) fn stamp_segment_crosstalk(
+    grid: &mut RoutingGrid,
+    seg: &SegmentIR,
+    weight: u16,
+    add: bool,
+) {
+    if weight == 0 || seg.layer_idx >= grid.layers {
         return;
     }
-    for &(x, y, l) in path {
-        grid.remove_crosstalk_occ(x, y, l, 2, w);
+    let (ax, ay) = grid.nm_to_cell_clamped(seg.ax_nm, seg.ay_nm);
+    let (bx, by) = grid.nm_to_cell_clamped(seg.bx_nm, seg.by_nm);
+    let steps = ax.abs_diff(bx).max(ay.abs_diff(by)).max(1);
+    let mut cells: Vec<(usize, usize, usize)> = Vec::with_capacity(steps + 1);
+    for k in 0..=steps {
+        let x = (ax as f64 + (bx as f64 - ax as f64) * (k as f64 / steps as f64)).round() as usize;
+        let y = (ay as f64 + (by as f64 - ay as f64) * (k as f64 / steps as f64)).round() as usize;
+        cells.push((x.min(grid.width - 1), y.min(grid.height - 1), seg.layer_idx));
     }
+    stamp_path_directional(grid, &cells, seg.net_id, seg.width_nm, weight, add);
+}
+
+pub(crate) fn segment_crosstalk_weight(
+    board: &BoardIR,
+    constraints: &CompiledConstraints,
+    seg: &SegmentIR,
+) -> u16 {
+    if seg.net_id == 0 {
+        return 0;
+    }
+    if constraints
+        .diff_pairs
+        .iter()
+        .any(|dp| dp.pos_net == seg.net_id || dp.neg_net == seg.net_id)
+    {
+        return 2;
+    }
+    let Some(net) = board.nets.get((seg.net_id - 1) as usize) else {
+        return 1;
+    };
+    if matches!(grid_core::net_tag(&net.name), "clock" | "diff_pair") {
+        return 2;
+    }
+    let upper = net.name.to_ascii_uppercase();
+    if [
+        "SW", "BUCK", "BOOST", "MOSI", "MISO", "SCK", "USB", "PWM", "TX", "RX",
+    ]
+    .iter()
+    .any(|k| upper.contains(k))
+    {
+        return 2;
+    }
+    1
+}
+
+pub(crate) fn stamp_segs_crosstalk(
+    grid: &mut RoutingGrid,
+    board: &BoardIR,
+    constraints: &CompiledConstraints,
+    segs: &[SegmentIR],
+    add: bool,
+) {
+    for seg in segs {
+        let w = segment_crosstalk_weight(board, constraints, seg);
+        stamp_segment_crosstalk(grid, seg, w, add);
+    }
+}
+
+pub(crate) fn stamp_drc_segs_crosstalk(
+    grid: &mut RoutingGrid,
+    board: &BoardIR,
+    constraints: &CompiledConstraints,
+    drc: &drc_check::DrcEngine,
+    seg_ids: &[usize],
+    add: bool,
+) {
+    let segs: Vec<SegmentIR> = seg_ids
+        .iter()
+        .filter_map(|&sid| drc.segs.get(sid).and_then(|o| o.clone()))
+        .collect();
+    stamp_segs_crosstalk(grid, board, constraints, &segs, add);
 }
 
 #[inline]

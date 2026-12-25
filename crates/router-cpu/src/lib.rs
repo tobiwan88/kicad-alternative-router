@@ -4,6 +4,7 @@ pub mod config;
 pub mod diff_pair;
 pub mod length_match;
 pub mod polish;
+pub mod window_opt;
 
 mod geometry;
 mod pipeline;
@@ -17,6 +18,7 @@ pub use config::{BackendMode, ConstraintReport, RouteMetrics, RouteResult, Route
 pub use diff_pair::DiffPairResult;
 pub use length_match::{LengthMatchResult, NetLengthEntry};
 pub use portfolio::{route_board, route_board_with_constraints, route_board_with_policy};
+pub use window_opt::{FocusWindow, WindowOptConfig, WindowOptStats};
 
 #[cfg(test)]
 mod tests;

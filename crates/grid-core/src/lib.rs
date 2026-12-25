@@ -1,4 +1,5 @@
 pub mod constraints;
+pub mod crosstalk;
 pub mod geom;
 pub mod grid;
 pub mod impedance;
@@ -10,6 +11,7 @@ pub use constraints::{
     ImpedanceKind, ImpedanceRule, IncrementalMode, LayerRole, LayerRule, LengthMatchGroup,
     NetConstraint, PreferredDir, RoutingConstraints, SignalLayerRule, CONSTRAINTS_SCHEMA_VERSION,
 };
+pub use crosstalk::CrosstalkField;
 pub use grid::{choose_grid_pitch_nm, pad_to_point_dist, RoutingGrid, COST_MAX};
 pub use impedance::{
     diff_microstrip_zdiff, diff_stripline_zdiff, microstrip_z0, solve_diff_pair_nm,

@@ -1,5 +1,6 @@
 use crate::diff_pair::DiffPairResult;
 use crate::length_match::LengthMatchResult;
+use crate::window_opt::FocusWindow;
 use grid_core::ImpedanceSolution;
 use grid_core::SegmentIR;
 use grid_core::ViaIR;
@@ -49,6 +50,9 @@ pub struct RouterConfig {
     pub allow_via_in_pad: bool,
     pub enable_crosstalk_halo: bool,
     pub enable_return_vias: bool,
+    pub enable_window_opt: bool,
+    pub focus_windows: Vec<FocusWindow>,
+    pub window_ranker_url: Option<String>,
 }
 
 impl Default for RouterConfig {
@@ -76,6 +80,9 @@ impl Default for RouterConfig {
             allow_via_in_pad: false,
             enable_crosstalk_halo: true,
             enable_return_vias: true,
+            enable_window_opt: true,
+            focus_windows: Vec::new(),
+            window_ranker_url: None,
         }
     }
 }
@@ -118,6 +125,9 @@ pub struct RouteMetrics {
     pub backend_used: String,
     pub metal_batches: usize,
     pub metal_ms: f64,
+    pub window_opt_windows_tried: usize,
+    pub window_opt_accepted: usize,
+    pub window_opt_ms: f64,
     pub grid_ms: f64,
     pub pathfinder_ms: f64,
     pub repair_polish_ms: f64,
