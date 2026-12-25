@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/dsn-ses-io",
+    "crates/grid-core",
+    "crates/drc-check",
+    "crates/policy-api",
+    "crates/router-metal",
+    "crates/router-cpu",
+    "crates/router-cli",
+]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+dsn-ses-io = { path = "crates/dsn-ses-io" }
+grid-core = { path = "crates/grid-core" }
+drc-check = { path = "crates/drc-check" }
+policy-api = { path = "crates/policy-api" }
+router-metal = { path = "crates/router-metal" }
+router-cpu = { path = "crates/router-cpu" }
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+opt-level = 3

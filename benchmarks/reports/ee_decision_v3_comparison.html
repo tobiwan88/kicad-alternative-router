@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>KiCad Autorouter v3 S+ — Experienced-EE Decision Scorecard</title>
+<style>
+  :root {
+    --fg: var(--foreground, #1f2328);
+    --mut: var(--muted-foreground, #656d76);
+    --card-bg: var(--card, rgba(128, 128, 128, 0.06));
+    --bdr: var(--border, rgba(128, 128, 128, 0.22));
+    --c-fr: var(--destructive, #e5484d);
+    --c-v2: var(--primary, #3b82f6);
+    --c-v3: var(--success, #10b981);
+    --c-orig: var(--warning, #f59e0b);
+    --code-bg: var(--code-background, rgba(128, 128, 128, 0.12));
+    --rad: var(--radius, 8px);
+    --sans: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif);
+    --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    color: var(--fg);
+    font-family: var(--sans);
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  .meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+    font-size: 10px;
+    color: var(--mut);
+  }
+  .meta code {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--code-bg);
+    border: 1px solid var(--bdr);
+    color: var(--fg);
+  }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  @media (max-width: 560px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .charts-row { grid-template-columns: 1fr !important; }
+  }
+  .kpi {
+    background: var(--card-bg);
+    border: 1px solid var(--bdr);
+    border-radius: var(--rad);
+    padding: 10px 10px;
+  }
+  .kpi-label {
+    font-size: 9.5px;
+    color: var(--mut);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .kpi-val {
+    font-size: 16px;
+    font-weight: 700;
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .kpi-sub {
+    font-size: 9.5px;
+    color: var(--mut);
+    margin-top: 1px;
+  }
+  .pos { color: var(--c-v3); }
+  .neg { color: var(--c-fr); }
+  .charts-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .box {
+    background: var(--card-bg);
+    border: 1px solid var(--bdr);
+    border-radius: var(--rad);
+    padding: 16px;
+  }
+  .box-compact {
+    background: var(--card-bg);
+    border: 1px solid var(--bdr);
+    border-radius: var(--rad);
+    padding: 12px 14px;
+  }
+  .box-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 6px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .legend {
+    display: flex;
+    gap: 8px;
+    font-size: 9.5px;
+    font-weight: 400;
+    color: var(--mut);
+    flex-wrap: wrap;
+  }
+  .legend-item { display: inline-flex; align-items: center; gap: 3px; }
+  .sw { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
+  .chart-wrap { width: 100%; height: 190px; }
+  .chart-wrap svg { width: 100%; height: 100%; display: block; }
+  .tbl-wrap { width: 100%; overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  th, td {
+    padding: 5px 4px;
+    border-bottom: 1px solid var(--bdr);
+    text-align: right;
+    white-space: nowrap;
+  }
+  th:first-child, td:first-child { text-align: left; font-weight: 600; }
+  th { color: var(--mut); font-weight: 600; font-size: 9px; }
+  tr:last-child td { border-bottom: none; }
+  .pill {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 999px;
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    background: var(--code-bg);
+    color: var(--c-v3);
+    border: 1px solid var(--c-v3);
+  }
+</style>
+</head>
+<body>
+  <div class="meta">
+    <span>Schema <code>routing_decision.v1</code> &middot; 4 Boards (2L / 4L / 6L) &middot; KiCad 10 DRC + Drill Audit</span>
+    <span>Clean-room <code>MIT OR Apache-2.0</code> &middot; 48/48 Tests PASS</span>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-label">Ours v3 S+</div>
+      <div class="kpi-val pos">8.44 <span style="font-size:10px;font-weight:600">/ 10</span></div>
+      <div class="kpi-sub pos">+0.43 vs v2 &middot; +2.24 vs FR</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Decision Gate</div>
+      <div class="kpi-val pos">4 / 4</div>
+      <div class="kpi-sub">ADOPT_NEW vs v2 &amp; FR</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Speedup</div>
+      <div class="kpi-val">15.0&times;</div>
+      <div class="kpi-sub">16.71 s vs 250.61 s FR</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Via-in-SMD-Pad</div>
+      <div class="kpi-val pos">304 &rarr; 18</div>
+      <div class="kpi-sub">&minus;94.1% (Q3: 5.45 &rarr; 8.04)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Hard DRC</div>
+      <div class="kpi-val pos">3 &rarr; 1</div>
+      <div class="kpi-sub">0 geo DRC &middot; 0 ovlp drills</div>
+    </div>
+  </div>
+
+  <div class="charts-row">
+    <div class="box-compact">
+      <div class="box-head">
+        <span>Overall EE Score per Board</span>
+      </div>
+      <div class="legend" style="margin-bottom:4px">
+        <span class="legend-item"><span class="sw" style="background:var(--c-fr)"></span>FR</span>
+        <span class="legend-item"><span class="sw" style="background:var(--c-v2)"></span>v2</span>
+        <span class="legend-item"><span class="sw" style="background:var(--c-v3)"></span>v3 S+</span>
+        <span class="legend-item"><span class="sw" style="background:var(--c-orig)"></span>Orig</span>
+      </div>
+      <div class="chart-wrap" id="board-chart"></div>
+    </div>
+    <div class="box-compact">
+      <div class="box-head">
+        <span>6 Senior-EE Pillars (Avg)</span>
+      </div>
+      <div class="legend" style="margin-bottom:4px">
+        <span class="legend-item"><span class="sw" style="background:var(--c-fr)"></span>FR 6.20</span>
+        <span class="legend-item"><span class="sw" style="background:var(--c-v2)"></span>v2 8.01</span>
+        <span class="legend-item"><span class="sw" style="background:var(--c-v3)"></span>v3 8.44</span>
+        <span class="legend-item"><span class="sw" style="background:var(--c-orig)"></span>Orig 8.65</span>
+      </div>
+      <div class="chart-wrap" id="pillar-chart"></div>
+    </div>
+  </div>
+
+  <div class="box-compact">
+    <div class="box-head">
+      <span>Per-Board v2 &rarr; v3 S+ Progression</span>
+      <span style="font-size:9.5px;font-weight:400;color:var(--mut)">74 ML vias pruned &middot; 124 GND return vias &middot; 12 acutes fixed</span>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Board</th>
+            <th>FR</th>
+            <th>Orig</th>
+            <th>v2&rarr;v3</th>
+            <th>&Delta;</th>
+            <th>Wall (FR&times;)</th>
+            <th>Unconn</th>
+            <th>DRC</th>
+            <th>VIP</th>
+            <th>Acute</th>
+            <th>PlaneCut</th>
+            <th>Gate</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>tier1_2layer (2L)</td>
+            <td>9.41</td>
+            <td>&mdash;</td>
+            <td>8.96&rarr;<b>9.21</b></td>
+            <td class="pos">+0.25</td>
+            <td>0.40s (4.3&times;)</td>
+            <td>0&rarr;0</td>
+            <td>0&rarr;0</td>
+            <td class="pos">15&rarr;0</td>
+            <td>5&rarr;5</td>
+            <td>0.0%</td>
+            <td><span class="pill">ADOPT</span></td>
+          </tr>
+          <tr>
+            <td>crabby_face (4L)</td>
+            <td>7.02</td>
+            <td>9.18</td>
+            <td>8.88&rarr;<b>9.09</b></td>
+            <td class="pos">+0.21</td>
+            <td>0.28s (85.9&times;)</td>
+            <td>0&rarr;0</td>
+            <td class="neg">0&rarr;1</td>
+            <td class="pos">47&rarr;1</td>
+            <td class="pos">8&rarr;7</td>
+            <td>2.7&rarr;3.8%</td>
+            <td><span class="pill">ADOPT</span></td>
+          </tr>
+          <tr>
+            <td>bunny_main (4L)</td>
+            <td>4.42</td>
+            <td>8.36</td>
+            <td>7.12&rarr;<b>7.89</b></td>
+            <td class="pos">+0.77</td>
+            <td>8.27s (8.5&times;)</td>
+            <td class="pos">4&rarr;3</td>
+            <td>0&rarr;0</td>
+            <td class="pos">122&rarr;12</td>
+            <td class="pos">28&rarr;22</td>
+            <td>2.3&rarr;3.5%</td>
+            <td><span class="pill">ADOPT</span></td>
+          </tr>
+          <tr>
+            <td>crabby_1s (6L)</td>
+            <td>3.95</td>
+            <td>8.42</td>
+            <td>7.08&rarr;<b>7.58</b></td>
+            <td class="pos">+0.50</td>
+            <td>7.77s (20.0&times;)</td>
+            <td>2&rarr;2</td>
+            <td class="pos">3&rarr;0</td>
+            <td class="pos">120&rarr;5</td>
+            <td>35&rarr;39</td>
+            <td>7.3&rarr;10.9%</td>
+            <td><span class="pill">ADOPT</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+<script>
+function getVar(name, fallback) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+function renderGroupedBars(containerId, groups, seriesKeys, colors) {
+  const el = document.getElementById(containerId);
+  const W = 330, H = 190, ml = 22, mr = 4, mt = 14, mb = 24;
+  const cw = W - ml - mr, ch = H - mt - mb;
+  const yOf = v => mt + ch * (1 - v / 10);
+  let s = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">`;
+  for (let tick = 0; tick <= 10; tick += 2) {
+    const y = yOf(tick).toFixed(1);
+    s += `<line x1="${ml}" y1="${y}" x2="${W - mr}" y2="${y}" stroke="currentColor" stroke-opacity="0.14" stroke-width="1"/>`;
+    s += `<text x="${ml - 4}" y="${(+y + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="currentColor" fill-opacity="0.6">${tick}</text>`;
+  }
+  const gw = cw / groups.length;
+  groups.forEach((g, gi) => {
+    const active = seriesKeys.filter(k => g.values[k] !== null && g.values[k] !== undefined);
+    const pad = 6;
+    const gap = 1.5;
+    const bw = Math.min(14, (gw - pad * 2 - gap * (active.length - 1)) / active.length);
+    const totalW = active.length * bw + (active.length - 1) * gap;
+    const x0 = ml + gi * gw + (gw - totalW) / 2;
+    active.forEach((k, si) => {
+      const val = g.values[k];
+      const bx = x0 + si * (bw + gap);
+      const by = yOf(val);
+      const bh = mt + ch - by;
+      s += `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="${colors[k]}" opacity="${k === 'v3' ? '0.96' : '0.8'}"/>`;
+      if (k === 'v3') {
+        const yVal = (by - 4).toFixed(1);
+        s += `<text x="${(bx + bw / 2).toFixed(1)}" y="${yVal}" text-anchor="middle" font-size="7.2" font-weight="700" fill="${colors[k]}" stroke="var(--card, var(--background, #161616))" stroke-width="2.4" stroke-linejoin="round" style="paint-order:stroke fill">${val.toFixed(2)}</text>`;
+      }
+    });
+    const lx = ml + gi * gw + gw / 2;
+    s += `<text x="${lx.toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="8.2" fill="currentColor" fill-opacity="0.82">${g.label}</text>`;
+  });
+  s += `</svg>`;
+  el.innerHTML = s;
+}
+
+const colors = {
+  fr: getVar('--c-fr', '#e5484d'),
+  v2: getVar('--c-v2', '#3b82f6'),
+  v3: getVar('--c-v3', '#10b981'),
+  orig: getVar('--c-orig', '#f59e0b'),
+};
+
+renderGroupedBars('board-chart', [
+  { label: 'tier1 (2L)',  values: { fr: 9.41, v2: 8.96, v3: 9.21, orig: null } },
+  { label: 'crabby_face', values: { fr: 7.02, v2: 8.88, v3: 9.09, orig: 9.18 } },
+  { label: 'bunny_main',  values: { fr: 4.42, v2: 7.12, v3: 7.89, orig: 8.36 } },
+  { label: 'crabby_1s',   values: { fr: 3.95, v2: 7.08, v3: 7.58, orig: 8.42 } },
+], ['fr', 'v2', 'v3', 'orig'], colors);
+
+renderGroupedBars('pillar-chart', [
+  { label: 'Q1 DRC',  values: { fr: 3.12, v2: 9.06, v3: 9.35, orig: 10.00 } },
+  { label: 'Q2 Pln',  values: { fr: 4.61, v2: 8.42, v3: 7.95, orig: 9.03 } },
+  { label: 'Q3 Via',  values: { fr: 9.90, v2: 5.45, v3: 8.04, orig: 7.75 } },
+  { label: 'Q4 3W',   values: { fr: 9.37, v2: 9.22, v3: 9.20, orig: 9.34 } },
+  { label: 'Q5 DFM',  values: { fr: 8.11, v2: 7.18, v3: 7.61, orig: 6.12 } },
+  { label: 'Q6 Pwr',  values: { fr: 3.90, v2: 7.88, v3: 7.88, orig: 8.67 } },
+], ['fr', 'v2', 'v3', 'orig'], colors);
+</script>
+</body>
+</html>

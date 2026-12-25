@@ -1,0 +1,6 @@
+/target
+/tools
+/benchmarks/local_boards
+/benchmarks/runs
+*.prof*
+.DS_Store

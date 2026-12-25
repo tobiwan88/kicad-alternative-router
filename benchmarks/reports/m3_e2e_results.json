@@ -1,0 +1,547 @@
+{
+  "e2e_meta": {
+    "tier1_2layer": {
+      "input_pcb": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/corpus/tier1_2layer/orig.kicad_pcb",
+      "output_pcb": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/m3_e2e/meta/tier1_2layer/tier1_2layer_routed.kicad_pcb",
+      "dsn_only": false,
+      "route_wall_ms": 484.77,
+      "total_e2e_ms": 2118.79,
+      "stats": {
+        "total_segs": 270,
+        "total_vias": 29,
+        "total_wirelength_mm": 373.64
+      },
+      "router_metrics": {
+        "grid_width": 196,
+        "grid_height": 150,
+        "grid_layers": 2,
+        "grid_pitch_nm": 175000,
+        "grid_cells": 58800,
+        "total_tasks": 40,
+        "plane_drop_tasks": 0,
+        "mst_tasks": 40,
+        "routed_tasks": 40,
+        "unrouted_tasks": 0,
+        "pathfinder_iterations": 12,
+        "repair_rounds": 1,
+        "stitch_vias_added": 0,
+        "vias_eliminated_2l": 0,
+        "total_segs": 270,
+        "total_vias": 29,
+        "total_wirelength_mm": 373.64,
+        "internal_drc_violations": 0,
+        "estimated_thermal_risk": 0,
+        "portfolio_arms_run": 4,
+        "winning_arm": "2l_critical_first",
+        "policy_provider": "heuristic",
+        "policy_fallback": null,
+        "threads_used": 10,
+        "backend_used": "portfolio_4_cpu",
+        "metal_batches": 0,
+        "metal_ms": 0.0,
+        "grid_ms": 4.16,
+        "pathfinder_ms": 64.77,
+        "repair_polish_ms": 33.64,
+        "drc_ms": 0.12,
+        "total_ms": 317.48
+      },
+      "drc": {
+        "unconnected_count": 0,
+        "error_count": 0,
+        "by_type": {},
+        "clean_pass": true
+      }
+    },
+    "crabby_face": {
+      "input_pcb": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/local_boards/crabby_face/orig.kicad_pcb",
+      "output_pcb": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/m3_e2e/meta/crabby_face/crabby_face_routed.kicad_pcb",
+      "dsn_only": false,
+      "route_wall_ms": 192.26,
+      "total_e2e_ms": 2254.78,
+      "stats": {
+        "total_segs": 494,
+        "total_vias": 143,
+        "total_wirelength_mm": 418.08
+      },
+      "router_metrics": {
+        "grid_width": 207,
+        "grid_height": 139,
+        "grid_layers": 4,
+        "grid_pitch_nm": 175000,
+        "grid_cells": 115092,
+        "total_tasks": 138,
+        "plane_drop_tasks": 81,
+        "mst_tasks": 57,
+        "routed_tasks": 138,
+        "unrouted_tasks": 0,
+        "pathfinder_iterations": 7,
+        "repair_rounds": 2,
+        "stitch_vias_added": 0,
+        "vias_eliminated_2l": 0,
+        "total_segs": 494,
+        "total_vias": 143,
+        "total_wirelength_mm": 418.08,
+        "internal_drc_violations": 0,
+        "estimated_thermal_risk": 68,
+        "portfolio_arms_run": 4,
+        "winning_arm": "split_m1_fast",
+        "policy_provider": "heuristic",
+        "policy_fallback": null,
+        "threads_used": 10,
+        "backend_used": "portfolio_4_cpu",
+        "metal_batches": 0,
+        "metal_ms": 0.0,
+        "grid_ms": 21.4,
+        "pathfinder_ms": 101.02,
+        "repair_polish_ms": 30.57,
+        "drc_ms": 1.12,
+        "total_ms": 185.9
+      },
+      "drc": {
+        "unconnected_count": 0,
+        "error_count": 0,
+        "by_type": {},
+        "clean_pass": true
+      }
+    },
+    "bunny_mainboard": {
+      "input_pcb": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/local_boards/bunny_mainboard/orig.kicad_pcb",
+      "output_pcb": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/m3_e2e/meta/bunny_mainboard/bunny_mainboard_routed.kicad_pcb",
+      "dsn_only": false,
+      "route_wall_ms": 8435.45,
+      "total_e2e_ms": 12425.5,
+      "stats": {
+        "total_segs": 1566,
+        "total_vias": 425,
+        "total_wirelength_mm": 2773.31
+      },
+      "router_metrics": {
+        "grid_width": 468,
+        "grid_height": 641,
+        "grid_layers": 4,
+        "grid_pitch_nm": 150000,
+        "grid_cells": 1199952,
+        "total_tasks": 237,
+        "plane_drop_tasks": 65,
+        "mst_tasks": 172,
+        "routed_tasks": 235,
+        "unrouted_tasks": 2,
+        "pathfinder_iterations": 7,
+        "repair_rounds": 7,
+        "stitch_vias_added": 0,
+        "vias_eliminated_2l": 0,
+        "total_segs": 1566,
+        "total_vias": 425,
+        "total_wirelength_mm": 2773.31,
+        "internal_drc_violations": 0,
+        "estimated_thermal_risk": 236,
+        "portfolio_arms_run": 3,
+        "winning_arm": "m1_critical_first",
+        "policy_provider": "heuristic",
+        "policy_fallback": null,
+        "threads_used": 10,
+        "backend_used": "portfolio_3_cpu",
+        "metal_batches": 0,
+        "metal_ms": 0.0,
+        "grid_ms": 93.55,
+        "pathfinder_ms": 3165.32,
+        "repair_polish_ms": 2132.29,
+        "drc_ms": 5.73,
+        "total_ms": 8426.5
+      },
+      "drc": {
+        "unconnected_count": 2,
+        "error_count": 0,
+        "by_type": {},
+        "clean_pass": false
+      }
+    },
+    "crabby_1s": {
+      "input_pcb": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/local_boards/crabby_1s/orig.kicad_pcb",
+      "output_pcb": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/m3_e2e/meta/crabby_1s/crabby_1s_routed.kicad_pcb",
+      "dsn_only": false,
+      "route_wall_ms": 7658.12,
+      "total_e2e_ms": 13598.46,
+      "stats": {
+        "total_segs": 1688,
+        "total_vias": 443,
+        "total_wirelength_mm": 2141.456
+      },
+      "router_metrics": {
+        "grid_width": 373,
+        "grid_height": 316,
+        "grid_layers": 6,
+        "grid_pitch_nm": 175000,
+        "grid_cells": 707208,
+        "total_tasks": 341,
+        "plane_drop_tasks": 159,
+        "mst_tasks": 182,
+        "routed_tasks": 339,
+        "unrouted_tasks": 2,
+        "pathfinder_iterations": 9,
+        "repair_rounds": 7,
+        "stitch_vias_added": 2,
+        "vias_eliminated_2l": 0,
+        "total_segs": 1688,
+        "total_vias": 443,
+        "total_wirelength_mm": 2141.456,
+        "internal_drc_violations": 0,
+        "estimated_thermal_risk": 132,
+        "portfolio_arms_run": 4,
+        "winning_arm": "split_m1_fast",
+        "policy_provider": "heuristic",
+        "policy_fallback": null,
+        "threads_used": 10,
+        "backend_used": "portfolio_4_cpu",
+        "metal_batches": 0,
+        "metal_ms": 0.0,
+        "grid_ms": 43.19,
+        "pathfinder_ms": 2559.54,
+        "repair_polish_ms": 1066.69,
+        "drc_ms": 10.68,
+        "total_ms": 7648.05
+      },
+      "drc": {
+        "unconnected_count": 0,
+        "error_count": 2,
+        "by_type": {
+          "starved_thermal": 2
+        },
+        "clean_pass": false
+      }
+    }
+  },
+  "determinism": {
+    "tier1_2layer": {
+      "match": true,
+      "sha256": "d2a88e99bbdfce3f9d39b732f72a52a526fdbad16a1127a93b9131006b4a3089"
+    },
+    "crabby_face": {
+      "match": true,
+      "sha256": "e2485b41d2c543185c3dff097a3226058d1551ba9c65c2231ae8570020d446aa"
+    },
+    "bunny_mainboard": {
+      "match": true,
+      "sha256": "5428d8728df36b1888442004540474856f59517ef5e8549ab78b6b89cf4670c7"
+    },
+    "crabby_1s": {
+      "match": true,
+      "sha256": "b2dddcb54752e02f351b4fdee3772850920bc44472e3cff4e9824910ad0226eb"
+    }
+  },
+  "dsn_only": {
+    "tier1_2layer": {
+      "wall_ms": 210.86,
+      "stats": {
+        "total_segs": 263,
+        "total_vias": 28,
+        "total_wirelength_mm": 385.47
+      },
+      "router_metrics": {
+        "grid_width": 196,
+        "grid_height": 150,
+        "grid_layers": 2,
+        "grid_pitch_nm": 175000,
+        "grid_cells": 58800,
+        "total_tasks": 40,
+        "plane_drop_tasks": 0,
+        "mst_tasks": 40,
+        "routed_tasks": 40,
+        "unrouted_tasks": 0,
+        "pathfinder_iterations": 11,
+        "repair_rounds": 1,
+        "stitch_vias_added": 0,
+        "vias_eliminated_2l": 2,
+        "total_segs": 263,
+        "total_vias": 28,
+        "total_wirelength_mm": 385.47,
+        "internal_drc_violations": 0,
+        "estimated_thermal_risk": 0,
+        "portfolio_arms_run": 4,
+        "winning_arm": "2l_balanced",
+        "policy_provider": "heuristic",
+        "policy_fallback": null,
+        "threads_used": 10,
+        "backend_used": "portfolio_4_cpu",
+        "metal_batches": 0,
+        "metal_ms": 0.0,
+        "grid_ms": 2.54,
+        "pathfinder_ms": 55.6,
+        "repair_polish_ms": 39.36,
+        "drc_ms": 0.14,
+        "total_ms": 205.57
+      },
+      "drc": {
+        "unconnected_count": 0,
+        "error_count": 0,
+        "by_type": {},
+        "clean_pass": true,
+        "unconnected_sample": [],
+        "error_sample": []
+      }
+    },
+    "crabby_face": {
+      "wall_ms": 220.91,
+      "stats": {
+        "total_segs": 495,
+        "total_vias": 140,
+        "total_wirelength_mm": 421.748
+      },
+      "router_metrics": {
+        "grid_width": 207,
+        "grid_height": 139,
+        "grid_layers": 4,
+        "grid_pitch_nm": 175000,
+        "grid_cells": 115092,
+        "total_tasks": 138,
+        "plane_drop_tasks": 81,
+        "mst_tasks": 57,
+        "routed_tasks": 138,
+        "unrouted_tasks": 0,
+        "pathfinder_iterations": 7,
+        "repair_rounds": 2,
+        "stitch_vias_added": 0,
+        "vias_eliminated_2l": 0,
+        "total_segs": 495,
+        "total_vias": 140,
+        "total_wirelength_mm": 421.748,
+        "internal_drc_violations": 0,
+        "estimated_thermal_risk": 76,
+        "portfolio_arms_run": 4,
+        "winning_arm": "split_m1_fast",
+        "policy_provider": "heuristic",
+        "policy_fallback": null,
+        "threads_used": 10,
+        "backend_used": "portfolio_4_cpu",
+        "metal_batches": 0,
+        "metal_ms": 0.0,
+        "grid_ms": 19.35,
+        "pathfinder_ms": 120.61,
+        "repair_polish_ms": 41.29,
+        "drc_ms": 1.15,
+        "total_ms": 214.51
+      },
+      "drc": {
+        "unconnected_count": 0,
+        "error_count": 1,
+        "by_type": {
+          "starved_thermal": 1
+        },
+        "clean_pass": false,
+        "unconnected_sample": [],
+        "error_sample": [
+          [
+            "starved_thermal",
+            "Thermal relief connection to zone incomplete (layer B.Cu; zone min spoke count 2; actual 1)"
+          ]
+        ]
+      }
+    },
+    "bunny_mainboard": {
+      "wall_ms": 7354.09,
+      "stats": {
+        "total_segs": 1618,
+        "total_vias": 349,
+        "total_wirelength_mm": 2707.577
+      },
+      "router_metrics": {
+        "grid_width": 401,
+        "grid_height": 550,
+        "grid_layers": 4,
+        "grid_pitch_nm": 175000,
+        "grid_cells": 882200,
+        "total_tasks": 237,
+        "plane_drop_tasks": 65,
+        "mst_tasks": 172,
+        "routed_tasks": 234,
+        "unrouted_tasks": 3,
+        "pathfinder_iterations": 12,
+        "repair_rounds": 7,
+        "stitch_vias_added": 0,
+        "vias_eliminated_2l": 0,
+        "total_segs": 1618,
+        "total_vias": 349,
+        "total_wirelength_mm": 2707.577,
+        "internal_drc_violations": 0,
+        "estimated_thermal_risk": 220,
+        "portfolio_arms_run": 3,
+        "winning_arm": "m1_low_via",
+        "policy_provider": "heuristic",
+        "policy_fallback": null,
+        "threads_used": 10,
+        "backend_used": "portfolio_3_cpu",
+        "metal_batches": 0,
+        "metal_ms": 0.0,
+        "grid_ms": 68.7,
+        "pathfinder_ms": 5170.58,
+        "repair_polish_ms": 2063.37,
+        "drc_ms": 5.06,
+        "total_ms": 7345.48
+      },
+      "drc": {
+        "unconnected_count": 3,
+        "error_count": 0,
+        "by_type": {},
+        "clean_pass": false,
+        "unconnected_sample": [
+          "Missing connection between items",
+          "Missing connection between items",
+          "Missing connection between items"
+        ],
+        "error_sample": []
+      }
+    },
+    "crabby_1s": {
+      "wall_ms": 9467.34,
+      "stats": {
+        "total_segs": 1823,
+        "total_vias": 462,
+        "total_wirelength_mm": 2205.404
+      },
+      "router_metrics": {
+        "grid_width": 373,
+        "grid_height": 316,
+        "grid_layers": 6,
+        "grid_pitch_nm": 175000,
+        "grid_cells": 707208,
+        "total_tasks": 341,
+        "plane_drop_tasks": 159,
+        "mst_tasks": 182,
+        "routed_tasks": 338,
+        "unrouted_tasks": 3,
+        "pathfinder_iterations": 10,
+        "repair_rounds": 9,
+        "stitch_vias_added": 2,
+        "vias_eliminated_2l": 0,
+        "total_segs": 1823,
+        "total_vias": 462,
+        "total_wirelength_mm": 2205.404,
+        "internal_drc_violations": 0,
+        "estimated_thermal_risk": 149,
+        "portfolio_arms_run": 4,
+        "winning_arm": "metal_assisted_dogbone",
+        "policy_provider": "heuristic",
+        "policy_fallback": null,
+        "threads_used": 10,
+        "backend_used": "portfolio_4_metal",
+        "metal_batches": 256,
+        "metal_ms": 2582.15,
+        "grid_ms": 37.91,
+        "pathfinder_ms": 4559.93,
+        "repair_polish_ms": 4817.87,
+        "drc_ms": 8.93,
+        "total_ms": 9457.9
+      },
+      "drc": {
+        "unconnected_count": 1,
+        "error_count": 8,
+        "by_type": {
+          "copper_edge_clearance": 1,
+          "starved_thermal": 7
+        },
+        "clean_pass": false,
+        "unconnected_sample": [
+          "Missing connection between items"
+        ],
+        "error_sample": [
+          [
+            "copper_edge_clearance",
+            "Board edge clearance violation (board setup constraints edge clearance 0.5000 mm; actual 0.4500 mm)"
+          ],
+          [
+            "starved_thermal",
+            "Thermal relief connection to zone incomplete (layer F.Cu; 3 spokes connected to isolated island)"
+          ],
+          [
+            "starved_thermal",
+            "Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)"
+          ],
+          [
+            "starved_thermal",
+            "Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)"
+          ],
+          [
+            "starved_thermal",
+            "Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)"
+          ],
+          [
+            "starved_thermal",
+            "Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)"
+          ],
+          [
+            "starved_thermal",
+            "Thermal relief connection to zone incomplete (layer F.Cu; pad min spoke count 2; actual 1)"
+          ],
+          [
+            "starved_thermal",
+            "Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)"
+          ]
+        ]
+      }
+    }
+  },
+  "sidecar": {
+    "live": {
+      "provider": "sidecar_heuristic",
+      "fallback": null,
+      "arm": "split_m1_fast",
+      "total_ms": 214.74
+    },
+    "fallback": {
+      "provider": "heuristic",
+      "fallback": "connect 127.0.0.1:18787: Connection refused (os error 61)",
+      "arm": "split_m1_fast",
+      "total_ms": 196.41
+    },
+    "lora_dataset": {
+      "train_exists": true,
+      "valid_exists": true,
+      "summary": "Wrote 1 train and 1 valid examples to /Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/m3_e2e/mlx_lora_data"
+    }
+  },
+  "plugin": {
+    "crabby_face": {
+      "elapsed_ms": 1841.48,
+      "router_metrics": {
+        "grid_width": 207,
+        "grid_height": 139,
+        "grid_layers": 4,
+        "grid_pitch_nm": 175000,
+        "grid_cells": 115092,
+        "total_tasks": 138,
+        "plane_drop_tasks": 81,
+        "mst_tasks": 57,
+        "routed_tasks": 138,
+        "unrouted_tasks": 0,
+        "pathfinder_iterations": 7,
+        "repair_rounds": 2,
+        "stitch_vias_added": 0,
+        "vias_eliminated_2l": 0,
+        "total_segs": 494,
+        "total_vias": 143,
+        "total_wirelength_mm": 418.08,
+        "internal_drc_violations": 0,
+        "estimated_thermal_risk": 68,
+        "portfolio_arms_run": 4,
+        "winning_arm": "split_m1_fast",
+        "policy_provider": "heuristic",
+        "policy_fallback": null,
+        "threads_used": 10,
+        "backend_used": "portfolio_4_cpu",
+        "metal_batches": 0,
+        "metal_ms": 0.0,
+        "grid_ms": 21.53,
+        "pathfinder_ms": 106.47,
+        "repair_polish_ms": 32.81,
+        "drc_ms": 1.26,
+        "total_ms": 199.96
+      },
+      "drc": {
+        "unconnected_count": 0,
+        "error_count": 0,
+        "by_type": {},
+        "clean_pass": true
+      }
+    }
+  }
+}

@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>EE Routing Decision Comparison</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+    color: var(--foreground);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+    gap: 12px;
+  }
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 8px);
+    padding: 16px;
+  }
+  .panel-title {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--foreground);
+    margin: 0 0 10px 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .sub {
+    font-size: 11px;
+    color: var(--muted-foreground, var(--foreground));
+    opacity: 0.78;
+    font-weight: 400;
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 8px);
+    padding: 12px 14px;
+  }
+  .kpi-label {
+    font-size: 11px;
+    opacity: 0.75;
+    margin-bottom: 2px;
+  }
+  .kpi-val {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+  .kpi-note {
+    font-size: 11px;
+    opacity: 0.75;
+    margin-top: 2px;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px;
+    font-size: 10.3px;
+    margin-top: 8px;
+  }
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    display: inline-block;
+  }
+  .table-wrap {
+    overflow-x: auto;
+    margin-top: 12px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 10px;
+    font-family: var(--font-mono, ui-monospace, monospace);
+  }
+  th, td {
+    padding: 5px 4px;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+    white-space: nowrap;
+  }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2), th:nth-child(3), td:nth-child(3) {
+    text-align: left;
+    font-family: var(--font-sans, system-ui, sans-serif);
+  }
+  th {
+    font-size: 9.8px;
+    opacity: 0.8;
+    font-weight: 600;
+  }
+  .badge {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 999px;
+    font-size: 9.2px;
+    font-weight: 600;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    border: 1px solid currentColor;
+  }
+  .b-adopt { color: var(--success); }
+  .b-hybrid { color: var(--warning); }
+  .b-keep { color: var(--destructive); }
+  .c1 { color: var(--chart-1); }
+  .c2 { color: var(--chart-2); }
+  .c3 { color: var(--chart-3); }
+</style>
+</head>
+<body>
+  <div class="kpis">
+    <div class="kpi">
+      <div class="kpi-label">Freerouting v2.6.0 (4 Boards)</div>
+      <div class="kpi-val c1">6.20 / 10</div>
+      <div class="kpi-note">250.61 s · 82 offen · 13 DRC · CP 1/4</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Unser v2-Router (4 Boards)</div>
+      <div class="kpi-val c2">8.01 / 10</div>
+      <div class="kpi-note">17.33 s (14.5×) · 6 offen · 3 DRC · 0 ovlp</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Original bestehend (3 Boards)</div>
+      <div class="kpi-val c3">8.65 / 10</div>
+      <div class="kpi-note">0 offen · 0 DRC · 19 dup_ovlp · manuell</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <div class="panel-title">
+        <span>Gesamtscore pro Board (0–10 EE-Rating)</span>
+        <span class="sub">mit Hard-Cap bei DRC/Unconn</span>
+      </div>
+      <svg id="chart-boards" viewBox="0 0 360 215" style="width:100%;height:215px;display:block;"></svg>
+      <div class="legend">
+        <span class="legend-item"><span class="swatch" style="background:var(--chart-1)"></span>Freerouting</span>
+        <span class="legend-item"><span class="swatch" style="background:var(--chart-2)"></span>Unser v2</span>
+        <span class="legend-item"><span class="swatch" style="background:var(--chart-3)"></span>Original (3B)</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">
+        <span>Ø-Rating nach Experienced-EE-Kriterium</span>
+        <span class="sub">Q1–Q6 (0–10)</span>
+      </div>
+      <svg id="chart-pillars" viewBox="0 0 360 215" style="width:100%;height:215px;display:block;"></svg>
+      <div class="legend">
+        <span class="legend-item"><span class="swatch" style="background:var(--chart-1)"></span>Freerouting Ø</span>
+        <span class="legend-item"><span class="swatch" style="background:var(--chart-2)"></span>Unser v2 Ø</span>
+        <span class="legend-item"><span class="swatch" style="background:var(--chart-3)"></span>Original Ø (3B)</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top:12px;">
+    <div class="panel-title">
+      <span>Routing Decision API (<code>routing_decision.v1</code>) — Urteile &amp; Kernmetriken</span>
+      <span class="sub">FR / v2 / Orig · KiCad 10.0.7</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Board</th>
+            <th>vs. FR</th>
+            <th>vs. Orig</th>
+            <th>Unconn</th>
+            <th>Plane-Cut</th>
+            <th>VIP</th>
+            <th>Acute</th>
+            <th>Speed</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>tier1_2L</td>
+            <td><span class="badge b-hybrid">HYBRID</span> 9.4→9.0</td>
+            <td><span class="sub">n/a</span></td>
+            <td>0/0/—</td>
+            <td>0%/0%/—</td>
+            <td>0/15/—</td>
+            <td>0/5/—</td>
+            <td>8.6×</td>
+          </tr>
+          <tr>
+            <td>crabby_face</td>
+            <td><span class="badge b-adopt">ADOPT</span> 7.0→8.9</td>
+            <td><span class="badge b-adopt">ADOPT</span> 9.2→8.9</td>
+            <td>11/0/0</td>
+            <td>0%/2.7%/0%</td>
+            <td>0/47/0</td>
+            <td>1/8/22</td>
+            <td>103.9×</td>
+          </tr>
+          <tr>
+            <td>bunny_main</td>
+            <td><span class="badge b-adopt">ADOPT</span> 4.4→7.1</td>
+            <td><span class="badge b-keep">KEEP</span> 8.4→7.1</td>
+            <td>51/4/0</td>
+            <td>0%/2.3%/10%</td>
+            <td>0/122/0</td>
+            <td>7/28/10</td>
+            <td>7.5×</td>
+          </tr>
+          <tr>
+            <td>crabby_1s</td>
+            <td><span class="badge b-adopt">ADOPT</span> 4.0→7.1</td>
+            <td><span class="badge b-hybrid">HYBRID</span> 8.4→7.1</td>
+            <td>20/2/0</td>
+            <td>63%/7.3%/0%</td>
+            <td>0/120/46</td>
+            <td>7/35/42</td>
+            <td>20.6×</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+<script>
+(function() {
+  const ns = "http://www.w3.org/2000/svg";
+  function el(tag, attrs, parent) {
+    const n = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, String(v));
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+
+  function groupedBars(svgId, groups, labels, colors) {
+    const svg = document.getElementById(svgId);
+    const W = 360, H = 215, padL = 28, padR = 10, padT = 14, padB = 38;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    for (const yv of [0, 2.5, 5, 7.5, 10]) {
+      const y = padT + plotH * (1 - yv / 10);
+      el("line", { x1: padL, y1: y, x2: W - padR, y2: y, stroke: "var(--border)", "stroke-width": yv === 0 ? 1 : 0.7, "stroke-dasharray": yv === 0 ? "" : "2,2" }, svg);
+      const t = el("text", { x: padL - 4, y: y + 3.5, "text-anchor": "end", "font-size": 9, fill: "var(--foreground)", opacity: 0.65, "font-family": "var(--font-mono, monospace)" }, svg);
+      t.textContent = yv === 2.5 || yv === 7.5 ? "" : String(yv);
+    }
+    const gw = plotW / groups.length;
+    groups.forEach((g, gi) => {
+      const cx = padL + gi * gw + gw / 2;
+      const bw = Math.min(14, (gw - 14) / g.vals.length);
+      const startX = cx - (g.vals.length * (bw + 2) - 2) / 2;
+      g.vals.forEach((val, vi) => {
+        if (val === null) return;
+        const bh = Math.max(1, (val / 10) * plotH);
+        const x = startX + vi * (bw + 2);
+        const y = padT + plotH - bh;
+        el("rect", { x, y, width: bw, height: bh, rx: 2, fill: colors[vi] }, svg);
+        const lt = el("text", { x: x + bw / 2, y: y - 3, "text-anchor": "middle", "font-size": 7.8, fill: "var(--foreground)", opacity: 0.85, "font-family": "var(--font-mono, monospace)" }, svg);
+        lt.textContent = val.toFixed(1);
+      });
+      const gl = el("text", { x: cx, y: H - 20, "text-anchor": "middle", "font-size": 9.5, fill: "var(--foreground)", "font-weight": 500 }, svg);
+      gl.textContent = g.name;
+      if (g.sub) {
+        const gs = el("text", { x: cx, y: H - 8, "text-anchor": "middle", "font-size": 8, fill: "var(--foreground)", opacity: 0.6 }, svg);
+        gs.textContent = g.sub;
+      }
+    });
+  }
+
+  const colors = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)"];
+  groupedBars("chart-boards", [
+    { name: "tier1_2L", sub: "2L", vals: [9.41, 8.96, null] },
+    { name: "crabby_face", sub: "4L", vals: [7.02, 8.88, 9.18] },
+    { name: "bunny_main", sub: "4L", vals: [4.42, 7.12, 8.36] },
+    { name: "crabby_1s", sub: "6L", vals: [3.95, 7.08, 8.42] },
+  ], ["FR", "v2", "Orig"], colors);
+
+  groupedBars("chart-pillars", [
+    { name: "Q1", sub: "DRC", vals: [3.12, 9.06, 10.00] },
+    { name: "Q2", sub: "Plane", vals: [4.61, 8.42, 9.03] },
+    { name: "Q3", sub: "Vias", vals: [9.90, 5.45, 7.75] },
+    { name: "Q4", sub: "SI/3W", vals: [9.37, 9.22, 9.34] },
+    { name: "Q5", sub: "DFM", vals: [8.11, 7.18, 6.12] },
+    { name: "Q6", sub: "Pwr/Spd", vals: [3.90, 7.88, 8.67] },
+  ], ["FR", "v2", "Orig"], colors);
+})();
+</script>
+</body>
+</html>

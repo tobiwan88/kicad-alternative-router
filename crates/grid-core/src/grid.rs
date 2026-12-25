@@ -1,0 +1,1094 @@
+use crate::geom::{dist_pt_obb, dist_pt_polygon, dist_pt_polygon_boundary, point_in_polygon};
+use crate::ir::{BoardIR, NetId, PadIR, PadShape};
+use rayon::prelude::*;
+
+pub const COST_MAX: u32 = 0xFFFF_FFFF;
+
+/// Flat Structure-of-Arrays (SoA) routing grid with bitset obstacle masks.
+/// Designed so M2 can mirror these flat buffers directly into Apple Silicon unified memory (`MTLResourceStorageModeShared`).
+pub struct RoutingGrid {
+    pub width: usize,
+    pub height: usize,
+    pub layers: usize,
+    pub pitch_nm: i64,
+    pub origin_x_nm: i64,
+    pub origin_y_nm: i64,
+    /// 1 bit per `(layer, y, x)` cell: blocked by board outline, edge clearance, or wire keepouts.
+    pub static_obs_bits: Vec<u64>,
+    /// 1 bit per `(y, x)` 2D cell: blocked for through-hole vias (edge clearance, via keepouts, static PTH holes).
+    pub via_block_bits: Vec<u64>,
+    /// Per `(layer, y, x)`: plane net_id covering this cell (0 = none).
+    pub plane_net: Vec<u32>,
+    /// Dynamic PathFinder wire occupancy per `(layer, y, x)`.
+    pub occ_count: Vec<u16>,
+    /// Dynamic PathFinder 2D via occupancy per `(y, x)`.
+    pub via_occ_count: Vec<u16>,
+    /// Dynamic PathFinder historical congestion cost per `(layer, y, x)` (fixed-point, base = 100).
+    pub hist_cost: Vec<u32>,
+    /// Dynamic PathFinder historical congestion cost for 2D via columns (base = 100).
+    pub via_hist_cost: Vec<u32>,
+    /// Precomputed clearance halo offset stamps `(dx, dy)` per netclass index.
+    pub wire_halo_stamps: Vec<Vec<(i32, i32)>>,
+    /// Precomputed via clearance halo offset stamps `(dx, dy)` per netclass index.
+    pub via_halo_stamps: Vec<Vec<(i32, i32)>>,
+    /// Fast O(1) per-profile pad obstacle ownership grids:
+    /// `0` = clear, `net_id` = owned solely by `net_id`, `u32::MAX` = blocked for all nets.
+    /// Indexed by `class_to_profile[class_id]` (fallback) or `net_to_profile[net_id - 1]` (exact per-net rules).
+    pub class_to_profile: Vec<usize>,
+    pub net_to_profile: Vec<usize>,
+    pub profile_pad_owner: Vec<Vec<u32>>,
+    pub profile_via_owner: Vec<Vec<u32>>,
+    pub profile_wire_halo_stamps: Vec<Vec<(i32, i32)>>,
+    pub profile_via_halo_stamps: Vec<Vec<(i32, i32)>>,
+    /// Soft routing penalty near pads (helps avoid starving thermal spokes on outer copper pours).
+    pub pad_proximity_penalty: Vec<u16>,
+    /// Per `(y, x)` 2D column penalty for placing through-hole vias on/near small SMD pads:
+    /// `2` = via center on SMD copper, `1` = near-pad collar, `0` = clear.
+    pub smd_via_penalty: Vec<u16>,
+    /// Per `(layer, y, x)`: `1` iff this routing layer has a solid adjacent reference
+    /// plane at this column (see `RoutingGrid::build`); always `1` on <=2-layer boards.
+    pub ref_plane_solid: Vec<u8>,
+    /// Dynamic crosstalk occupancy per `(layer, y, x)` (zeroed by `clone_clean`).
+    pub crosstalk_occ: Vec<u16>,
+}
+
+#[inline]
+pub fn choose_grid_pitch_nm(board: &BoardIR, override_um: Option<u32>) -> i64 {
+    if let Some(um) = override_um {
+        return (um as i64 * 1_000).max(50_000);
+    }
+    let w = (board.bbox_nm.2 - board.bbox_nm.0).max(1);
+    let h = (board.bbox_nm.3 - board.bbox_nm.1).max(1);
+    let l = board.num_layers() as i64;
+    let base = ((board.rules.min_track_width_nm + board.rules.min_clearance_nm) / 2).clamp(125_000, 175_000);
+    let mut pitch = base;
+    // Cap total 3D cells at ~1.4M for fast single-threaded M1 runs while resolving 0.5mm pins cleanly.
+    while ((w / pitch) + 2) * ((h / pitch) + 2) * l > 1_400_000 && pitch < 400_000 {
+        pitch += 25_000;
+    }
+    pitch
+}
+
+fn make_circle_stamp(radius_cells: i32) -> Vec<(i32, i32)> {
+    let mut pts = Vec::new();
+    let r2 = radius_cells * radius_cells;
+    for dy in -radius_cells..=radius_cells {
+        for dx in -radius_cells..=radius_cells {
+            if dx * dx + dy * dy <= r2 {
+                pts.push((dx, dy));
+            }
+        }
+    }
+    pts
+}
+
+impl RoutingGrid {
+    pub fn build(board: &BoardIR, pitch_nm: i64) -> Self {
+        let origin_x_nm = board.bbox_nm.0;
+        let origin_y_nm = board.bbox_nm.1;
+        let width = (((board.bbox_nm.2 - board.bbox_nm.0) + pitch_nm - 1) / pitch_nm) as usize + 1;
+        let height = (((board.bbox_nm.3 - board.bbox_nm.1) + pitch_nm - 1) / pitch_nm) as usize + 1;
+        let layers = board.num_layers();
+        let plane_cells = width * height;
+        let total_cells = plane_cells * layers;
+
+        let mut static_obs_bits = vec![0u64; (total_cells + 63) / 64];
+        let mut via_block_bits = vec![0u64; (plane_cells + 63) / 64];
+        let mut plane_net = vec![0u32; total_cells];
+
+        let min_track_half = board.rules.min_track_width_nm / 2;
+        let min_edge_wire = board.rules.min_copper_edge_clearance_nm + min_track_half;
+        let max_via_r = board.via_defs.iter().map(|v| v.diameter_nm / 2).max().unwrap_or(300_000);
+        let min_via_r = board.via_defs.iter().map(|v| v.diameter_nm / 2).min().unwrap_or(250_000);
+        let min_via_drill_r = board.via_defs.iter().map(|v| v.drill_nm / 2).min().unwrap_or(150_000);
+        let min_edge_via = board.rules.min_copper_edge_clearance_nm + min_via_r;
+
+        // 1. Mark outside board outline & edge clearance margin (Rayon-parallel over rows on large grids).
+        let outline_flags: Vec<u8> = if plane_cells >= 50_000 {
+            (0..height)
+                .into_par_iter()
+                .flat_map_iter(|y| {
+                    let yn = origin_y_nm + y as i64 * pitch_nm;
+                    let outline = &board.outline_nm;
+                    (0..width).map(move |x| {
+                        let xn = origin_x_nm + x as i64 * pitch_nm;
+                        let inside = point_in_polygon(xn, yn, outline);
+                        let edge_d = if inside {
+                            dist_pt_polygon_boundary(xn, yn, outline)
+                        } else {
+                            0.0
+                        };
+                        if !inside || edge_d < min_edge_wire as f64 {
+                            2u8
+                        } else if edge_d < min_edge_via as f64 {
+                            1u8
+                        } else {
+                            0u8
+                        }
+                    })
+                })
+                .collect()
+        } else {
+            let mut flags = Vec::with_capacity(plane_cells);
+            for y in 0..height {
+                let yn = origin_y_nm + y as i64 * pitch_nm;
+                for x in 0..width {
+                    let xn = origin_x_nm + x as i64 * pitch_nm;
+                    let inside = point_in_polygon(xn, yn, &board.outline_nm);
+                    let edge_d = if inside {
+                        dist_pt_polygon_boundary(xn, yn, &board.outline_nm)
+                    } else {
+                        0.0
+                    };
+                    flags.push(if !inside || edge_d < min_edge_wire as f64 {
+                        2u8
+                    } else if edge_d < min_edge_via as f64 {
+                        1u8
+                    } else {
+                        0u8
+                    });
+                }
+            }
+            flags
+        };
+        for y in 0..height {
+            let row_base = y * width;
+            for x in 0..width {
+                let f = outline_flags[row_base + x];
+                if f == 2 {
+                    for l in 0..layers {
+                        set_bit(&mut static_obs_bits, (l * height + y) * width + x);
+                    }
+                    set_bit(&mut via_block_bits, row_base + x);
+                } else if f == 1 {
+                    set_bit(&mut via_block_bits, row_base + x);
+                }
+            }
+        }
+
+        // 2. Mark keepouts (wire & via).
+        for ko in &board.keepouts {
+            let pad_w = min_track_half;
+            let pad_v = min_via_r;
+            let pad_max = pad_w.max(pad_v);
+            let gx0 = (((ko.bbox_nm.0 - pad_max - origin_x_nm) / pitch_nm).max(0)) as usize;
+            let gy0 = (((ko.bbox_nm.1 - pad_max - origin_y_nm) / pitch_nm).max(0)) as usize;
+            let gx1 = (((ko.bbox_nm.2 + pad_max - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
+            let gy1 = (((ko.bbox_nm.3 + pad_max - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
+            if gx0 > gx1 || gy0 > gy1 {
+                continue;
+            }
+            for y in gy0..=gy1 {
+                let yn = origin_y_nm + y as i64 * pitch_nm;
+                for x in gx0..=gx1 {
+                    let xn = origin_x_nm + x as i64 * pitch_nm;
+                    let d = if let Some((cx, cy, r)) = ko.circle {
+                        let dist = (((xn - cx) as f64).hypot((yn - cy) as f64)) - r as f64;
+                        dist.max(0.0)
+                    } else {
+                        dist_pt_polygon(xn, yn, &ko.polygon_nm)
+                    };
+                    if ko.block_tracks && d <= pad_w as f64 {
+                        for l in 0..layers {
+                            if (ko.layer_mask & (1u64 << l)) != 0 {
+                                set_bit(&mut static_obs_bits, (l * height + y) * width + x);
+                            }
+                        }
+                    }
+                    if ko.block_vias && d <= pad_v as f64 {
+                        set_bit(&mut via_block_bits, y * width + x);
+                    }
+                }
+            }
+        }
+
+        // 3. Mark static through-hole pad drills & NPTH holes as via-blocked (and pad copper handled dynamically per net).
+        for pad in &board.pads {
+            if !pad.is_through_hole && pad.net_id != 0 {
+                continue;
+            }
+            let clearance_via = min_via_r + board.rules.min_clearance_nm;
+            let clearance_hole = (pad.drill_nm / 2) + min_via_drill_r + board.rules.min_hole_to_hole_nm;
+            let clearance_hole_cu = (pad.drill_nm / 2) + min_via_r + board.rules.inner_pth_hole_clearance_nm;
+            let pad_r = pad.bound_r_nm + clearance_via.max(clearance_hole).max(clearance_hole_cu).max(max_via_r);
+            let gx0 = (((pad.x_nm - pad_r - origin_x_nm) / pitch_nm).max(0)) as usize;
+            let gy0 = (((pad.y_nm - pad_r - origin_y_nm) / pitch_nm).max(0)) as usize;
+            let gx1 = (((pad.x_nm + pad_r - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
+            let gy1 = (((pad.y_nm + pad_r - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
+            if gx0 > gx1 || gy0 > gy1 {
+                continue;
+            }
+            for y in gy0..=gy1 {
+                let yn = origin_y_nm + y as i64 * pitch_nm;
+                for x in gx0..=gx1 {
+                    let xn = origin_x_nm + x as i64 * pitch_nm;
+                    let d_center = ((xn - pad.x_nm) as f64).hypot((yn - pad.y_nm) as f64);
+                    if pad.is_through_hole {
+                        let req_hh = ((pad.drill_nm / 2) + min_via_drill_r + board.rules.min_hole_to_hole_nm) as f64;
+                        let req_hc = ((pad.drill_nm / 2) + min_via_r + board.rules.min_hole_clearance_nm) as f64;
+                        let req_cu = pad_to_point_dist(pad, xn, yn)
+                            < (min_via_r + board.rules.min_clearance_nm) as f64;
+                        if d_center < req_hh || d_center < req_hc || req_cu {
+                            set_bit(&mut via_block_bits, y * width + x);
+                        }
+                    } else if pad.net_id == 0 {
+                        // Static no-net obstacle pad (e.g., mechanical pad)
+                        if pad_to_point_dist(pad, xn, yn) < (min_track_half + board.rules.min_clearance_nm) as f64 {
+                            for l in 0..layers {
+                                if (pad.layer_mask & (1u64 << l)) != 0 {
+                                    set_bit(&mut static_obs_bits, (l * height + y) * width + x);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Populate `plane_net` map (planes are sorted smallest-area first, so first hit wins!).
+        for p in &board.planes {
+            let l = p.layer_idx;
+            let gx0 = (((p.bbox_nm.0 - origin_x_nm) / pitch_nm).max(0)) as usize;
+            let gy0 = (((p.bbox_nm.1 - origin_y_nm) / pitch_nm).max(0)) as usize;
+            let gx1 = (((p.bbox_nm.2 - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
+            let gy1 = (((p.bbox_nm.3 - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
+            if gx0 > gx1 || gy0 > gy1 {
+                continue;
+            }
+            for y in gy0..=gy1 {
+                let yn = origin_y_nm + y as i64 * pitch_nm;
+                for x in gx0..=gx1 {
+                    let idx = (l * height + y) * width + x;
+                    if plane_net[idx] != 0 {
+                        continue;
+                    }
+                    let xn = origin_x_nm + x as i64 * pitch_nm;
+                    if point_in_polygon(xn, yn, &p.polygon_nm) {
+                        plane_net[idx] = p.net_id;
+                    }
+                }
+            }
+        }
+
+        // 4b. SMD via penalty, reference-plane solidity, and crosstalk occupancy buffers.
+        // Through-hole vias pierce every layer, so the SMD penalty is 2D (per column) and
+        // applies regardless of each pad's layer_mask. Large exposed thermal pads
+        // (>= 2 mm minimum dimension, i.e. half-dimension >= 1_000_000 nm) are exempt.
+        let mut smd_via_penalty = vec![0u16; plane_cells];
+        let edge_margin = min_via_r.min(100_000) as f64;
+        for pad in &board.pads {
+            if pad.is_through_hole || pad.hx_nm.min(pad.hy_nm) >= 1_000_000 {
+                continue;
+            }
+            let reach = pad.bound_r_nm + edge_margin as i64;
+            let gx0 = (((pad.x_nm - reach - origin_x_nm) / pitch_nm).max(0)) as usize;
+            let gy0 = (((pad.y_nm - reach - origin_y_nm) / pitch_nm).max(0)) as usize;
+            let gx1 = (((pad.x_nm + reach - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
+            let gy1 = (((pad.y_nm + reach - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
+            if gx0 > gx1 || gy0 > gy1 {
+                continue;
+            }
+            for y in gy0..=gy1 {
+                let yn = origin_y_nm + y as i64 * pitch_nm;
+                for x in gx0..=gx1 {
+                    let xn = origin_x_nm + x as i64 * pitch_nm;
+                    let d = pad_to_point_dist(pad, xn, yn);
+                    let col = y * width + x;
+                    if d <= 0.5 {
+                        smd_via_penalty[col] = smd_via_penalty[col].max(2);
+                    } else if d <= edge_margin {
+                        smd_via_penalty[col] = smd_via_penalty[col].max(1);
+                    }
+                }
+            }
+        }
+
+        let mut ref_plane_solid = vec![0u8; total_cells];
+        if layers <= 2 {
+            ref_plane_solid.fill(1u8);
+        } else {
+            for l in 0..layers {
+                for y in 0..height {
+                    for x in 0..width {
+                        let col = y * width + x;
+                        if get_bit(&via_block_bits, col) {
+                            continue;
+                        }
+                        let adj_has_plane = l
+                            .checked_sub(1)
+                            .map_or(false, |adj| plane_net[(adj * height + y) * width + x] != 0)
+                            || (l + 1 < layers
+                                && plane_net[((l + 1) * height + y) * width + x] != 0);
+                        if adj_has_plane {
+                            ref_plane_solid[(l * height + y) * width + x] = 1u8;
+                        }
+                    }
+                }
+            }
+        }
+        let crosstalk_occ = vec![0u16; total_cells];
+
+        // 5. Precompute per-netclass clearance halo stamps + O(1) pad ownership tables per distinct rule profile.
+        let mut wire_halo_stamps = Vec::with_capacity(board.netclasses.len());
+        let mut via_halo_stamps = Vec::with_capacity(board.netclasses.len());
+        let mut profiles: Vec<(i64, i64, i64, i64)> = Vec::new();
+        let mut class_to_profile = Vec::with_capacity(board.netclasses.len());
+        for nc in &board.netclasses {
+            let w_r = nc.width_nm / 2 + nc.clearance_nm;
+            let r_cells_w = ((w_r + pitch_nm - 1) / pitch_nm).max(0) as i32;
+            wire_halo_stamps.push(make_circle_stamp(r_cells_w.min(3)));
+            let vd = &board.via_defs[nc.via_def_idx.min(board.via_defs.len() - 1)];
+            let v_r = vd.diameter_nm / 2 + nc.clearance_nm;
+            let r_cells_v = ((v_r + pitch_nm - 1) / pitch_nm).max(1) as i32;
+            via_halo_stamps.push(make_circle_stamp(r_cells_v.min(4)));
+
+            let key = (nc.width_nm, nc.clearance_nm, vd.diameter_nm, vd.drill_nm);
+            if let Some(pos) = profiles.iter().position(|&k| k == key) {
+                class_to_profile.push(pos);
+            } else {
+                class_to_profile.push(profiles.len());
+                profiles.push(key);
+            }
+        }
+        // Extend profiles with unique per-net (width, clearance, via) overrides so wide/HV nets get exact pad maps.
+        let mut net_to_profile = Vec::with_capacity(board.nets.len());
+        for net in &board.nets {
+            let vd = &board.via_defs[net.via_def_idx.min(board.via_defs.len() - 1)];
+            let key = (net.width_nm, net.clearance_nm, vd.diameter_nm, vd.drill_nm);
+            if let Some(pos) = profiles.iter().position(|&k| k == key) {
+                net_to_profile.push(pos);
+            } else {
+                net_to_profile.push(profiles.len());
+                profiles.push(key);
+            }
+        }
+
+        let mut profile_pad_owner = Vec::with_capacity(profiles.len());
+        let mut profile_via_owner = Vec::with_capacity(profiles.len());
+        let mut profile_wire_halo_stamps: Vec<Vec<(i32, i32)>> = Vec::with_capacity(profiles.len());
+        let mut profile_via_halo_stamps: Vec<Vec<(i32, i32)>> = Vec::with_capacity(profiles.len());
+        let mut pad_proximity_penalty = vec![0u16; total_cells];
+        let inner_hole_clr = board.rules.inner_pth_hole_clearance_nm;
+        let min_hole_to_hole = board.rules.min_hole_to_hole_nm;
+
+        for (pi, &(track_w, nc_clr, via_dia, via_drill)) in profiles.iter().enumerate() {
+            let mut pad_owner = vec![0u32; total_cells];
+            let mut via_owner = vec![0u32; plane_cells];
+            let track_half = track_w / 2;
+            let via_r = via_dia / 2;
+            let via_drill_r = via_drill / 2;
+            let clr = nc_clr.max(board.rules.min_clearance_nm);
+            let wire_r_cells = (((track_w / 2 + clr + pitch_nm - 1) / pitch_nm).clamp(1, 3)) as i32;
+            let via_r_cells = (((via_dia / 2 + clr + pitch_nm - 1) / pitch_nm).clamp(1, 4)) as i32;
+            profile_wire_halo_stamps.push(make_circle_stamp(wire_r_cells));
+            profile_via_halo_stamps.push(make_circle_stamp(via_r_cells));
+
+            for pad in &board.pads {
+                let hole_r = pad.drill_nm / 2;
+                let is_outer_pour_pad = pad.net_id != 0 && board.outer_pour_covers_pad(pad);
+                let prox_extra = if is_outer_pour_pad { 780_000.0 } else { 550_000.0 };
+                let reach = pad.bound_r_nm
+                    + via_r.max(track_half)
+                    + clr.max(inner_hole_clr)
+                    + if pi == 0 { prox_extra as i64 } else { 0 };
+                let gx0 = (((pad.x_nm - reach - origin_x_nm) / pitch_nm).max(0)) as usize;
+                let gy0 = (((pad.y_nm - reach - origin_y_nm) / pitch_nm).max(0)) as usize;
+                let gx1 = (((pad.x_nm + reach - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
+                let gy1 = (((pad.y_nm + reach - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
+                if gx0 > gx1 || gy0 > gy1 {
+                    continue;
+                }
+                let owner_val = if pad.net_id == 0 { u32::MAX } else { pad.net_id };
+                let t_req = (track_half + clr) as f64;
+                let v_req = (via_r + clr) as f64;
+                let h_req_wire = (hole_r + track_half + inner_hole_clr) as f64;
+                let h_req_via = ((hole_r + via_drill_r + min_hole_to_hole).max(hole_r + via_r + inner_hole_clr)) as f64;
+                let prox_req = t_req + prox_extra;
+
+                for y in gy0..=gy1 {
+                    let yn = origin_y_nm + y as i64 * pitch_nm;
+                    for x in gx0..=gx1 {
+                        let xn = origin_x_nm + x as i64 * pitch_nm;
+                        let d_cu = pad_to_point_dist(pad, xn, yn);
+                        let d_center = ((xn - pad.x_nm) as f64).hypot((yn - pad.y_nm) as f64);
+
+                        if d_cu < t_req {
+                            for l in 0..layers {
+                                if (pad.layer_mask & (1u64 << l)) != 0 {
+                                    let idx = (l * height + y) * width + x;
+                                    if pad_owner[idx] == 0 {
+                                        pad_owner[idx] = owner_val;
+                                    } else if pad_owner[idx] != owner_val {
+                                        pad_owner[idx] = u32::MAX;
+                                    }
+                                }
+                            }
+                        } else if pi == 0 && d_cu < prox_req {
+                            // Outer-layer soft proximity penalty preserves GND thermal relief spokes.
+                            // KiCad orthogonal thermal spokes are cardinal (+-x / +-y): penalize the
+                            // spoke corridors strongly, off-axis approaches only mildly.
+                            let spoke_hw = pad.hx_nm.min(pad.hy_nm).max(150_000) + clr;
+                            let in_spoke_corridor =
+                                (xn - pad.x_nm).abs() <= spoke_hw || (yn - pad.y_nm).abs() <= spoke_hw;
+                            for l in 0..layers {
+                                if (pad.layer_mask & (1u64 << l)) != 0 {
+                                    let is_outer_layer = l == 0 || l + 1 == layers;
+                                    let (bump, cap): (u16, u16) = if is_outer_pour_pad && is_outer_layer {
+                                        if in_spoke_corridor && d_cu <= 580_000.0 {
+                                            // Cap 54 stays strictly below the +65 plane floor below.
+                                            (24, 54)
+                                        } else if d_cu < 550_000.0 {
+                                            (6, 18)
+                                        } else {
+                                            continue;
+                                        }
+                                    } else if d_cu < t_req + 550_000.0 || is_outer_pour_pad {
+                                        (if is_outer_layer { 10 } else { 6 }, 28)
+                                    } else {
+                                        continue;
+                                    };
+                                    let idx = (l * height + y) * width + x;
+                                    let cur = pad_proximity_penalty[idx];
+                                    let next = cur.saturating_add(bump).min(cap);
+                                    pad_proximity_penalty[idx] = cur.max(next);
+                                }
+                            }
+                        }
+                        if pad.is_through_hole && hole_r > 0 && d_center < h_req_wire {
+                            for l in 1..layers.saturating_sub(1) {
+                                let idx = (l * height + y) * width + x;
+                                if pad_owner[idx] == 0 {
+                                    pad_owner[idx] = owner_val;
+                                } else if pad_owner[idx] != owner_val {
+                                    pad_owner[idx] = u32::MAX;
+                                }
+                            }
+                        }
+                        if d_cu < v_req || (pad.is_through_hole && hole_r > 0 && d_center < h_req_via) {
+                            let c = y * width + x;
+                            if via_owner[c] == 0 {
+                                via_owner[c] = owner_val;
+                            } else if via_owner[c] != owner_val {
+                                via_owner[c] = u32::MAX;
+                            }
+                        }
+                    }
+                }
+            }
+            // Stamp pre-existing fixed/locked copper for incremental routing (foreign nets blocked; same net allowed).
+            for seg in &board.fixed_segments {
+                let owner_val = if seg.net_id == 0 { u32::MAX } else { seg.net_id };
+                let r_wire = (seg.width_nm / 2 + track_half + clr).max(0);
+                let r_via = (seg.width_nm / 2 + via_r + clr.max(board.rules.min_hole_clearance_nm)).max(0);
+                let r_max = r_wire.max(r_via);
+                let gx0 = (((seg.ax_nm.min(seg.bx_nm) - r_max - origin_x_nm) / pitch_nm).max(0)) as usize;
+                let gy0 = (((seg.ay_nm.min(seg.by_nm) - r_max - origin_y_nm) / pitch_nm).max(0)) as usize;
+                let gx1 = (((seg.ax_nm.max(seg.bx_nm) + r_max - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
+                let gy1 = (((seg.ay_nm.max(seg.by_nm) + r_max - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
+                if gx0 > gx1 || gy0 > gy1 || seg.layer_idx >= layers {
+                    continue;
+                }
+                let rw_f = r_wire as f64 + 500.0;
+                let rv_f = r_via as f64 + 500.0;
+                for y in gy0..=gy1 {
+                    let yn = origin_y_nm + y as i64 * pitch_nm;
+                    for x in gx0..=gx1 {
+                        let xn = origin_x_nm + x as i64 * pitch_nm;
+                        let d = crate::geom::dist_pt_seg(xn, yn, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm);
+                        if d <= rw_f {
+                            let idx = (seg.layer_idx * height + y) * width + x;
+                            if pad_owner[idx] == 0 {
+                                pad_owner[idx] = owner_val;
+                            } else if pad_owner[idx] != owner_val {
+                                pad_owner[idx] = u32::MAX;
+                            }
+                        }
+                        if d <= rv_f {
+                            let c = y * width + x;
+                            if via_owner[c] == 0 {
+                                via_owner[c] = owner_val;
+                            } else if via_owner[c] != owner_val {
+                                via_owner[c] = u32::MAX;
+                            }
+                        }
+                    }
+                }
+            }
+            for v in &board.fixed_vias {
+                let owner_val = if v.net_id == 0 { u32::MAX } else { v.net_id };
+                let r_wire = (v.diameter_nm / 2 + track_half + clr.max(board.rules.min_hole_clearance_nm)).max(0);
+                let r_via = (v.diameter_nm / 2 + via_r + clr)
+                    .max(v.drill_nm / 2 + via_drill_r + min_hole_to_hole)
+                    .max(v.drill_nm / 2 + via_r + board.rules.min_hole_clearance_nm);
+                let r_max = r_wire.max(r_via);
+                let gx0 = (((v.x_nm - r_max - origin_x_nm) / pitch_nm).max(0)) as usize;
+                let gy0 = (((v.y_nm - r_max - origin_y_nm) / pitch_nm).max(0)) as usize;
+                let gx1 = (((v.x_nm + r_max - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
+                let gy1 = (((v.y_nm + r_max - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
+                if gx0 > gx1 || gy0 > gy1 {
+                    continue;
+                }
+                let rw_f = r_wire as f64 + 500.0;
+                let rv_f = r_via as f64 + 500.0;
+                let tl = v.top_layer.min(layers.saturating_sub(1));
+                let bl = v.bottom_layer.min(layers.saturating_sub(1));
+                for y in gy0..=gy1 {
+                    let yn = origin_y_nm + y as i64 * pitch_nm;
+                    for x in gx0..=gx1 {
+                        let xn = origin_x_nm + x as i64 * pitch_nm;
+                        let d = ((xn - v.x_nm) as f64).hypot((yn - v.y_nm) as f64);
+                        if d <= rw_f {
+                            for l in tl..=bl {
+                                let idx = (l * height + y) * width + x;
+                                if pad_owner[idx] == 0 {
+                                    pad_owner[idx] = owner_val;
+                                } else if pad_owner[idx] != owner_val {
+                                    pad_owner[idx] = u32::MAX;
+                                }
+                            }
+                        }
+                        if d <= rv_f {
+                            let c = y * width + x;
+                            if via_owner[c] == 0 {
+                                via_owner[c] = owner_val;
+                            } else if via_owner[c] != owner_val {
+                                via_owner[c] = u32::MAX;
+                            }
+                        }
+                    }
+                }
+            }
+            profile_pad_owner.push(pad_owner);
+            profile_via_owner.push(via_owner);
+        }
+
+        Self {
+            width,
+            height,
+            layers,
+            pitch_nm,
+            origin_x_nm,
+            origin_y_nm,
+            static_obs_bits,
+            via_block_bits,
+            plane_net,
+            occ_count: vec![0u16; total_cells],
+            via_occ_count: vec![0u16; plane_cells],
+            hist_cost: vec![100u32; total_cells],
+            via_hist_cost: vec![100u32; plane_cells],
+            wire_halo_stamps,
+            via_halo_stamps,
+            class_to_profile,
+            net_to_profile,
+            profile_pad_owner,
+            profile_via_owner,
+            profile_wire_halo_stamps,
+            profile_via_halo_stamps,
+            pad_proximity_penalty,
+            smd_via_penalty,
+            ref_plane_solid,
+            crosstalk_occ,
+        }
+    }
+
+    #[inline]
+    pub fn cell_idx(&self, x: usize, y: usize, l: usize) -> usize {
+        (l * self.height + y) * self.width + x
+    }
+
+    #[inline]
+    pub fn col_idx(&self, x: usize, y: usize) -> usize {
+        y * self.width + x
+    }
+
+    #[inline]
+    pub fn total_cells(&self) -> usize {
+        self.width * self.height * self.layers
+    }
+
+    #[inline]
+    pub fn cell_to_nm(&self, x: usize, y: usize) -> (i64, i64) {
+        (
+            self.origin_x_nm + x as i64 * self.pitch_nm,
+            self.origin_y_nm + y as i64 * self.pitch_nm,
+        )
+    }
+
+    #[inline]
+    pub fn nm_to_cell_clamped(&self, x_nm: i64, y_nm: i64) -> (usize, usize) {
+        let gx = (((x_nm - self.origin_x_nm) as f64 / self.pitch_nm as f64).round() as isize)
+            .clamp(0, self.width as isize - 1) as usize;
+        let gy = (((y_nm - self.origin_y_nm) as f64 / self.pitch_nm as f64).round() as isize)
+            .clamp(0, self.height as isize - 1) as usize;
+        (gx, gy)
+    }
+
+    #[inline]
+    pub fn is_blocked(&self, x: usize, y: usize, l: usize) -> bool {
+        get_bit(&self.static_obs_bits, self.cell_idx(x, y, l))
+    }
+
+    #[inline]
+    pub fn is_via_blocked(&self, x: usize, y: usize) -> bool {
+        get_bit(&self.via_block_bits, self.col_idx(x, y))
+    }
+
+    #[inline]
+    pub fn plane_at(&self, x: usize, y: usize, l: usize) -> NetId {
+        self.plane_net[self.cell_idx(x, y, l)]
+    }
+
+    #[inline]
+    pub fn is_smd_via_penalized(&self, x: usize, y: usize) -> u16 {
+        self.smd_via_penalty[self.col_idx(x, y)]
+    }
+
+    #[inline]
+    pub fn has_solid_ref_plane(&self, x: usize, y: usize, l: usize) -> bool {
+        self.ref_plane_solid[self.cell_idx(x, y, l)] != 0
+    }
+
+    /// Add crosstalk occupancy weight in a circle of `radius_cells` around `(x, y, l)`.
+    #[inline]
+    pub fn add_crosstalk_occ(&mut self, x: usize, y: usize, l: usize, radius_cells: i32, weight: u16) {
+        let r = radius_cells.max(0);
+        let r2 = r * r;
+        for dy in -r..=r {
+            for dx in -r..=r {
+                if dx * dx + dy * dy > r2 {
+                    continue;
+                }
+                let nx = x as i32 + dx;
+                let ny = y as i32 + dy;
+                if nx < 0 || ny < 0 || nx >= self.width as i32 || ny >= self.height as i32 {
+                    continue;
+                }
+                let idx = self.cell_idx(nx as usize, ny as usize, l);
+                self.crosstalk_occ[idx] = self.crosstalk_occ[idx].saturating_add(weight);
+            }
+        }
+    }
+
+    /// Remove crosstalk occupancy weight in the same circle `add_crosstalk_occ` stamps.
+    #[inline]
+    pub fn remove_crosstalk_occ(&mut self, x: usize, y: usize, l: usize, radius_cells: i32, weight: u16) {
+        let r = radius_cells.max(0);
+        let r2 = r * r;
+        for dy in -r..=r {
+            for dx in -r..=r {
+                if dx * dx + dy * dy > r2 {
+                    continue;
+                }
+                let nx = x as i32 + dx;
+                let ny = y as i32 + dy;
+                if nx < 0 || ny < 0 || nx >= self.width as i32 || ny >= self.height as i32 {
+                    continue;
+                }
+                let idx = self.cell_idx(nx as usize, ny as usize, l);
+                self.crosstalk_occ[idx] = self.crosstalk_occ[idx].saturating_sub(weight);
+            }
+        }
+    }
+
+    /// Add occupancy + clearance halo weight for a wire cell.
+    #[inline]
+    pub fn add_wire_occ(&mut self, x: usize, y: usize, l: usize, _class_id: usize) {
+        let idx = self.cell_idx(x, y, l);
+        self.occ_count[idx] = self.occ_count[idx].saturating_add(1);
+    }
+
+    #[inline]
+    pub fn remove_wire_occ(&mut self, x: usize, y: usize, l: usize, _class_id: usize) {
+        let idx = self.cell_idx(x, y, l);
+        self.occ_count[idx] = self.occ_count[idx].saturating_sub(1);
+    }
+
+    #[inline]
+    pub fn add_via_occ(&mut self, x: usize, y: usize) {
+        let c = self.col_idx(x, y);
+        self.via_occ_count[c] = self.via_occ_count[c].saturating_add(1);
+        for l in 0..self.layers {
+            let idx = self.cell_idx(x, y, l);
+            self.occ_count[idx] = self.occ_count[idx].saturating_add(1);
+        }
+    }
+
+    #[inline]
+    pub fn remove_via_occ(&mut self, x: usize, y: usize) {
+        let c = self.col_idx(x, y);
+        self.via_occ_count[c] = self.via_occ_count[c].saturating_sub(1);
+        for l in 0..self.layers {
+            let idx = self.cell_idx(x, y, l);
+            self.occ_count[idx] = self.occ_count[idx].saturating_sub(1);
+        }
+    }
+
+    #[inline]
+    pub fn is_pad_blocked_for(&self, class_id: usize, net_id: NetId, idx: usize) -> bool {
+        let pi = self.class_to_profile[class_id.min(self.class_to_profile.len() - 1)];
+        let owner = self.profile_pad_owner[pi][idx];
+        owner != 0 && owner != net_id
+    }
+
+    #[inline]
+    pub fn is_via_pad_blocked_for(&self, class_id: usize, net_id: NetId, col: usize) -> bool {
+        let pi = self.class_to_profile[class_id.min(self.class_to_profile.len() - 1)];
+        let owner = self.profile_via_owner[pi][col];
+        owner != 0 && owner != net_id
+    }
+
+    /// Clone static geometry buffers with freshly zeroed dynamic PathFinder occupancy & history.
+    pub fn clone_clean(&self) -> Self {
+        let total_cells = self.total_cells();
+        let plane_cells = self.width * self.height;
+        Self {
+            width: self.width,
+            height: self.height,
+            layers: self.layers,
+            pitch_nm: self.pitch_nm,
+            origin_x_nm: self.origin_x_nm,
+            origin_y_nm: self.origin_y_nm,
+            static_obs_bits: self.static_obs_bits.clone(),
+            via_block_bits: self.via_block_bits.clone(),
+            plane_net: self.plane_net.clone(),
+            occ_count: vec![0u16; total_cells],
+            via_occ_count: vec![0u16; plane_cells],
+            hist_cost: vec![100u32; total_cells],
+            via_hist_cost: vec![100u32; plane_cells],
+            wire_halo_stamps: self.wire_halo_stamps.clone(),
+            via_halo_stamps: self.via_halo_stamps.clone(),
+            class_to_profile: self.class_to_profile.clone(),
+            net_to_profile: self.net_to_profile.clone(),
+            profile_pad_owner: self.profile_pad_owner.clone(),
+            profile_via_owner: self.profile_via_owner.clone(),
+            profile_wire_halo_stamps: self.profile_wire_halo_stamps.clone(),
+            profile_via_halo_stamps: self.profile_via_halo_stamps.clone(),
+            pad_proximity_penalty: self.pad_proximity_penalty.clone(),
+            smd_via_penalty: self.smd_via_penalty.clone(),
+            ref_plane_solid: self.ref_plane_solid.clone(),
+            crosstalk_occ: vec![0u16; total_cells],
+        }
+    }
+}
+
+#[inline]
+pub fn pad_to_point_dist(pad: &PadIR, px: i64, py: i64) -> f64 {
+    match pad.shape {
+        PadShape::Circle => {
+            let d = ((px - pad.x_nm) as f64).hypot((py - pad.y_nm) as f64) - pad.hx_nm as f64;
+            d.max(0.0)
+        }
+        PadShape::Obb => dist_pt_obb(
+            px,
+            py,
+            pad.x_nm,
+            pad.y_nm,
+            pad.hx_nm,
+            pad.hy_nm,
+            pad.corner_r_nm,
+            pad.angle_deg,
+        ),
+    }
+}
+
+#[inline]
+fn set_bit(bits: &mut [u64], idx: usize) {
+    bits[idx >> 6] |= 1u64 << (idx & 63);
+}
+
+#[inline]
+fn get_bit(bits: &[u64], idx: usize) -> bool {
+    (bits[idx >> 6] & (1u64 << (idx & 63))) != 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::impedance::StackupIR;
+    use crate::ir::{DesignRules, LayerIR, NetClassIR, NetIR, PlaneIR};
+    use dsn_ses_io::dsn::DsnViaDef;
+
+    fn layer_name(idx: usize, n: usize) -> String {
+        if idx == 0 {
+            "F.Cu".to_string()
+        } else if idx + 1 == n {
+            "B.Cu".to_string()
+        } else {
+            format!("In{}.Cu", idx)
+        }
+    }
+
+    fn pad(id: usize, x_nm: i64, y_nm: i64, hx_nm: i64, hy_nm: i64, is_through_hole: bool) -> PadIR {
+        PadIR {
+            id,
+            reference: format!("U{}", id),
+            pad_num: "1".to_string(),
+            net_id: 1,
+            x_nm,
+            y_nm,
+            // SMD pads live only on F.Cu; the penalty must still apply (vias pierce all layers).
+            layer_mask: 0b0001,
+            shape: PadShape::Circle,
+            hx_nm,
+            hy_nm,
+            corner_r_nm: 0,
+            angle_deg: 0.0,
+            is_through_hole,
+            drill_nm: if is_through_hole { 300_000 } else { 0 },
+            bound_r_nm: ((hx_nm as f64).hypot(hy_nm as f64)) as i64,
+        }
+    }
+
+    fn make_board(n_layers: usize, pads: Vec<PadIR>, planes: Vec<PlaneIR>) -> BoardIR {
+        let layer_names: Vec<String> = (0..n_layers).map(|i| layer_name(i, n_layers)).collect();
+        BoardIR {
+            name: "test".to_string(),
+            layers: (0..n_layers)
+                .map(|i| LayerIR {
+                    index: i,
+                    name: layer_names[i].clone(),
+                    is_power_plane: i == 1 && n_layers >= 4,
+                })
+                .collect(),
+            outline_nm: vec![
+                (0, 0),
+                (10_000_000, 0),
+                (10_000_000, 10_000_000),
+                (0, 10_000_000),
+            ],
+            bbox_nm: (0, 0, 10_000_000, 10_000_000),
+            rules: DesignRules::default(),
+            netclasses: vec![NetClassIR {
+                id: 0,
+                name: "Default".to_string(),
+                width_nm: 200_000,
+                clearance_nm: 200_000,
+                via_def_idx: 0,
+            }],
+            nets: vec![NetIR {
+                id: 1,
+                name: "/GND".to_string(),
+                class_id: 0,
+                width_nm: 200_000,
+                clearance_nm: 200_000,
+                via_def_idx: 0,
+                pad_ids: vec![0],
+            }],
+            pads,
+            keepouts: Vec::new(),
+            planes,
+            via_defs: vec![DsnViaDef {
+                name: "Via[0-3]_600:300_um".to_string(),
+                diameter_nm: 600_000,
+                drill_nm: 300_000,
+                layers: layer_names.clone(),
+            }],
+            dominant_inner_plane_net: vec![None; n_layers],
+            ref_pad_pair_clearance_nm: std::collections::HashMap::new(),
+            stackup: StackupIR::default_fr4(&layer_names),
+            fixed_segments: Vec::new(),
+            fixed_vias: Vec::new(),
+        }
+    }
+
+    const PITCH: i64 = 500_000;
+
+    #[test]
+    fn smd_via_penalty_marks_inside_and_collar_but_skips_pth_and_large_thermal() {
+        let board = make_board(
+            2,
+            vec![
+                // Small SMD pad centered exactly on cell (10, 10): radius 400_000 nm.
+                pad(0, 5_000_000, 5_000_000, 400_000, 400_000, false),
+                // Through-hole pad of the same size at cell (4, 4): never penalized.
+                pad(1, 2_000_000, 2_000_000, 400_000, 400_000, true),
+                // Large exposed thermal pad (2 mm min dimension) at cell (16, 16): exempt.
+                pad(2, 8_000_000, 8_000_000, 1_000_000, 1_000_000, false),
+            ],
+            Vec::new(),
+        );
+        let grid = RoutingGrid::build(&board, PITCH);
+        assert_eq!(grid.smd_via_penalty.len(), grid.width * grid.height);
+        // Via center strictly inside the small SMD pad copper.
+        assert_eq!(grid.is_smd_via_penalized(10, 10), 2);
+        // Cell (11, 10) is 500_000 nm from pad center => 100_000 nm from copper edge,
+        // exactly the edge_margin collar boundary (min_via_r 300_000 capped at 100_000).
+        assert_eq!(grid.is_smd_via_penalized(11, 10), 1);
+        // Cell (12, 10) is 600_000 nm from the copper edge: clear.
+        assert_eq!(grid.is_smd_via_penalized(12, 10), 0);
+        // PTH pads are ignored even at their center.
+        assert_eq!(grid.is_smd_via_penalized(4, 4), 0);
+        // Large thermal pads (>= 2 mm min dimension) are exempt, center included.
+        assert_eq!(grid.is_smd_via_penalized(16, 16), 0);
+    }
+
+    fn half_plane_board() -> BoardIR {
+        // GND plane on In1.Cu covering the left half (x <= 5_000_000) only,
+        // plus a PTH pad at cell (8, 10) whose column is via-blocked.
+        make_board(
+            4,
+            vec![pad(0, 4_000_000, 5_000_000, 400_000, 400_000, true)],
+            vec![PlaneIR {
+                id: 0,
+                net_id: 1,
+                layer_idx: 1,
+                polygon_nm: vec![
+                    (0, 0),
+                    (5_000_000, 0),
+                    (5_000_000, 10_000_000),
+                    (0, 10_000_000),
+                ],
+                bbox_nm: (0, 0, 5_000_000, 10_000_000),
+                area_nm2: 5e13,
+                clearance_nm: 250_000,
+                is_inner: true,
+            }],
+        )
+    }
+
+    #[test]
+    fn ref_plane_solid_two_layer_is_all_solid() {
+        let board = make_board(2, Vec::new(), Vec::new());
+        let grid = RoutingGrid::build(&board, PITCH);
+        assert_eq!(grid.ref_plane_solid.len(), grid.total_cells());
+        assert!(grid.ref_plane_solid.iter().all(|&v| v == 1));
+        assert!(grid.has_solid_ref_plane(0, 0, 0));
+        assert!(grid.has_solid_ref_plane(10, 10, 1));
+    }
+
+    #[test]
+    fn ref_plane_solid_four_layer_adjacent_only_and_via_blocked_columns_clear() {
+        let board = half_plane_board();
+        let grid = RoutingGrid::build(&board, PITCH);
+        assert_eq!(grid.ref_plane_solid.len(), grid.total_cells());
+        // Outer layer F.Cu (0) adjacent to the In1.Cu GND plane, inside plane extent.
+        assert!(grid.has_solid_ref_plane(4, 10, 0));
+        // In2.Cu (2) is also adjacent to In1.Cu.
+        assert!(grid.has_solid_ref_plane(4, 10, 2));
+        // The plane layer itself has no plane on an adjacent layer.
+        assert!(!grid.has_solid_ref_plane(4, 10, 1));
+        // B.Cu (3) borders only In2.Cu (no plane).
+        assert!(!grid.has_solid_ref_plane(4, 10, 3));
+        // Cell (16, 10) lies outside the half-plane extent.
+        assert!(!grid.has_solid_ref_plane(16, 10, 0));
+        // Cell (8, 10) is inside the plane extent but via-blocked by the PTH pad.
+        assert!(grid.is_via_blocked(8, 10));
+        assert!(!grid.has_solid_ref_plane(8, 10, 0));
+    }
+
+    #[test]
+    fn crosstalk_occ_add_remove_symmetry_and_clone_clean_zeroes_it() {
+        let board = half_plane_board();
+        let mut grid = RoutingGrid::build(&board, PITCH);
+        assert!(grid.crosstalk_occ.iter().all(|&v| v == 0));
+
+        grid.add_crosstalk_occ(10, 10, 0, 1, 5);
+        // Radius-1 circle: center + 4 axial neighbours; corners untouched.
+        assert_eq!(grid.crosstalk_occ[grid.cell_idx(10, 10, 0)], 5);
+        assert_eq!(grid.crosstalk_occ[grid.cell_idx(11, 10, 0)], 5);
+        assert_eq!(grid.crosstalk_occ[grid.cell_idx(10, 9, 0)], 5);
+        assert_eq!(grid.crosstalk_occ[grid.cell_idx(11, 11, 0)], 0);
+        assert_eq!(grid.crosstalk_occ[grid.cell_idx(10, 10, 1)], 0);
+
+        grid.remove_crosstalk_occ(10, 10, 0, 1, 3);
+        assert_eq!(grid.crosstalk_occ[grid.cell_idx(10, 10, 0)], 2);
+        // Removing more than present saturates at 0 (never wraps).
+        grid.remove_crosstalk_occ(10, 10, 0, 1, u16::MAX);
+        assert!(grid.crosstalk_occ.iter().all(|&v| v == 0));
+
+        // Add/remove symmetry over a larger circle, clamped at the grid corner.
+        grid.add_crosstalk_occ(0, 0, 2, 2, 7);
+        grid.remove_crosstalk_occ(0, 0, 2, 2, 7);
+        assert!(grid.crosstalk_occ.iter().all(|&v| v == 0));
+
+        grid.add_crosstalk_occ(10, 10, 0, 2, 9);
+        let clean = grid.clone_clean();
+        assert!(clean.crosstalk_occ.iter().all(|&v| v == 0));
+        // Static buffers survive clone_clean unchanged.
+        assert_eq!(clean.smd_via_penalty, grid.smd_via_penalty);
+        assert_eq!(clean.ref_plane_solid, grid.ref_plane_solid);
+        assert_eq!(clean.plane_net, grid.plane_net);
+        // The source grid keeps its dynamic occupancy.
+        assert!(grid.crosstalk_occ.iter().any(|&v| v != 0));
+    }
+
+    fn outer_plane() -> PlaneIR {
+        PlaneIR {
+            id: 0,
+            net_id: 1,
+            layer_idx: 0,
+            polygon_nm: vec![(0, 0), (10_000_000, 0), (10_000_000, 10_000_000), (0, 10_000_000)],
+            bbox_nm: (0, 0, 10_000_000, 10_000_000),
+            area_nm2: 1e14,
+            clearance_nm: 250_000,
+            is_inner: false,
+        }
+    }
+
+    #[test]
+    fn thermal_spoke_corridor_penalized_more_than_diagonal() {
+        // Pitch 100_000: pad at cell (50,50), hx=hy=200_000, clr=200_000 => spoke_hw=400_000.
+        // Spoke cell (55,50): dx=500_000, dy=0 (in corridor), d_cu=300_000 => bump 24 (cap 54 < +65 plane floor).
+        // Diagonal cell (55,55): dx=dy=500_000 (outside corridor), d_cu~507_106 => bump 6.
+        let board = make_board(
+            2,
+            vec![pad(0, 5_000_000, 5_000_000, 200_000, 200_000, false)],
+            vec![outer_plane()],
+        );
+        assert!(board.outer_pour_covers_pad(&board.pads[0]));
+        let grid = RoutingGrid::build(&board, 100_000);
+        let spoke = grid.pad_proximity_penalty[grid.cell_idx(55, 50, 0)];
+        let diag = grid.pad_proximity_penalty[grid.cell_idx(55, 55, 0)];
+        assert_eq!(spoke, 24, "cardinal spoke cell");
+        assert_eq!(diag, 6, "off-axis diagonal cell");
+        assert!(spoke > diag);
+    }
+
+    #[test]
+    fn ordinary_pad_after_outer_pads_never_lowers_spoke_penalty() {
+        // Two outer-pour pads 400_000 apart in y both stamp cell (55,52) at pitch 100_000:
+        // offsets (500_000,+-200_000), d_cu~338_000, in spoke corridor => 24+24 = 48 (cap 54).
+        // A later ordinary (net 2, no outer pour) pad stamps the same cell with bump 10 cap 28;
+        // order-safe combine must keep 48.
+        let mut ordinary = pad(2, 6_000_000, 5_200_000, 200_000, 200_000, false);
+        ordinary.net_id = 2;
+        let mut board = make_board(
+            2,
+            vec![
+                pad(0, 5_000_000, 5_000_000, 200_000, 200_000, false),
+                pad(1, 5_000_000, 5_400_000, 200_000, 200_000, false),
+                ordinary,
+            ],
+            vec![outer_plane()],
+        );
+        board.nets.push(NetIR {
+            id: 2,
+            name: "/SIG".to_string(),
+            class_id: 0,
+            width_nm: 200_000,
+            clearance_nm: 200_000,
+            via_def_idx: 0,
+            pad_ids: vec![2],
+        });
+        let grid = RoutingGrid::build(&board, 100_000);
+        assert_eq!(grid.pad_proximity_penalty[grid.cell_idx(55, 52, 0)], 48);
+    }
+
+    #[test]
+    fn profile_halo_stamps_match_profiles_and_survive_clone_clean() {
+        let board = make_board(
+            2,
+            vec![pad(0, 5_000_000, 5_000_000, 200_000, 200_000, false)],
+            vec![outer_plane()],
+        );
+        let grid = RoutingGrid::build(&board, 100_000);
+        assert_eq!(grid.profile_wire_halo_stamps.len(), grid.profile_pad_owner.len());
+        assert_eq!(grid.profile_via_halo_stamps.len(), grid.profile_via_owner.len());
+        assert!(!grid.profile_wire_halo_stamps.is_empty());
+        assert!(grid.profile_wire_halo_stamps.iter().all(|s| !s.is_empty()));
+        assert!(grid.profile_via_halo_stamps.iter().all(|s| !s.is_empty()));
+        let clean = grid.clone_clean();
+        assert_eq!(clean.profile_wire_halo_stamps, grid.profile_wire_halo_stamps);
+        assert_eq!(clean.profile_via_halo_stamps, grid.profile_via_halo_stamps);
+    }
+}

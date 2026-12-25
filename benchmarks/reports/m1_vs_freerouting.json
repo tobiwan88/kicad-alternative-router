@@ -1,0 +1,361 @@
+{
+  "generated_at": "2026-12-25T15:10:36+0100",
+  "hardware": "Apple M4 (arm64), 10-Core GPU, Metal 4, 32 GB Unified Memory",
+  "kicad_cli_version": "10.0.7",
+  "freerouting_version": "2.6.0 (native macOS arm64 CLI)",
+  "freerouting_mp10_note": "Explicit --router.autorouter.max_passes=10; default run timed out at 180s on all 3 real boards.",
+  "boards": {
+    "tier1_2layer": {
+      "orig": {
+        "stats": {
+          "total_segs": 0,
+          "total_vias": 0,
+          "total_wirelength_mm": 0.0,
+          "routable_nets": 12,
+          "est_airwires": 40,
+          "vias_per_airwire": 0.0
+        },
+        "drc": {
+          "unconnected_items": 40,
+          "drc_errors_total": 0,
+          "drc_errors_by_type": {},
+          "routing_drc_errors": 0,
+          "routing_drc_errors_by_type": {},
+          "sample_violations": []
+        }
+      },
+      "freerouting_default_timeout180s": {
+        "timed_out": false,
+        "wall_clock_ms": 1626.68,
+        "clean_pass": true
+      },
+      "freerouting_mp10": {
+        "wall_clock_ms": 1683.22,
+        "peak_rss_mb": 143.08,
+        "unconnected_items": 0,
+        "drc_errors_total": 0,
+        "drc_errors_by_type": {},
+        "clean_pass": true,
+        "total_segs": 146,
+        "total_vias": 12,
+        "vias_per_airwire": 0.3,
+        "total_wirelength_mm": 405.631
+      },
+      "rust_m1": {
+        "wall_clock_ms": 78.23,
+        "timings_ms": [
+          263.09,
+          78.02,
+          78.23
+        ],
+        "peak_rss_mb": 6.67,
+        "determinism_raw_match": true,
+        "determinism_sha256": "23d7159936dcdf8ccbb7668273159d622156318c0851a636530d2a74560cd56d",
+        "unconnected_items": 0,
+        "drc_errors_total": 0,
+        "drc_errors_by_type": {},
+        "clean_pass": true,
+        "total_segs": 262,
+        "total_vias": 29,
+        "vias_per_airwire": 0.725,
+        "total_wirelength_mm": 373.428,
+        "wl_delta_vs_orig_pct": null,
+        "wl_delta_vs_fr_pct": -7.94,
+        "vias_delta_vs_orig_pct": null,
+        "router_metrics": {
+          "grid_width": 196,
+          "grid_height": 150,
+          "grid_layers": 2,
+          "grid_pitch_nm": 175000,
+          "grid_cells": 58800,
+          "total_tasks": 40,
+          "plane_drop_tasks": 0,
+          "mst_tasks": 40,
+          "routed_tasks": 40,
+          "unrouted_tasks": 0,
+          "pathfinder_iterations": 12,
+          "repair_rounds": 1,
+          "total_segs": 262,
+          "total_vias": 29,
+          "total_wirelength_mm": 373.428,
+          "internal_drc_violations": 0,
+          "grid_ms": 1.04,
+          "pathfinder_ms": 60.44,
+          "repair_polish_ms": 10.47,
+          "drc_ms": 0.12,
+          "total_ms": 73.52
+        }
+      },
+      "speedup_vs_freerouting_mp10": 21.52,
+      "rss_ratio_fr_over_m1": 21.45
+    },
+    "crabby_face": {
+      "orig": {
+        "stats": {
+          "total_segs": 378,
+          "total_vias": 107,
+          "total_wirelength_mm": 560.572,
+          "routable_nets": 28,
+          "est_airwires": 135,
+          "vias_per_airwire": 0.793
+        },
+        "drc": {
+          "unconnected_items": 0,
+          "drc_errors_total": 0,
+          "drc_errors_by_type": {},
+          "routing_drc_errors": 0,
+          "routing_drc_errors_by_type": {},
+          "sample_violations": []
+        }
+      },
+      "freerouting_default_timeout180s": {
+        "timed_out": true,
+        "wall_clock_ms": null,
+        "clean_pass": null
+      },
+      "freerouting_mp10": {
+        "wall_clock_ms": 23795.33,
+        "peak_rss_mb": 394.38,
+        "unconnected_items": 11,
+        "drc_errors_total": 5,
+        "drc_errors_by_type": {
+          "starved_thermal": 5
+        },
+        "clean_pass": false,
+        "total_segs": 334,
+        "total_vias": 69,
+        "vias_per_airwire": 0.511,
+        "total_wirelength_mm": 463.143
+      },
+      "rust_m1": {
+        "wall_clock_ms": 144.86,
+        "timings_ms": [
+          146.64,
+          144.86,
+          143.66
+        ],
+        "peak_rss_mb": 10.89,
+        "determinism_raw_match": true,
+        "determinism_sha256": "67609983dc3e8f1012e5c2c95924a60cd4202e47c5f493e2f0d6af216a89d21a",
+        "unconnected_items": 0,
+        "drc_errors_total": 0,
+        "drc_errors_by_type": {},
+        "clean_pass": true,
+        "total_segs": 437,
+        "total_vias": 145,
+        "vias_per_airwire": 1.074,
+        "total_wirelength_mm": 377.434,
+        "wl_delta_vs_orig_pct": -32.67,
+        "wl_delta_vs_fr_pct": -18.51,
+        "vias_delta_vs_orig_pct": 35.51,
+        "router_metrics": {
+          "grid_width": 207,
+          "grid_height": 139,
+          "grid_layers": 4,
+          "grid_pitch_nm": 175000,
+          "grid_cells": 115092,
+          "total_tasks": 138,
+          "plane_drop_tasks": 81,
+          "mst_tasks": 57,
+          "routed_tasks": 138,
+          "unrouted_tasks": 0,
+          "pathfinder_iterations": 7,
+          "repair_rounds": 2,
+          "total_segs": 437,
+          "total_vias": 145,
+          "total_wirelength_mm": 377.434,
+          "internal_drc_violations": 0,
+          "grid_ms": 8.98,
+          "pathfinder_ms": 97.07,
+          "repair_polish_ms": 19.33,
+          "drc_ms": 0.44,
+          "total_ms": 138.32
+        }
+      },
+      "speedup_vs_freerouting_mp10": 164.26,
+      "rss_ratio_fr_over_m1": 36.21
+    },
+    "bunny_mainboard": {
+      "orig": {
+        "stats": {
+          "total_segs": 935,
+          "total_vias": 825,
+          "total_wirelength_mm": 3072.938,
+          "routable_nets": 71,
+          "est_airwires": 240,
+          "vias_per_airwire": 3.438
+        },
+        "drc": {
+          "unconnected_items": 0,
+          "drc_errors_total": 0,
+          "drc_errors_by_type": {},
+          "routing_drc_errors": 0,
+          "routing_drc_errors_by_type": {},
+          "sample_violations": []
+        }
+      },
+      "freerouting_default_timeout180s": {
+        "timed_out": true,
+        "wall_clock_ms": null,
+        "clean_pass": null
+      },
+      "freerouting_mp10": {
+        "wall_clock_ms": 70059.23,
+        "peak_rss_mb": 738.14,
+        "unconnected_items": 51,
+        "drc_errors_total": 0,
+        "drc_errors_by_type": {},
+        "clean_pass": false,
+        "total_segs": 983,
+        "total_vias": 157,
+        "vias_per_airwire": 0.654,
+        "total_wirelength_mm": 3122.554
+      },
+      "rust_m1": {
+        "wall_clock_ms": 3888.23,
+        "timings_ms": [
+          3856.91,
+          3888.23,
+          3967.33
+        ],
+        "peak_rss_mb": 72.27,
+        "determinism_raw_match": true,
+        "determinism_sha256": "c504afe3ad8572bd0b30f2a2d1e54713648053281b06a4a78e4d6ad3e5120569",
+        "unconnected_items": 0,
+        "drc_errors_total": 0,
+        "drc_errors_by_type": {},
+        "clean_pass": true,
+        "total_segs": 1543,
+        "total_vias": 399,
+        "vias_per_airwire": 1.663,
+        "total_wirelength_mm": 2865.732,
+        "wl_delta_vs_orig_pct": -6.74,
+        "wl_delta_vs_fr_pct": -8.22,
+        "vias_delta_vs_orig_pct": -51.64,
+        "router_metrics": {
+          "grid_width": 468,
+          "grid_height": 641,
+          "grid_layers": 4,
+          "grid_pitch_nm": 150000,
+          "grid_cells": 1199952,
+          "total_tasks": 237,
+          "plane_drop_tasks": 65,
+          "mst_tasks": 172,
+          "routed_tasks": 237,
+          "unrouted_tasks": 0,
+          "pathfinder_iterations": 7,
+          "repair_rounds": 4,
+          "total_segs": 1543,
+          "total_vias": 399,
+          "total_wirelength_mm": 2865.732,
+          "internal_drc_violations": 0,
+          "grid_ms": 54.12,
+          "pathfinder_ms": 2901.12,
+          "repair_polish_ms": 934.59,
+          "drc_ms": 1.17,
+          "total_ms": 3959.62
+        }
+      },
+      "speedup_vs_freerouting_mp10": 18.02,
+      "rss_ratio_fr_over_m1": 10.21
+    },
+    "crabby_1s": {
+      "orig": {
+        "stats": {
+          "total_segs": 1355,
+          "total_vias": 483,
+          "total_wirelength_mm": 2573.441,
+          "routable_nets": 107,
+          "est_airwires": 396,
+          "vias_per_airwire": 1.22
+        },
+        "drc": {
+          "unconnected_items": 0,
+          "drc_errors_total": 0,
+          "drc_errors_by_type": {},
+          "routing_drc_errors": 0,
+          "routing_drc_errors_by_type": {},
+          "sample_violations": []
+        }
+      },
+      "freerouting_default_timeout180s": {
+        "timed_out": true,
+        "wall_clock_ms": null,
+        "clean_pass": null
+      },
+      "freerouting_mp10": {
+        "wall_clock_ms": 155070.5,
+        "peak_rss_mb": 704.27,
+        "unconnected_items": 20,
+        "drc_errors_total": 8,
+        "drc_errors_by_type": {
+          "copper_edge_clearance": 1,
+          "starved_thermal": 5,
+          "track_width": 2
+        },
+        "clean_pass": false,
+        "total_segs": 1032,
+        "total_vias": 185,
+        "vias_per_airwire": 0.467,
+        "total_wirelength_mm": 2223.932
+      },
+      "rust_m1": {
+        "wall_clock_ms": 2633.56,
+        "timings_ms": [
+          2655.54,
+          2633.56,
+          2628.76
+        ],
+        "peak_rss_mb": 40.77,
+        "determinism_raw_match": true,
+        "determinism_sha256": "f7dd26e0006371a76977ff9f77cd89d316dbb85902270f878cdd4aca237831f3",
+        "unconnected_items": 1,
+        "drc_errors_total": 7,
+        "drc_errors_by_type": {
+          "starved_thermal": 7
+        },
+        "clean_pass": false,
+        "total_segs": 1565,
+        "total_vias": 442,
+        "vias_per_airwire": 1.116,
+        "total_wirelength_mm": 2012.477,
+        "wl_delta_vs_orig_pct": -21.8,
+        "wl_delta_vs_fr_pct": -9.51,
+        "vias_delta_vs_orig_pct": -8.49,
+        "router_metrics": {
+          "grid_width": 373,
+          "grid_height": 316,
+          "grid_layers": 6,
+          "grid_pitch_nm": 175000,
+          "grid_cells": 707208,
+          "total_tasks": 341,
+          "plane_drop_tasks": 159,
+          "mst_tasks": 182,
+          "routed_tasks": 339,
+          "unrouted_tasks": 2,
+          "pathfinder_iterations": 9,
+          "repair_rounds": 7,
+          "total_segs": 1565,
+          "total_vias": 442,
+          "total_wirelength_mm": 2012.477,
+          "internal_drc_violations": 0,
+          "grid_ms": 14.31,
+          "pathfinder_ms": 2087.66,
+          "repair_polish_ms": 487.92,
+          "drc_ms": 1.16,
+          "total_ms": 2622.1
+        }
+      },
+      "speedup_vs_freerouting_mp10": 58.88,
+      "rss_ratio_fr_over_m1": 17.27
+    }
+  },
+  "summary": {
+    "freerouting_total_ms": 250608.28,
+    "rust_m1_total_ms": 6744.88,
+    "aggregate_speedup": 37.16,
+    "geomean_speedup": 44.01,
+    "clean_pass_freerouting_mp10": "1/4",
+    "clean_pass_rust_m1": "3/4"
+  }
+}

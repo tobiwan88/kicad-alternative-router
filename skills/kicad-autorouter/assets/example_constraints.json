@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "incremental_mode": "full_reroute",
+  "auto_diff_pairs": false,
+  "layer_rules": [
+    {
+      "layer": "In1.Cu",
+      "role": "ground_plane",
+      "strict": true,
+      "ref_net": "/GND",
+      "foreign_cost_mult": 20,
+      "preferred_dir": "any"
+    },
+    {
+      "layer": "In2.Cu",
+      "role": "power_plane",
+      "strict": false,
+      "foreign_cost_mult": 10,
+      "preferred_dir": "any"
+    }
+  ],
+  "signal_rules": [
+    {
+      "net_match": "tag:clock",
+      "preferred_layers": ["F.Cu"],
+      "non_preferred_penalty": 28,
+      "require_adjacent_ref_plane": "/GND",
+      "max_vias": 2
+    }
+  ],
+  "impedance_rules": [
+    {
+      "name": "single_50",
+      "kind": "single_ended",
+      "target_ohm": 50.0,
+      "net_match": "*CLK*",
+      "preferred_layers": ["F.Cu"],
+      "ref_layer": "In1.Cu"
+    }
+  ],
+  "diff_pairs": [],
+  "length_match_groups": []
+}

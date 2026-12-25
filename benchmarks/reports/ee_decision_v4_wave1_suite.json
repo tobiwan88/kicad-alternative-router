@@ -1,0 +1,110 @@
+{
+  "boards": {
+    "tier1_2layer": {
+      "pro_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/corpus/tier1_2layer/unrouted.kicad_pro",
+      "freerouting_wall_s": 1.683,
+      "candidates": {
+        "freerouting_v2_6": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/freerouting/tier1_2layer/routed.kicad_pcb",
+          "wall_clock_s": 1.683
+        },
+        "ours_v2": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/post_mvp_v2/d1_tier1/routed.kicad_pcb",
+          "wall_clock_s": 0.195
+        },
+        "ours_v3_splus": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/v3_splus/tier1_2layer/routed.kicad_pcb",
+          "wall_clock_s": 0.395,
+          "e2e_wall_clock_s": 1.97
+        },
+        "ours_v4_wave1": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/v4_wave1/tier1_2layer/routed.kicad_pcb",
+          "wall_clock_s": 0.454,
+          "e2e_wall_clock_s": 2.106
+        }
+      }
+    },
+    "crabby_face": {
+      "pro_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/local_boards/crabby_face/orig.kicad_pro",
+      "freerouting_wall_s": 23.795,
+      "candidates": {
+        "orig_existing": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/local_boards/crabby_face/orig.kicad_pcb"
+        },
+        "freerouting_v2_6": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/freerouting/crabby_face/routed.kicad_pcb",
+          "wall_clock_s": 23.795
+        },
+        "ours_v2": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/post_mvp_v2/d2_crabby/routed.kicad_pcb",
+          "wall_clock_s": 0.229
+        },
+        "ours_v3_splus": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/v3_splus/crabby_face/routed.kicad_pcb",
+          "wall_clock_s": 0.277,
+          "e2e_wall_clock_s": 2.351
+        },
+        "ours_v4_wave1": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/v4_wave1/crabby_face/routed.kicad_pcb",
+          "wall_clock_s": 0.337,
+          "e2e_wall_clock_s": 2.456
+        }
+      }
+    },
+    "bunny_mainboard": {
+      "pro_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/local_boards/bunny_mainboard/orig.kicad_pro",
+      "freerouting_wall_s": 70.059,
+      "candidates": {
+        "orig_existing": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/local_boards/bunny_mainboard/orig.kicad_pcb"
+        },
+        "freerouting_v2_6": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/freerouting/bunny_mainboard/routed.kicad_pcb",
+          "wall_clock_s": 70.059
+        },
+        "ours_v2": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/post_mvp_v2/d3_bunny/routed.kicad_pcb",
+          "wall_clock_s": 9.382
+        },
+        "ours_v3_splus": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/v3_splus/bunny_mainboard/routed.kicad_pcb",
+          "wall_clock_s": 8.271,
+          "e2e_wall_clock_s": 12.743
+        },
+        "ours_v4_wave1": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/v4_wave1/bunny_mainboard/routed.kicad_pcb",
+          "wall_clock_s": 13.624,
+          "e2e_wall_clock_s": 17.637
+        }
+      }
+    },
+    "crabby_1s": {
+      "pro_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/local_boards/crabby_1s/orig.kicad_pro",
+      "freerouting_wall_s": 155.071,
+      "candidates": {
+        "orig_existing": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/local_boards/crabby_1s/orig.kicad_pcb"
+        },
+        "freerouting_v2_6": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/freerouting/crabby_1s/routed.kicad_pcb",
+          "wall_clock_s": 155.071
+        },
+        "ours_v2": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/post_mvp_v2/d4_crabby1s/routed.kicad_pcb",
+          "wall_clock_s": 7.53
+        },
+        "ours_v3_splus": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/v3_splus/crabby_1s/routed.kicad_pcb",
+          "wall_clock_s": 7.766,
+          "e2e_wall_clock_s": 13.496
+        },
+        "ours_v4_wave1": {
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/v4_wave1/crabby_1s/routed.kicad_pcb",
+          "wall_clock_s": 36.65,
+          "e2e_wall_clock_s": 42.658
+        }
+      },
+      "dru_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/local_boards/crabby_1s/orig.kicad_dru"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "stats": {
+    "total_segs": 0,
+    "total_vias": 0,
+    "total_wirelength_mm": 0.0,
+    "routable_nets": 12,
+    "est_airwires": 40,
+    "vias_per_airwire": 0.0
+  },
+  "drc": {
+    "unconnected_items": 40,
+    "drc_errors_total": 0,
+    "drc_errors_by_type": {},
+    "routing_drc_errors": 0,
+    "routing_drc_errors_by_type": {},
+    "sample_violations": []
+  }
+}

@@ -1,0 +1,2420 @@
+{
+  "schema_version": "routing_decision.v1",
+  "license": "MIT OR Apache-2.0",
+  "questions": [
+    {
+      "id": "q1_completeness_drc",
+      "title": "Q1: Electrical Completeness & Hard DRC Sign-Off",
+      "expert_basis": "IPC-2221 / JLCPCB / KiCad 10 Sign-Off Gate",
+      "question": "Sind 100 % aller Netze verbunden, 0 geometrische DRC-Fehler (Shorts, Clearance, Annular Ring) und 0 physische Bohrungs-\u00dcberlappungen vorhanden?",
+      "weight": 0.25
+    },
+    {
+      "id": "q2_return_path_planes",
+      "title": "Q2: Return-Path & Reference Plane Integrity",
+      "expert_basis": "Rick Hartley (Ground Planes & Return Current Physics)",
+      "question": "Haben Signallagen eine ununterbrochene Referenzlage \u2014 ohne fremde Leiterbahnen, die GND/Power-Innenlagen zerschneiden?",
+      "weight": 0.2
+    },
+    {
+      "id": "q3_via_discipline",
+      "title": "Q3: Via Discipline, Inductance & Via-in-Pad",
+      "expert_basis": "Eric Bogatin (SI/PI) & Reflow DFA",
+      "question": "Ist die Signal-Via-Dichte moderat, frei von Dangling-Vias und vermeidet Via-in-SMD-Pad (Solder Wicking) ohne gef\u00fcllte/\u00fcberkappte Vias?",
+      "weight": 0.15
+    },
+    {
+      "id": "q4_topology_crosstalk",
+      "title": "Q4: Topology, Wirelength Efficiency & 3W Crosstalk",
+      "expert_basis": "Eric Bogatin & Robert Feranec (SI & Bring-Up)",
+      "question": "Sind Signalwege kompakt (Detour-Ratio gg\u00fc. MST), ohne unn\u00f6tige Mini-Stubs und mit geringem 3W-\u00dcbersprechrisiko paralleler Fremdnetze?",
+      "weight": 0.15
+    },
+    {
+      "id": "q5_dfm_yield",
+      "title": "Q5: Manufacturing & Assembly Yield (DFM / DFA)",
+      "expert_basis": "IPC-2221 / JLCPCB DFM / Reflow Yield",
+      "question": "Gibt es keine S\u00e4urefallen (< 85\u00b0 spitze Winkel), keine starved_thermals, keine Edge-Clearance-Fehler und keine doppelten \u00dcberlapp-Segmente?",
+      "weight": 0.15
+    },
+    {
+      "id": "q6_power_agility",
+      "title": "Q6: Power Distribution & Iteration Agility",
+      "expert_basis": "Rick Hartley (PDN) & Hardware Engineering Workflow",
+      "question": "Sind Power-Netze breiter/vollst\u00e4ndig angebunden als Signale, und erlaubt der Router schnelle Design-Iterationen (< 10 s statt Minuten)?",
+      "weight": 0.1
+    }
+  ],
+  "summary": {
+    "freerouting_v2_6": {
+      "boards_count": 4,
+      "avg_overall_score": 6.2,
+      "avg_pillars": {
+        "q1_completeness_drc": 3.12,
+        "q2_return_path_planes": 4.61,
+        "q3_via_discipline": 9.9,
+        "q4_topology_crosstalk": 9.37,
+        "q5_dfm_yield": 8.11,
+        "q6_power_agility": 3.9
+      }
+    },
+    "ours_v2": {
+      "boards_count": 4,
+      "avg_overall_score": 8.01,
+      "avg_pillars": {
+        "q1_completeness_drc": 9.06,
+        "q2_return_path_planes": 8.42,
+        "q3_via_discipline": 5.45,
+        "q4_topology_crosstalk": 9.22,
+        "q5_dfm_yield": 7.18,
+        "q6_power_agility": 7.88
+      }
+    },
+    "ours_v3_splus": {
+      "boards_count": 4,
+      "avg_overall_score": 8.44,
+      "avg_pillars": {
+        "q1_completeness_drc": 9.35,
+        "q2_return_path_planes": 7.95,
+        "q3_via_discipline": 8.04,
+        "q4_topology_crosstalk": 9.2,
+        "q5_dfm_yield": 7.61,
+        "q6_power_agility": 7.88
+      }
+    },
+    "orig_existing": {
+      "boards_count": 3,
+      "avg_overall_score": 8.65,
+      "avg_pillars": {
+        "q1_completeness_drc": 10.0,
+        "q2_return_path_planes": 9.03,
+        "q3_via_discipline": 7.75,
+        "q4_topology_crosstalk": 9.34,
+        "q5_dfm_yield": 6.12,
+        "q6_power_agility": 8.67
+      }
+    }
+  },
+  "decisions_vs_freerouting": [
+    {
+      "board": "tier1_2layer",
+      "schema_version": "routing_decision.v1",
+      "old_label": "freerouting_v2_6",
+      "new_label": "ours_v2",
+      "decision": "HYBRID_INCREMENTAL",
+      "old_score": 9.41,
+      "new_score": 8.96,
+      "score_delta": -0.45,
+      "pillar_deltas": {
+        "q1_completeness_drc": 0.0,
+        "q2_return_path_planes": 0.01,
+        "q3_via_discipline": -2.4,
+        "q4_topology_crosstalk": 0.02,
+        "q5_dfm_yield": -0.75,
+        "q6_power_agility": 0.15
+      },
+      "wins": [
+        "3W crosstalk exposure reduced 11.18mm -> 5.45mm",
+        "8.63x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [
+        "via-in-SMD-pad increased 0 -> 15"
+      ],
+      "blockers": [],
+      "recommended_action": "Lock curated power/plane/thermal copper from existing board and route remaining signals incrementally."
+    },
+    {
+      "board": "crabby_face",
+      "schema_version": "routing_decision.v1",
+      "old_label": "freerouting_v2_6",
+      "new_label": "ours_v2",
+      "decision": "ADOPT_NEW",
+      "old_score": 7.02,
+      "new_score": 8.88,
+      "score_delta": 1.86,
+      "pillar_deltas": {
+        "q1_completeness_drc": 7.5,
+        "q2_return_path_planes": -0.87,
+        "q3_via_discipline": -3.5,
+        "q4_topology_crosstalk": -0.34,
+        "q5_dfm_yield": 1.2,
+        "q6_power_agility": 5.55
+      },
+      "wins": [
+        "unconnected reduced 11 -> 0",
+        "DRC errors reduced 5 -> 0",
+        "3W crosstalk exposure reduced 14.783mm -> 5.55mm",
+        "103.91x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [
+        "inner-plane cuts increased 0.0% -> 2.68%",
+        "via-in-SMD-pad increased 0 -> 47",
+        "acute angles increased 1 -> 8"
+      ],
+      "blockers": [],
+      "recommended_action": "Use new routing directly as primary draft / sign-off base."
+    },
+    {
+      "board": "bunny_mainboard",
+      "schema_version": "routing_decision.v1",
+      "old_label": "freerouting_v2_6",
+      "new_label": "ours_v2",
+      "decision": "ADOPT_NEW",
+      "old_score": 4.42,
+      "new_score": 7.12,
+      "score_delta": 2.7,
+      "pillar_deltas": {
+        "q1_completeness_drc": 8.2,
+        "q2_return_path_planes": 8.31,
+        "q3_via_discipline": -7.15,
+        "q4_topology_crosstalk": -0.03,
+        "q5_dfm_yield": -2.95,
+        "q6_power_agility": 5.1
+      },
+      "wins": [
+        "unconnected reduced 51 -> 4",
+        "3W crosstalk exposure reduced 499.847mm -> 69.145mm",
+        "7.47x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [
+        "inner-plane cuts increased 0.0% -> 2.25%",
+        "via-in-SMD-pad increased 0 -> 122",
+        "acute angles increased 7 -> 28"
+      ],
+      "blockers": [],
+      "recommended_action": "Use new routing directly as primary draft / sign-off base."
+    },
+    {
+      "board": "crabby_1s",
+      "schema_version": "routing_decision.v1",
+      "old_label": "freerouting_v2_6",
+      "new_label": "ours_v2",
+      "decision": "ADOPT_NEW",
+      "old_score": 3.95,
+      "new_score": 7.08,
+      "score_delta": 3.13,
+      "pillar_deltas": {
+        "q1_completeness_drc": 8.05,
+        "q2_return_path_planes": 7.76,
+        "q3_via_discipline": -4.77,
+        "q4_topology_crosstalk": -0.27,
+        "q5_dfm_yield": -1.25,
+        "q6_power_agility": 5.1
+      },
+      "wins": [
+        "unconnected reduced 20 -> 2",
+        "DRC errors reduced 8 -> 3",
+        "inner-plane cuts reduced 63.17% -> 7.28%",
+        "20.59x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [
+        "via-in-SMD-pad increased 0 -> 120",
+        "acute angles increased 7 -> 35",
+        "3W crosstalk exposure increased 79.805mm -> 98.777mm"
+      ],
+      "blockers": [],
+      "recommended_action": "Use new routing directly as primary draft / sign-off base."
+    }
+  ],
+  "decisions_vs_orig": [
+    {
+      "board": "crabby_face",
+      "schema_version": "routing_decision.v1",
+      "old_label": "orig_existing",
+      "new_label": "ours_v2",
+      "decision": "ADOPT_NEW",
+      "old_score": 9.18,
+      "new_score": 8.88,
+      "score_delta": -0.3,
+      "pillar_deltas": {
+        "q1_completeness_drc": 0.0,
+        "q2_return_path_planes": -0.87,
+        "q3_via_discipline": -3.5,
+        "q4_topology_crosstalk": -0.41,
+        "q5_dfm_yield": 2.4,
+        "q6_power_agility": 1.0
+      },
+      "wins": [
+        "acute angles (<85 deg) reduced 22 -> 8",
+        "103.91x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [
+        "inner-plane cuts increased 0.0% -> 2.68%",
+        "via-in-SMD-pad increased 0 -> 47"
+      ],
+      "blockers": [],
+      "recommended_action": "Comparable EE quality at dramatically faster iteration speed; verify critical nets."
+    },
+    {
+      "board": "bunny_mainboard",
+      "schema_version": "routing_decision.v1",
+      "old_label": "orig_existing",
+      "new_label": "ours_v2",
+      "decision": "KEEP_OLD",
+      "old_score": 8.36,
+      "new_score": 7.12,
+      "score_delta": -1.24,
+      "pillar_deltas": {
+        "q1_completeness_drc": -1.8,
+        "q2_return_path_planes": 1.22,
+        "q3_via_discipline": -4.06,
+        "q4_topology_crosstalk": -0.01,
+        "q5_dfm_yield": -1.6,
+        "q6_power_agility": -1.75
+      },
+      "wins": [
+        "inner-plane cuts reduced 9.95% -> 2.25%",
+        "3W crosstalk exposure reduced 474.617mm -> 69.145mm",
+        "7.47x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [
+        "unconnected increased 0 -> 4",
+        "via-in-SMD-pad increased 0 -> 122",
+        "acute angles increased 10 -> 28"
+      ],
+      "blockers": [],
+      "recommended_action": "Retain existing routing; address listed regressions before replacing."
+    },
+    {
+      "board": "crabby_1s",
+      "schema_version": "routing_decision.v1",
+      "old_label": "orig_existing",
+      "new_label": "ours_v2",
+      "decision": "HYBRID_INCREMENTAL",
+      "old_score": 8.42,
+      "new_score": 7.08,
+      "score_delta": -1.34,
+      "pillar_deltas": {
+        "q1_completeness_drc": -1.95,
+        "q2_return_path_planes": -2.24,
+        "q3_via_discipline": -1.5,
+        "q4_topology_crosstalk": -0.33,
+        "q5_dfm_yield": 0.3,
+        "q6_power_agility": -1.75
+      },
+      "wins": [
+        "acute angles (<85 deg) reduced 42 -> 35",
+        "3W crosstalk exposure reduced 135.643mm -> 98.777mm",
+        "20.59x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [
+        "unconnected increased 0 -> 2",
+        "DRC errors increased 0 -> 3",
+        "inner-plane cuts increased 0.0% -> 7.28%",
+        "via-in-SMD-pad increased 46 -> 120"
+      ],
+      "blockers": [],
+      "recommended_action": "Lock curated power/plane/thermal copper from existing board and route remaining signals incrementally."
+    }
+  ],
+  "decisions_v3_vs_freerouting": [
+    {
+      "board": "tier1_2layer",
+      "schema_version": "routing_decision.v1",
+      "old_label": "freerouting_v2_6",
+      "new_label": "ours_v3_splus",
+      "decision": "ADOPT_NEW",
+      "old_score": 9.41,
+      "new_score": 9.21,
+      "score_delta": -0.2,
+      "pillar_deltas": {
+        "q1_completeness_drc": 0.0,
+        "q2_return_path_planes": -0.13,
+        "q3_via_discipline": -0.45,
+        "q4_topology_crosstalk": -0.04,
+        "q5_dfm_yield": -0.75,
+        "q6_power_agility": 0.15
+      },
+      "wins": [
+        "3W crosstalk exposure reduced 11.18mm -> 0.0mm",
+        "4.26x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [],
+      "blockers": [],
+      "recommended_action": "Comparable EE quality at dramatically faster iteration speed; verify critical nets."
+    },
+    {
+      "board": "crabby_face",
+      "schema_version": "routing_decision.v1",
+      "old_label": "freerouting_v2_6",
+      "new_label": "ours_v3_splus",
+      "decision": "ADOPT_NEW",
+      "old_score": 7.02,
+      "new_score": 9.09,
+      "score_delta": 2.07,
+      "pillar_deltas": {
+        "q1_completeness_drc": 7.15,
+        "q2_return_path_planes": -1.13,
+        "q3_via_discipline": -0.8,
+        "q4_topology_crosstalk": -0.44,
+        "q5_dfm_yield": 0.9,
+        "q6_power_agility": 5.55
+      },
+      "wins": [
+        "unconnected reduced 11 -> 0",
+        "DRC errors reduced 5 -> 1",
+        "85.9x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [
+        "inner-plane cuts increased 0.0% -> 3.78%",
+        "acute angles increased 1 -> 7"
+      ],
+      "blockers": [],
+      "recommended_action": "Use new routing directly as primary draft / sign-off base."
+    },
+    {
+      "board": "bunny_mainboard",
+      "schema_version": "routing_decision.v1",
+      "old_label": "freerouting_v2_6",
+      "new_label": "ours_v3_splus",
+      "decision": "ADOPT_NEW",
+      "old_score": 4.42,
+      "new_score": 7.89,
+      "score_delta": 3.47,
+      "pillar_deltas": {
+        "q1_completeness_drc": 8.65,
+        "q2_return_path_planes": 8.93,
+        "q3_via_discipline": -4.75,
+        "q4_topology_crosstalk": 0.02,
+        "q5_dfm_yield": -2.25,
+        "q6_power_agility": 5.7
+      },
+      "wins": [
+        "unconnected reduced 51 -> 3",
+        "3W crosstalk exposure reduced 499.847mm -> 119.132mm",
+        "8.47x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [
+        "inner-plane cuts increased 0.0% -> 3.49%",
+        "via-in-SMD-pad increased 0 -> 12",
+        "acute angles increased 7 -> 22"
+      ],
+      "blockers": [],
+      "recommended_action": "Use new routing directly as primary draft / sign-off base."
+    },
+    {
+      "board": "crabby_1s",
+      "schema_version": "routing_decision.v1",
+      "old_label": "freerouting_v2_6",
+      "new_label": "ours_v3_splus",
+      "decision": "ADOPT_NEW",
+      "old_score": 3.95,
+      "new_score": 7.58,
+      "score_delta": 3.63,
+      "pillar_deltas": {
+        "q1_completeness_drc": 9.1,
+        "q2_return_path_planes": 5.69,
+        "q3_via_discipline": -1.42,
+        "q4_topology_crosstalk": -0.24,
+        "q5_dfm_yield": 0.1,
+        "q6_power_agility": 4.5
+      },
+      "wins": [
+        "unconnected reduced 20 -> 2",
+        "DRC errors reduced 8 -> 0",
+        "inner-plane cuts reduced 63.17% -> 10.92%",
+        "19.97x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [
+        "via-in-SMD-pad increased 0 -> 5",
+        "acute angles increased 7 -> 39"
+      ],
+      "blockers": [],
+      "recommended_action": "Use new routing directly as primary draft / sign-off base."
+    }
+  ],
+  "decisions_v3_vs_v2": [
+    {
+      "board": "tier1_2layer",
+      "schema_version": "routing_decision.v1",
+      "old_label": "ours_v2",
+      "new_label": "ours_v3_splus",
+      "decision": "ADOPT_NEW",
+      "old_score": 8.96,
+      "new_score": 9.21,
+      "score_delta": 0.25,
+      "pillar_deltas": {
+        "q1_completeness_drc": 0.0,
+        "q2_return_path_planes": -0.14,
+        "q3_via_discipline": 1.95,
+        "q4_topology_crosstalk": -0.06,
+        "q5_dfm_yield": 0.0,
+        "q6_power_agility": 0.0
+      },
+      "wins": [
+        "via-in-SMD-pad reduced 15 -> 0",
+        "3W crosstalk exposure reduced 5.45mm -> 0.0mm",
+        "4.26x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [],
+      "blockers": [],
+      "recommended_action": "Use new routing directly as primary draft / sign-off base."
+    },
+    {
+      "board": "crabby_face",
+      "schema_version": "routing_decision.v1",
+      "old_label": "ours_v2",
+      "new_label": "ours_v3_splus",
+      "decision": "ADOPT_NEW",
+      "old_score": 8.88,
+      "new_score": 9.09,
+      "score_delta": 0.21,
+      "pillar_deltas": {
+        "q1_completeness_drc": -0.35,
+        "q2_return_path_planes": -0.26,
+        "q3_via_discipline": 2.7,
+        "q4_topology_crosstalk": -0.1,
+        "q5_dfm_yield": -0.3,
+        "q6_power_agility": 0.0
+      },
+      "wins": [
+        "via-in-SMD-pad reduced 47 -> 1",
+        "acute angles (<85 deg) reduced 8 -> 7",
+        "85.9x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [
+        "DRC errors increased 0 -> 1",
+        "inner-plane cuts increased 2.68% -> 3.78%"
+      ],
+      "blockers": [],
+      "recommended_action": "Use new routing directly as primary draft / sign-off base."
+    },
+    {
+      "board": "bunny_mainboard",
+      "schema_version": "routing_decision.v1",
+      "old_label": "ours_v2",
+      "new_label": "ours_v3_splus",
+      "decision": "ADOPT_NEW",
+      "old_score": 7.12,
+      "new_score": 7.89,
+      "score_delta": 0.77,
+      "pillar_deltas": {
+        "q1_completeness_drc": 0.45,
+        "q2_return_path_planes": 0.62,
+        "q3_via_discipline": 2.4,
+        "q4_topology_crosstalk": 0.05,
+        "q5_dfm_yield": 0.7,
+        "q6_power_agility": 0.6
+      },
+      "wins": [
+        "unconnected reduced 4 -> 3",
+        "via-in-SMD-pad reduced 122 -> 12",
+        "acute angles (<85 deg) reduced 28 -> 22",
+        "8.47x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [
+        "inner-plane cuts increased 2.25% -> 3.49%",
+        "3W crosstalk exposure increased 69.145mm -> 119.132mm"
+      ],
+      "blockers": [],
+      "recommended_action": "Use new routing directly as primary draft / sign-off base."
+    },
+    {
+      "board": "crabby_1s",
+      "schema_version": "routing_decision.v1",
+      "old_label": "ours_v2",
+      "new_label": "ours_v3_splus",
+      "decision": "ADOPT_NEW",
+      "old_score": 7.08,
+      "new_score": 7.58,
+      "score_delta": 0.5,
+      "pillar_deltas": {
+        "q1_completeness_drc": 1.05,
+        "q2_return_path_planes": -2.07,
+        "q3_via_discipline": 3.35,
+        "q4_topology_crosstalk": 0.03,
+        "q5_dfm_yield": 1.35,
+        "q6_power_agility": -0.6
+      },
+      "wins": [
+        "DRC errors reduced 3 -> 0",
+        "via-in-SMD-pad reduced 120 -> 5",
+        "3W crosstalk exposure reduced 98.777mm -> 87.1mm",
+        "19.97x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [
+        "inner-plane cuts increased 7.28% -> 10.92%"
+      ],
+      "blockers": [],
+      "recommended_action": "Use new routing directly as primary draft / sign-off base."
+    }
+  ],
+  "decisions_v3_vs_orig": [
+    {
+      "board": "crabby_face",
+      "schema_version": "routing_decision.v1",
+      "old_label": "orig_existing",
+      "new_label": "ours_v3_splus",
+      "decision": "HYBRID_INCREMENTAL",
+      "old_score": 9.18,
+      "new_score": 9.09,
+      "score_delta": -0.09,
+      "pillar_deltas": {
+        "q1_completeness_drc": -0.35,
+        "q2_return_path_planes": -1.13,
+        "q3_via_discipline": -0.8,
+        "q4_topology_crosstalk": -0.51,
+        "q5_dfm_yield": 2.1,
+        "q6_power_agility": 1.0
+      },
+      "wins": [
+        "acute angles (<85 deg) reduced 22 -> 7",
+        "85.9x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [
+        "DRC errors increased 0 -> 1",
+        "inner-plane cuts increased 0.0% -> 3.78%"
+      ],
+      "blockers": [],
+      "recommended_action": "Lock curated power/plane/thermal copper from existing board and route remaining signals incrementally."
+    },
+    {
+      "board": "bunny_mainboard",
+      "schema_version": "routing_decision.v1",
+      "old_label": "orig_existing",
+      "new_label": "ours_v3_splus",
+      "decision": "HYBRID_INCREMENTAL",
+      "old_score": 8.36,
+      "new_score": 7.89,
+      "score_delta": -0.47,
+      "pillar_deltas": {
+        "q1_completeness_drc": -1.35,
+        "q2_return_path_planes": 1.84,
+        "q3_via_discipline": -1.66,
+        "q4_topology_crosstalk": 0.04,
+        "q5_dfm_yield": -0.9,
+        "q6_power_agility": -1.15
+      },
+      "wins": [
+        "inner-plane cuts reduced 9.95% -> 3.49%",
+        "3W crosstalk exposure reduced 474.617mm -> 119.132mm",
+        "8.47x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [
+        "unconnected increased 0 -> 3",
+        "via-in-SMD-pad increased 0 -> 12",
+        "acute angles increased 10 -> 22"
+      ],
+      "blockers": [],
+      "recommended_action": "Lock curated power/plane/thermal copper from existing board and route remaining signals incrementally."
+    },
+    {
+      "board": "crabby_1s",
+      "schema_version": "routing_decision.v1",
+      "old_label": "orig_existing",
+      "new_label": "ours_v3_splus",
+      "decision": "HYBRID_INCREMENTAL",
+      "old_score": 8.42,
+      "new_score": 7.58,
+      "score_delta": -0.84,
+      "pillar_deltas": {
+        "q1_completeness_drc": -0.9,
+        "q2_return_path_planes": -4.31,
+        "q3_via_discipline": 1.85,
+        "q4_topology_crosstalk": -0.3,
+        "q5_dfm_yield": 1.65,
+        "q6_power_agility": -2.35
+      },
+      "wins": [
+        "via-in-SMD-pad reduced 46 -> 5",
+        "acute angles (<85 deg) reduced 42 -> 39",
+        "3W crosstalk exposure reduced 135.643mm -> 87.1mm",
+        "19.97x faster wall-clock vs Freerouting"
+      ],
+      "regressions": [
+        "unconnected increased 0 -> 2",
+        "inner-plane cuts increased 0.0% -> 10.92%"
+      ],
+      "blockers": [],
+      "recommended_action": "Lock curated power/plane/thermal copper from existing board and route remaining signals incrementally."
+    }
+  ],
+  "boards": {
+    "tier1_2layer": {
+      "evaluations": {
+        "freerouting_v2_6": {
+          "label": "freerouting_v2_6",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/freerouting/tier1_2layer/routed.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 2,
+            "board_area_mm2": 890.01,
+            "dominant_plane_nets": {},
+            "total_segs": 146,
+            "total_vias": 12,
+            "signal_vias": 10,
+            "power_gnd_vias": 2,
+            "est_airwires": 40,
+            "signal_vias_per_airwire": 0.25,
+            "total_vias_per_airwire": 0.3,
+            "via_in_smd_pad_count": 0,
+            "total_wirelength_mm": 405.631,
+            "signal_wirelength_mm": 292.147,
+            "power_wirelength_mm": 113.485,
+            "mst_total_lb_mm": 388.66,
+            "mst_signal_lb_mm": 281.285,
+            "detour_ratio_total": 1.044,
+            "detour_ratio_signal": 1.039,
+            "inner_plane_foreign_segs": 0,
+            "inner_plane_foreign_mm": 0.0,
+            "inner_plane_foreign_pct": 0.0,
+            "outer_signal_share_pct": 100.0,
+            "layer_balance_2l": 0.573,
+            "ortho_discipline_2l": 0.396,
+            "tiny_stub_segs": 11,
+            "acute_angle_count": 0,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 11.18,
+            "power_avg_width_mm": 0.2,
+            "signal_avg_width_mm": 0.2,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 0,
+            "power_unconnected": 0,
+            "gnd_unconnected": 0,
+            "drc_errors_total": 0,
+            "geometric_drc_errors": 0,
+            "starved_thermal_errors": 0,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {},
+            "hole_warnings": 0,
+            "dangling_vias": 0,
+            "dangling_tracks": 0,
+            "clean_pass": true,
+            "power_width_ratio": 1.0,
+            "wall_clock_s": 1.683,
+            "speedup_vs_freerouting": null
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 10.0,
+              "q2_return_path_planes": 8.45,
+              "q3_via_discipline": 10.0,
+              "q4_topology_crosstalk": 9.58,
+              "q5_dfm_yield": 10.0,
+              "q6_power_agility": 7.85
+            },
+            "overall_score": 9.41,
+            "grade": "Production Sign-Off",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=0, geo_drc=0, starved_thermal=0, ovlp_drills=0, hole_warns=0, CP=True",
+              "q2_return_path_planes": "2L balance=0.573, ortho=0.396, gnd_unconn=0",
+              "q3_via_discipline": "sig_vias=10 (0.25/airwire), pwr_gnd_vias=2, via_in_smd=0, dangling_vias=0",
+              "q4_topology_crosstalk": "wl=405.631mm, detour_sig=1.039x, 3w_exposure=11.18mm, tiny_stubs=11",
+              "q5_dfm_yield": "acute_<85deg=0, starved_thermal=0, edge_err=0, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=1.0x (0.2/0.2mm), pwr_unconn=0, wall=1.683s"
+            },
+            "hard_cap_triggered": false
+          }
+        },
+        "ours_v2": {
+          "label": "ours_v2",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/post_mvp_v2/d1_tier1/routed.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 2,
+            "board_area_mm2": 890.01,
+            "dominant_plane_nets": {},
+            "total_segs": 262,
+            "total_vias": 29,
+            "signal_vias": 26,
+            "power_gnd_vias": 3,
+            "est_airwires": 40,
+            "signal_vias_per_airwire": 0.65,
+            "total_vias_per_airwire": 0.725,
+            "via_in_smd_pad_count": 15,
+            "total_wirelength_mm": 369.198,
+            "signal_wirelength_mm": 262.758,
+            "power_wirelength_mm": 106.44,
+            "mst_total_lb_mm": 388.66,
+            "mst_signal_lb_mm": 281.285,
+            "detour_ratio_total": 0.95,
+            "detour_ratio_signal": 0.934,
+            "inner_plane_foreign_segs": 0,
+            "inner_plane_foreign_mm": 0.0,
+            "inner_plane_foreign_pct": 0.0,
+            "outer_signal_share_pct": 100.0,
+            "layer_balance_2l": 0.633,
+            "ortho_discipline_2l": 0.338,
+            "tiny_stub_segs": 22,
+            "acute_angle_count": 5,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 5.45,
+            "power_avg_width_mm": 0.2,
+            "signal_avg_width_mm": 0.2,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 0,
+            "power_unconnected": 0,
+            "gnd_unconnected": 0,
+            "drc_errors_total": 0,
+            "geometric_drc_errors": 0,
+            "starved_thermal_errors": 0,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {},
+            "hole_warnings": 0,
+            "dangling_vias": 0,
+            "dangling_tracks": 0,
+            "clean_pass": true,
+            "power_width_ratio": 1.0,
+            "wall_clock_s": 0.195,
+            "speedup_vs_freerouting": 8.63
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 10.0,
+              "q2_return_path_planes": 8.46,
+              "q3_via_discipline": 7.6,
+              "q4_topology_crosstalk": 9.6,
+              "q5_dfm_yield": 9.25,
+              "q6_power_agility": 8.0
+            },
+            "overall_score": 8.96,
+            "grade": "Production Sign-Off",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=0, geo_drc=0, starved_thermal=0, ovlp_drills=0, hole_warns=0, CP=True",
+              "q2_return_path_planes": "2L balance=0.633, ortho=0.338, gnd_unconn=0",
+              "q3_via_discipline": "sig_vias=26 (0.65/airwire), pwr_gnd_vias=3, via_in_smd=15, dangling_vias=0",
+              "q4_topology_crosstalk": "wl=369.198mm, detour_sig=0.934x, 3w_exposure=5.45mm, tiny_stubs=22",
+              "q5_dfm_yield": "acute_<85deg=5, starved_thermal=0, edge_err=0, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=1.0x (0.2/0.2mm), pwr_unconn=0, wall=0.195s (8.63x vs FR)"
+            },
+            "hard_cap_triggered": false
+          }
+        },
+        "ours_v3_splus": {
+          "label": "ours_v3_splus",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/v3_splus/tier1_2layer/routed.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 2,
+            "board_area_mm2": 890.01,
+            "dominant_plane_nets": {},
+            "total_segs": 290,
+            "total_vias": 29,
+            "signal_vias": 22,
+            "power_gnd_vias": 7,
+            "est_airwires": 40,
+            "signal_vias_per_airwire": 0.55,
+            "total_vias_per_airwire": 0.725,
+            "via_in_smd_pad_count": 0,
+            "total_wirelength_mm": 363.715,
+            "signal_wirelength_mm": 257.95,
+            "power_wirelength_mm": 105.765,
+            "mst_total_lb_mm": 388.66,
+            "mst_signal_lb_mm": 281.285,
+            "detour_ratio_total": 0.936,
+            "detour_ratio_signal": 0.917,
+            "inner_plane_foreign_segs": 0,
+            "inner_plane_foreign_mm": 0.0,
+            "inner_plane_foreign_pct": 0.0,
+            "outer_signal_share_pct": 100.0,
+            "layer_balance_2l": 0.596,
+            "ortho_discipline_2l": 0.286,
+            "tiny_stub_segs": 33,
+            "acute_angle_count": 5,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 0.0,
+            "power_avg_width_mm": 0.2,
+            "signal_avg_width_mm": 0.2,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 0,
+            "power_unconnected": 0,
+            "gnd_unconnected": 0,
+            "drc_errors_total": 0,
+            "geometric_drc_errors": 0,
+            "starved_thermal_errors": 0,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {},
+            "hole_warnings": 0,
+            "dangling_vias": 0,
+            "dangling_tracks": 0,
+            "clean_pass": true,
+            "power_width_ratio": 1.0,
+            "wall_clock_s": 0.395,
+            "speedup_vs_freerouting": 4.26
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 10.0,
+              "q2_return_path_planes": 8.32,
+              "q3_via_discipline": 9.55,
+              "q4_topology_crosstalk": 9.54,
+              "q5_dfm_yield": 9.25,
+              "q6_power_agility": 8.0
+            },
+            "overall_score": 9.21,
+            "grade": "Production Sign-Off",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=0, geo_drc=0, starved_thermal=0, ovlp_drills=0, hole_warns=0, CP=True",
+              "q2_return_path_planes": "2L balance=0.596, ortho=0.286, gnd_unconn=0",
+              "q3_via_discipline": "sig_vias=22 (0.55/airwire), pwr_gnd_vias=7, via_in_smd=0, dangling_vias=0",
+              "q4_topology_crosstalk": "wl=363.715mm, detour_sig=0.917x, 3w_exposure=0.0mm, tiny_stubs=33",
+              "q5_dfm_yield": "acute_<85deg=5, starved_thermal=0, edge_err=0, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=1.0x (0.2/0.2mm), pwr_unconn=0, wall=0.395s (4.26x vs FR)"
+            },
+            "hard_cap_triggered": false
+          }
+        }
+      },
+      "comparisons": {
+        "ours_v2_vs_freerouting_v2_6": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "freerouting_v2_6",
+          "new_label": "ours_v2",
+          "decision": "HYBRID_INCREMENTAL",
+          "old_score": 9.41,
+          "new_score": 8.96,
+          "score_delta": -0.45,
+          "pillar_deltas": {
+            "q1_completeness_drc": 0.0,
+            "q2_return_path_planes": 0.01,
+            "q3_via_discipline": -2.4,
+            "q4_topology_crosstalk": 0.02,
+            "q5_dfm_yield": -0.75,
+            "q6_power_agility": 0.15
+          },
+          "wins": [
+            "3W crosstalk exposure reduced 11.18mm -> 5.45mm",
+            "8.63x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "via-in-SMD-pad increased 0 -> 15"
+          ],
+          "blockers": [],
+          "recommended_action": "Lock curated power/plane/thermal copper from existing board and route remaining signals incrementally."
+        },
+        "ours_v3_splus_vs_freerouting_v2_6": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "freerouting_v2_6",
+          "new_label": "ours_v3_splus",
+          "decision": "ADOPT_NEW",
+          "old_score": 9.41,
+          "new_score": 9.21,
+          "score_delta": -0.2,
+          "pillar_deltas": {
+            "q1_completeness_drc": 0.0,
+            "q2_return_path_planes": -0.13,
+            "q3_via_discipline": -0.45,
+            "q4_topology_crosstalk": -0.04,
+            "q5_dfm_yield": -0.75,
+            "q6_power_agility": 0.15
+          },
+          "wins": [
+            "3W crosstalk exposure reduced 11.18mm -> 0.0mm",
+            "4.26x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [],
+          "blockers": [],
+          "recommended_action": "Comparable EE quality at dramatically faster iteration speed; verify critical nets."
+        },
+        "ours_v3_splus_vs_ours_v2": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "ours_v2",
+          "new_label": "ours_v3_splus",
+          "decision": "ADOPT_NEW",
+          "old_score": 8.96,
+          "new_score": 9.21,
+          "score_delta": 0.25,
+          "pillar_deltas": {
+            "q1_completeness_drc": 0.0,
+            "q2_return_path_planes": -0.14,
+            "q3_via_discipline": 1.95,
+            "q4_topology_crosstalk": -0.06,
+            "q5_dfm_yield": 0.0,
+            "q6_power_agility": 0.0
+          },
+          "wins": [
+            "via-in-SMD-pad reduced 15 -> 0",
+            "3W crosstalk exposure reduced 5.45mm -> 0.0mm",
+            "4.26x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [],
+          "blockers": [],
+          "recommended_action": "Use new routing directly as primary draft / sign-off base."
+        }
+      }
+    },
+    "crabby_face": {
+      "evaluations": {
+        "orig_existing": {
+          "label": "orig_existing",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/local_boards/crabby_face/orig.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 4,
+            "board_area_mm2": 867.0,
+            "dominant_plane_nets": {
+              "In2.Cu": "/3V3",
+              "In1.Cu": "/GND"
+            },
+            "total_segs": 378,
+            "total_vias": 107,
+            "signal_vias": 23,
+            "power_gnd_vias": 84,
+            "est_airwires": 135,
+            "signal_vias_per_airwire": 0.17,
+            "total_vias_per_airwire": 0.793,
+            "via_in_smd_pad_count": 0,
+            "total_wirelength_mm": 560.572,
+            "signal_wirelength_mm": 184.162,
+            "power_wirelength_mm": 376.409,
+            "mst_total_lb_mm": 603.543,
+            "mst_signal_lb_mm": 172.53,
+            "detour_ratio_total": 0.929,
+            "detour_ratio_signal": 1.067,
+            "inner_plane_foreign_segs": 0,
+            "inner_plane_foreign_mm": 0.0,
+            "inner_plane_foreign_pct": 0.0,
+            "outer_signal_share_pct": 100.0,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 35,
+            "acute_angle_count": 22,
+            "duplicate_overlap_segs": 2,
+            "parallel_3w_violation_mm": 9.438,
+            "power_avg_width_mm": 0.244,
+            "signal_avg_width_mm": 0.201,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 0,
+            "power_unconnected": 0,
+            "gnd_unconnected": 0,
+            "drc_errors_total": 0,
+            "geometric_drc_errors": 0,
+            "starved_thermal_errors": 0,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {},
+            "hole_warnings": 0,
+            "dangling_vias": 0,
+            "dangling_tracks": 0,
+            "clean_pass": true,
+            "power_width_ratio": 1.21,
+            "wall_clock_s": null,
+            "speedup_vs_freerouting": null
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 10.0,
+              "q2_return_path_planes": 10.0,
+              "q3_via_discipline": 10.0,
+              "q4_topology_crosstalk": 9.48,
+              "q5_dfm_yield": 6.4,
+              "q6_power_agility": 8.0
+            },
+            "overall_score": 9.18,
+            "grade": "Production Sign-Off",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=0, geo_drc=0, starved_thermal=0, ovlp_drills=0, hole_warns=0, CP=True",
+              "q2_return_path_planes": "inner_foreign=0 segs (0.0% WL), outer_sig=100.0%, gnd_unconn=0",
+              "q3_via_discipline": "sig_vias=23 (0.17/airwire), pwr_gnd_vias=84, via_in_smd=0, dangling_vias=0",
+              "q4_topology_crosstalk": "wl=560.572mm, detour_sig=1.067x, 3w_exposure=9.438mm, tiny_stubs=35",
+              "q5_dfm_yield": "acute_<85deg=22, starved_thermal=0, edge_err=0, dup_ovlp=2",
+              "q6_power_agility": "pwr_w_ratio=1.21x (0.244/0.201mm), pwr_unconn=0, wall=Nones"
+            },
+            "hard_cap_triggered": false
+          }
+        },
+        "freerouting_v2_6": {
+          "label": "freerouting_v2_6",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/freerouting/crabby_face/routed.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 4,
+            "board_area_mm2": 867.0,
+            "dominant_plane_nets": {
+              "In1.Cu": "/GND",
+              "In2.Cu": "/3V3"
+            },
+            "total_segs": 334,
+            "total_vias": 69,
+            "signal_vias": 16,
+            "power_gnd_vias": 53,
+            "est_airwires": 135,
+            "signal_vias_per_airwire": 0.119,
+            "total_vias_per_airwire": 0.511,
+            "via_in_smd_pad_count": 0,
+            "total_wirelength_mm": 463.143,
+            "signal_wirelength_mm": 204.17,
+            "power_wirelength_mm": 258.973,
+            "mst_total_lb_mm": 603.543,
+            "mst_signal_lb_mm": 172.53,
+            "detour_ratio_total": 0.767,
+            "detour_ratio_signal": 1.183,
+            "inner_plane_foreign_segs": 0,
+            "inner_plane_foreign_mm": 0.0,
+            "inner_plane_foreign_pct": 0.0,
+            "outer_signal_share_pct": 100.0,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 31,
+            "acute_angle_count": 1,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 14.783,
+            "power_avg_width_mm": 0.242,
+            "signal_avg_width_mm": 0.201,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 11,
+            "power_unconnected": 9,
+            "gnd_unconnected": 0,
+            "drc_errors_total": 5,
+            "geometric_drc_errors": 0,
+            "starved_thermal_errors": 5,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {
+              "starved_thermal": 5
+            },
+            "hole_warnings": 0,
+            "dangling_vias": 0,
+            "dangling_tracks": 0,
+            "clean_pass": false,
+            "power_width_ratio": 1.2,
+            "wall_clock_s": 23.795,
+            "speedup_vs_freerouting": null
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 2.5,
+              "q2_return_path_planes": 10.0,
+              "q3_via_discipline": 10.0,
+              "q4_topology_crosstalk": 9.41,
+              "q5_dfm_yield": 7.6,
+              "q6_power_agility": 3.45
+            },
+            "overall_score": 7.02,
+            "grade": "Strong First-Pass Draft",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=11, geo_drc=0, starved_thermal=5, ovlp_drills=0, hole_warns=0, CP=False",
+              "q2_return_path_planes": "inner_foreign=0 segs (0.0% WL), outer_sig=100.0%, gnd_unconn=0",
+              "q3_via_discipline": "sig_vias=16 (0.119/airwire), pwr_gnd_vias=53, via_in_smd=0, dangling_vias=0",
+              "q4_topology_crosstalk": "wl=463.143mm, detour_sig=1.183x, 3w_exposure=14.783mm, tiny_stubs=31",
+              "q5_dfm_yield": "acute_<85deg=1, starved_thermal=5, edge_err=0, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=1.2x (0.242/0.201mm), pwr_unconn=9, wall=23.795s"
+            },
+            "hard_cap_triggered": true
+          }
+        },
+        "ours_v2": {
+          "label": "ours_v2",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/post_mvp_v2/d2_crabby/routed.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 4,
+            "board_area_mm2": 867.0,
+            "dominant_plane_nets": {
+              "In2.Cu": "/3V3",
+              "In1.Cu": "/GND"
+            },
+            "total_segs": 480,
+            "total_vias": 129,
+            "signal_vias": 31,
+            "power_gnd_vias": 98,
+            "est_airwires": 135,
+            "signal_vias_per_airwire": 0.23,
+            "total_vias_per_airwire": 0.956,
+            "via_in_smd_pad_count": 47,
+            "total_wirelength_mm": 416.251,
+            "signal_wirelength_mm": 156.421,
+            "power_wirelength_mm": 259.83,
+            "mst_total_lb_mm": 603.543,
+            "mst_signal_lb_mm": 172.53,
+            "detour_ratio_total": 0.69,
+            "detour_ratio_signal": 0.907,
+            "inner_plane_foreign_segs": 8,
+            "inner_plane_foreign_mm": 11.152,
+            "inner_plane_foreign_pct": 2.68,
+            "outer_signal_share_pct": 96.1,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 99,
+            "acute_angle_count": 8,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 5.55,
+            "power_avg_width_mm": 0.248,
+            "signal_avg_width_mm": 0.201,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 0,
+            "power_unconnected": 0,
+            "gnd_unconnected": 0,
+            "drc_errors_total": 0,
+            "geometric_drc_errors": 0,
+            "starved_thermal_errors": 0,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {},
+            "hole_warnings": 0,
+            "dangling_vias": 0,
+            "dangling_tracks": 0,
+            "clean_pass": true,
+            "power_width_ratio": 1.23,
+            "wall_clock_s": 0.229,
+            "speedup_vs_freerouting": 103.91
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 10.0,
+              "q2_return_path_planes": 9.13,
+              "q3_via_discipline": 6.5,
+              "q4_topology_crosstalk": 9.07,
+              "q5_dfm_yield": 8.8,
+              "q6_power_agility": 9.0
+            },
+            "overall_score": 8.88,
+            "grade": "Production Sign-Off",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=0, geo_drc=0, starved_thermal=0, ovlp_drills=0, hole_warns=0, CP=True",
+              "q2_return_path_planes": "inner_foreign=8 segs (2.68% WL), outer_sig=96.1%, gnd_unconn=0",
+              "q3_via_discipline": "sig_vias=31 (0.23/airwire), pwr_gnd_vias=98, via_in_smd=47, dangling_vias=0",
+              "q4_topology_crosstalk": "wl=416.251mm, detour_sig=0.907x, 3w_exposure=5.55mm, tiny_stubs=99",
+              "q5_dfm_yield": "acute_<85deg=8, starved_thermal=0, edge_err=0, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=1.23x (0.248/0.201mm), pwr_unconn=0, wall=0.229s (103.91x vs FR)"
+            },
+            "hard_cap_triggered": false
+          }
+        },
+        "ours_v3_splus": {
+          "label": "ours_v3_splus",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/v3_splus/crabby_face/routed.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 4,
+            "board_area_mm2": 867.0,
+            "dominant_plane_nets": {
+              "In1.Cu": "/GND",
+              "In2.Cu": "/3V3"
+            },
+            "total_segs": 595,
+            "total_vias": 163,
+            "signal_vias": 23,
+            "power_gnd_vias": 140,
+            "est_airwires": 135,
+            "signal_vias_per_airwire": 0.17,
+            "total_vias_per_airwire": 1.207,
+            "via_in_smd_pad_count": 1,
+            "total_wirelength_mm": 487.814,
+            "signal_wirelength_mm": 159.759,
+            "power_wirelength_mm": 328.055,
+            "mst_total_lb_mm": 603.543,
+            "mst_signal_lb_mm": 172.53,
+            "detour_ratio_total": 0.808,
+            "detour_ratio_signal": 0.926,
+            "inner_plane_foreign_segs": 16,
+            "inner_plane_foreign_mm": 18.42,
+            "inner_plane_foreign_pct": 3.78,
+            "outer_signal_share_pct": 96.31,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 116,
+            "acute_angle_count": 7,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 13.181,
+            "power_avg_width_mm": 0.253,
+            "signal_avg_width_mm": 0.201,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 0,
+            "power_unconnected": 0,
+            "gnd_unconnected": 0,
+            "drc_errors_total": 1,
+            "geometric_drc_errors": 0,
+            "starved_thermal_errors": 1,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {
+              "starved_thermal": 1
+            },
+            "hole_warnings": 0,
+            "dangling_vias": 1,
+            "dangling_tracks": 2,
+            "clean_pass": false,
+            "power_width_ratio": 1.26,
+            "wall_clock_s": 0.277,
+            "speedup_vs_freerouting": 85.9
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 9.65,
+              "q2_return_path_planes": 8.87,
+              "q3_via_discipline": 9.2,
+              "q4_topology_crosstalk": 8.97,
+              "q5_dfm_yield": 8.5,
+              "q6_power_agility": 9.0
+            },
+            "overall_score": 9.09,
+            "grade": "Production Sign-Off",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=0, geo_drc=0, starved_thermal=1, ovlp_drills=0, hole_warns=0, CP=False",
+              "q2_return_path_planes": "inner_foreign=16 segs (3.78% WL), outer_sig=96.31%, gnd_unconn=0",
+              "q3_via_discipline": "sig_vias=23 (0.17/airwire), pwr_gnd_vias=140, via_in_smd=1, dangling_vias=1",
+              "q4_topology_crosstalk": "wl=487.814mm, detour_sig=0.926x, 3w_exposure=13.181mm, tiny_stubs=116",
+              "q5_dfm_yield": "acute_<85deg=7, starved_thermal=1, edge_err=0, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=1.26x (0.253/0.201mm), pwr_unconn=0, wall=0.277s (85.9x vs FR)"
+            },
+            "hard_cap_triggered": false
+          }
+        }
+      },
+      "comparisons": {
+        "ours_v2_vs_freerouting_v2_6": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "freerouting_v2_6",
+          "new_label": "ours_v2",
+          "decision": "ADOPT_NEW",
+          "old_score": 7.02,
+          "new_score": 8.88,
+          "score_delta": 1.86,
+          "pillar_deltas": {
+            "q1_completeness_drc": 7.5,
+            "q2_return_path_planes": -0.87,
+            "q3_via_discipline": -3.5,
+            "q4_topology_crosstalk": -0.34,
+            "q5_dfm_yield": 1.2,
+            "q6_power_agility": 5.55
+          },
+          "wins": [
+            "unconnected reduced 11 -> 0",
+            "DRC errors reduced 5 -> 0",
+            "3W crosstalk exposure reduced 14.783mm -> 5.55mm",
+            "103.91x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "inner-plane cuts increased 0.0% -> 2.68%",
+            "via-in-SMD-pad increased 0 -> 47",
+            "acute angles increased 1 -> 8"
+          ],
+          "blockers": [],
+          "recommended_action": "Use new routing directly as primary draft / sign-off base."
+        },
+        "ours_v2_vs_orig_existing": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "orig_existing",
+          "new_label": "ours_v2",
+          "decision": "ADOPT_NEW",
+          "old_score": 9.18,
+          "new_score": 8.88,
+          "score_delta": -0.3,
+          "pillar_deltas": {
+            "q1_completeness_drc": 0.0,
+            "q2_return_path_planes": -0.87,
+            "q3_via_discipline": -3.5,
+            "q4_topology_crosstalk": -0.41,
+            "q5_dfm_yield": 2.4,
+            "q6_power_agility": 1.0
+          },
+          "wins": [
+            "acute angles (<85 deg) reduced 22 -> 8",
+            "103.91x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "inner-plane cuts increased 0.0% -> 2.68%",
+            "via-in-SMD-pad increased 0 -> 47"
+          ],
+          "blockers": [],
+          "recommended_action": "Comparable EE quality at dramatically faster iteration speed; verify critical nets."
+        },
+        "ours_v3_splus_vs_freerouting_v2_6": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "freerouting_v2_6",
+          "new_label": "ours_v3_splus",
+          "decision": "ADOPT_NEW",
+          "old_score": 7.02,
+          "new_score": 9.09,
+          "score_delta": 2.07,
+          "pillar_deltas": {
+            "q1_completeness_drc": 7.15,
+            "q2_return_path_planes": -1.13,
+            "q3_via_discipline": -0.8,
+            "q4_topology_crosstalk": -0.44,
+            "q5_dfm_yield": 0.9,
+            "q6_power_agility": 5.55
+          },
+          "wins": [
+            "unconnected reduced 11 -> 0",
+            "DRC errors reduced 5 -> 1",
+            "85.9x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "inner-plane cuts increased 0.0% -> 3.78%",
+            "acute angles increased 1 -> 7"
+          ],
+          "blockers": [],
+          "recommended_action": "Use new routing directly as primary draft / sign-off base."
+        },
+        "ours_v3_splus_vs_ours_v2": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "ours_v2",
+          "new_label": "ours_v3_splus",
+          "decision": "ADOPT_NEW",
+          "old_score": 8.88,
+          "new_score": 9.09,
+          "score_delta": 0.21,
+          "pillar_deltas": {
+            "q1_completeness_drc": -0.35,
+            "q2_return_path_planes": -0.26,
+            "q3_via_discipline": 2.7,
+            "q4_topology_crosstalk": -0.1,
+            "q5_dfm_yield": -0.3,
+            "q6_power_agility": 0.0
+          },
+          "wins": [
+            "via-in-SMD-pad reduced 47 -> 1",
+            "acute angles (<85 deg) reduced 8 -> 7",
+            "85.9x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "DRC errors increased 0 -> 1",
+            "inner-plane cuts increased 2.68% -> 3.78%"
+          ],
+          "blockers": [],
+          "recommended_action": "Use new routing directly as primary draft / sign-off base."
+        },
+        "ours_v3_splus_vs_orig_existing": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "orig_existing",
+          "new_label": "ours_v3_splus",
+          "decision": "HYBRID_INCREMENTAL",
+          "old_score": 9.18,
+          "new_score": 9.09,
+          "score_delta": -0.09,
+          "pillar_deltas": {
+            "q1_completeness_drc": -0.35,
+            "q2_return_path_planes": -1.13,
+            "q3_via_discipline": -0.8,
+            "q4_topology_crosstalk": -0.51,
+            "q5_dfm_yield": 2.1,
+            "q6_power_agility": 1.0
+          },
+          "wins": [
+            "acute angles (<85 deg) reduced 22 -> 7",
+            "85.9x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "DRC errors increased 0 -> 1",
+            "inner-plane cuts increased 0.0% -> 3.78%"
+          ],
+          "blockers": [],
+          "recommended_action": "Lock curated power/plane/thermal copper from existing board and route remaining signals incrementally."
+        }
+      }
+    },
+    "bunny_mainboard": {
+      "evaluations": {
+        "orig_existing": {
+          "label": "orig_existing",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/local_boards/bunny_mainboard/orig.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 4,
+            "board_area_mm2": 6744.92,
+            "dominant_plane_nets": {
+              "In2.Cu": "GND",
+              "In1.Cu": "GND"
+            },
+            "total_segs": 935,
+            "total_vias": 825,
+            "signal_vias": 273,
+            "power_gnd_vias": 552,
+            "est_airwires": 240,
+            "signal_vias_per_airwire": 1.137,
+            "total_vias_per_airwire": 3.438,
+            "via_in_smd_pad_count": 0,
+            "total_wirelength_mm": 3072.938,
+            "signal_wirelength_mm": 2653.233,
+            "power_wirelength_mm": 419.705,
+            "mst_total_lb_mm": 3502.8,
+            "mst_signal_lb_mm": 2688.59,
+            "detour_ratio_total": 0.877,
+            "detour_ratio_signal": 0.987,
+            "inner_plane_foreign_segs": 30,
+            "inner_plane_foreign_mm": 305.81,
+            "inner_plane_foreign_pct": 9.95,
+            "outer_signal_share_pct": 91.49,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 92,
+            "acute_angle_count": 10,
+            "duplicate_overlap_segs": 6,
+            "parallel_3w_violation_mm": 474.617,
+            "power_avg_width_mm": 0.409,
+            "signal_avg_width_mm": 0.249,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 0,
+            "power_unconnected": 0,
+            "gnd_unconnected": 0,
+            "drc_errors_total": 0,
+            "geometric_drc_errors": 0,
+            "starved_thermal_errors": 0,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {},
+            "hole_warnings": 0,
+            "dangling_vias": 0,
+            "dangling_tracks": 0,
+            "clean_pass": true,
+            "power_width_ratio": 1.64,
+            "wall_clock_s": null,
+            "speedup_vs_freerouting": null
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 10.0,
+              "q2_return_path_planes": 7.09,
+              "q3_via_discipline": 6.91,
+              "q4_topology_crosstalk": 9.07,
+              "q5_dfm_yield": 7.6,
+              "q6_power_agility": 9.0
+            },
+            "overall_score": 8.36,
+            "grade": "Strong First-Pass Draft",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=0, geo_drc=0, starved_thermal=0, ovlp_drills=0, hole_warns=0, CP=True",
+              "q2_return_path_planes": "inner_foreign=30 segs (9.95% WL), outer_sig=91.49%, gnd_unconn=0",
+              "q3_via_discipline": "sig_vias=273 (1.137/airwire), pwr_gnd_vias=552, via_in_smd=0, dangling_vias=0",
+              "q4_topology_crosstalk": "wl=3072.938mm, detour_sig=0.987x, 3w_exposure=474.617mm, tiny_stubs=92",
+              "q5_dfm_yield": "acute_<85deg=10, starved_thermal=0, edge_err=0, dup_ovlp=6",
+              "q6_power_agility": "pwr_w_ratio=1.64x (0.409/0.249mm), pwr_unconn=0, wall=Nones"
+            },
+            "hard_cap_triggered": false
+          }
+        },
+        "freerouting_v2_6": {
+          "label": "freerouting_v2_6",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/freerouting/bunny_mainboard/routed.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 4,
+            "board_area_mm2": 6744.92,
+            "dominant_plane_nets": {
+              "In2.Cu": "GND",
+              "In1.Cu": "GND"
+            },
+            "total_segs": 983,
+            "total_vias": 157,
+            "signal_vias": 107,
+            "power_gnd_vias": 50,
+            "est_airwires": 240,
+            "signal_vias_per_airwire": 0.446,
+            "total_vias_per_airwire": 0.654,
+            "via_in_smd_pad_count": 0,
+            "total_wirelength_mm": 3122.554,
+            "signal_wirelength_mm": 2721.517,
+            "power_wirelength_mm": 401.037,
+            "mst_total_lb_mm": 3502.8,
+            "mst_signal_lb_mm": 2688.59,
+            "detour_ratio_total": 0.891,
+            "detour_ratio_signal": 1.012,
+            "inner_plane_foreign_segs": 0,
+            "inner_plane_foreign_mm": 0.0,
+            "inner_plane_foreign_pct": 0.0,
+            "outer_signal_share_pct": 100.0,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 87,
+            "acute_angle_count": 7,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 499.847,
+            "power_avg_width_mm": 0.203,
+            "signal_avg_width_mm": 0.232,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 51,
+            "power_unconnected": 51,
+            "gnd_unconnected": 51,
+            "drc_errors_total": 0,
+            "geometric_drc_errors": 0,
+            "starved_thermal_errors": 0,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {},
+            "hole_warnings": 0,
+            "dangling_vias": 0,
+            "dangling_tracks": 0,
+            "clean_pass": false,
+            "power_width_ratio": 0.88,
+            "wall_clock_s": 70.059,
+            "speedup_vs_freerouting": null
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 0.0,
+              "q2_return_path_planes": 0.0,
+              "q3_via_discipline": 10.0,
+              "q4_topology_crosstalk": 9.09,
+              "q5_dfm_yield": 8.95,
+              "q6_power_agility": 2.15
+            },
+            "overall_score": 4.42,
+            "grade": "Blocked / Do Not Fab",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=51, geo_drc=0, starved_thermal=0, ovlp_drills=0, hole_warns=0, CP=False",
+              "q2_return_path_planes": "inner_foreign=0 segs (0.0% WL), outer_sig=100.0%, gnd_unconn=51",
+              "q3_via_discipline": "sig_vias=107 (0.446/airwire), pwr_gnd_vias=50, via_in_smd=0, dangling_vias=0",
+              "q4_topology_crosstalk": "wl=3122.554mm, detour_sig=1.012x, 3w_exposure=499.847mm, tiny_stubs=87",
+              "q5_dfm_yield": "acute_<85deg=7, starved_thermal=0, edge_err=0, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=0.88x (0.203/0.232mm), pwr_unconn=51, wall=70.059s"
+            },
+            "hard_cap_triggered": true
+          }
+        },
+        "ours_v2": {
+          "label": "ours_v2",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/post_mvp_v2/d3_bunny/routed.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 4,
+            "board_area_mm2": 6744.92,
+            "dominant_plane_nets": {
+              "In2.Cu": "GND",
+              "In1.Cu": "GND"
+            },
+            "total_segs": 1559,
+            "total_vias": 421,
+            "signal_vias": 303,
+            "power_gnd_vias": 118,
+            "est_airwires": 240,
+            "signal_vias_per_airwire": 1.262,
+            "total_vias_per_airwire": 1.754,
+            "via_in_smd_pad_count": 122,
+            "total_wirelength_mm": 2682.791,
+            "signal_wirelength_mm": 2325.567,
+            "power_wirelength_mm": 357.224,
+            "mst_total_lb_mm": 3502.8,
+            "mst_signal_lb_mm": 2688.59,
+            "detour_ratio_total": 0.766,
+            "detour_ratio_signal": 0.865,
+            "inner_plane_foreign_segs": 48,
+            "inner_plane_foreign_mm": 60.453,
+            "inner_plane_foreign_pct": 2.25,
+            "outer_signal_share_pct": 97.4,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 331,
+            "acute_angle_count": 28,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 69.145,
+            "power_avg_width_mm": 0.204,
+            "signal_avg_width_mm": 0.234,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 4,
+            "power_unconnected": 1,
+            "gnd_unconnected": 1,
+            "drc_errors_total": 0,
+            "geometric_drc_errors": 0,
+            "starved_thermal_errors": 0,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {},
+            "hole_warnings": 0,
+            "dangling_vias": 0,
+            "dangling_tracks": 0,
+            "clean_pass": false,
+            "power_width_ratio": 0.87,
+            "wall_clock_s": 9.382,
+            "speedup_vs_freerouting": 7.47
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 8.2,
+              "q2_return_path_planes": 8.31,
+              "q3_via_discipline": 2.85,
+              "q4_topology_crosstalk": 9.06,
+              "q5_dfm_yield": 6.0,
+              "q6_power_agility": 7.25
+            },
+            "overall_score": 7.12,
+            "grade": "Strong First-Pass Draft",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=4, geo_drc=0, starved_thermal=0, ovlp_drills=0, hole_warns=0, CP=False",
+              "q2_return_path_planes": "inner_foreign=48 segs (2.25% WL), outer_sig=97.4%, gnd_unconn=1",
+              "q3_via_discipline": "sig_vias=303 (1.262/airwire), pwr_gnd_vias=118, via_in_smd=122, dangling_vias=0",
+              "q4_topology_crosstalk": "wl=2682.791mm, detour_sig=0.865x, 3w_exposure=69.145mm, tiny_stubs=331",
+              "q5_dfm_yield": "acute_<85deg=28, starved_thermal=0, edge_err=0, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=0.87x (0.204/0.234mm), pwr_unconn=1, wall=9.382s (7.47x vs FR)"
+            },
+            "hard_cap_triggered": false
+          }
+        },
+        "ours_v3_splus": {
+          "label": "ours_v3_splus",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/v3_splus/bunny_mainboard/routed.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 4,
+            "board_area_mm2": 6744.92,
+            "dominant_plane_nets": {
+              "In2.Cu": "GND",
+              "In1.Cu": "GND"
+            },
+            "total_segs": 1773,
+            "total_vias": 468,
+            "signal_vias": 297,
+            "power_gnd_vias": 171,
+            "est_airwires": 240,
+            "signal_vias_per_airwire": 1.238,
+            "total_vias_per_airwire": 1.95,
+            "via_in_smd_pad_count": 12,
+            "total_wirelength_mm": 2760.375,
+            "signal_wirelength_mm": 2357.09,
+            "power_wirelength_mm": 403.285,
+            "mst_total_lb_mm": 3502.8,
+            "mst_signal_lb_mm": 2688.59,
+            "detour_ratio_total": 0.788,
+            "detour_ratio_signal": 0.877,
+            "inner_plane_foreign_segs": 67,
+            "inner_plane_foreign_mm": 96.299,
+            "inner_plane_foreign_pct": 3.49,
+            "outer_signal_share_pct": 95.98,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 327,
+            "acute_angle_count": 22,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 119.132,
+            "power_avg_width_mm": 0.203,
+            "signal_avg_width_mm": 0.235,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 3,
+            "power_unconnected": 0,
+            "gnd_unconnected": 0,
+            "drc_errors_total": 0,
+            "geometric_drc_errors": 0,
+            "starved_thermal_errors": 0,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {},
+            "hole_warnings": 0,
+            "dangling_vias": 0,
+            "dangling_tracks": 0,
+            "clean_pass": false,
+            "power_width_ratio": 0.86,
+            "wall_clock_s": 8.271,
+            "speedup_vs_freerouting": 8.47
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 8.65,
+              "q2_return_path_planes": 8.93,
+              "q3_via_discipline": 5.25,
+              "q4_topology_crosstalk": 9.11,
+              "q5_dfm_yield": 6.7,
+              "q6_power_agility": 7.85
+            },
+            "overall_score": 7.89,
+            "grade": "Strong First-Pass Draft",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=3, geo_drc=0, starved_thermal=0, ovlp_drills=0, hole_warns=0, CP=False",
+              "q2_return_path_planes": "inner_foreign=67 segs (3.49% WL), outer_sig=95.98%, gnd_unconn=0",
+              "q3_via_discipline": "sig_vias=297 (1.238/airwire), pwr_gnd_vias=171, via_in_smd=12, dangling_vias=0",
+              "q4_topology_crosstalk": "wl=2760.375mm, detour_sig=0.877x, 3w_exposure=119.132mm, tiny_stubs=327",
+              "q5_dfm_yield": "acute_<85deg=22, starved_thermal=0, edge_err=0, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=0.86x (0.203/0.235mm), pwr_unconn=0, wall=8.271s (8.47x vs FR)"
+            },
+            "hard_cap_triggered": false
+          }
+        }
+      },
+      "comparisons": {
+        "ours_v2_vs_freerouting_v2_6": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "freerouting_v2_6",
+          "new_label": "ours_v2",
+          "decision": "ADOPT_NEW",
+          "old_score": 4.42,
+          "new_score": 7.12,
+          "score_delta": 2.7,
+          "pillar_deltas": {
+            "q1_completeness_drc": 8.2,
+            "q2_return_path_planes": 8.31,
+            "q3_via_discipline": -7.15,
+            "q4_topology_crosstalk": -0.03,
+            "q5_dfm_yield": -2.95,
+            "q6_power_agility": 5.1
+          },
+          "wins": [
+            "unconnected reduced 51 -> 4",
+            "3W crosstalk exposure reduced 499.847mm -> 69.145mm",
+            "7.47x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "inner-plane cuts increased 0.0% -> 2.25%",
+            "via-in-SMD-pad increased 0 -> 122",
+            "acute angles increased 7 -> 28"
+          ],
+          "blockers": [],
+          "recommended_action": "Use new routing directly as primary draft / sign-off base."
+        },
+        "ours_v2_vs_orig_existing": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "orig_existing",
+          "new_label": "ours_v2",
+          "decision": "KEEP_OLD",
+          "old_score": 8.36,
+          "new_score": 7.12,
+          "score_delta": -1.24,
+          "pillar_deltas": {
+            "q1_completeness_drc": -1.8,
+            "q2_return_path_planes": 1.22,
+            "q3_via_discipline": -4.06,
+            "q4_topology_crosstalk": -0.01,
+            "q5_dfm_yield": -1.6,
+            "q6_power_agility": -1.75
+          },
+          "wins": [
+            "inner-plane cuts reduced 9.95% -> 2.25%",
+            "3W crosstalk exposure reduced 474.617mm -> 69.145mm",
+            "7.47x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "unconnected increased 0 -> 4",
+            "via-in-SMD-pad increased 0 -> 122",
+            "acute angles increased 10 -> 28"
+          ],
+          "blockers": [],
+          "recommended_action": "Retain existing routing; address listed regressions before replacing."
+        },
+        "ours_v3_splus_vs_freerouting_v2_6": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "freerouting_v2_6",
+          "new_label": "ours_v3_splus",
+          "decision": "ADOPT_NEW",
+          "old_score": 4.42,
+          "new_score": 7.89,
+          "score_delta": 3.47,
+          "pillar_deltas": {
+            "q1_completeness_drc": 8.65,
+            "q2_return_path_planes": 8.93,
+            "q3_via_discipline": -4.75,
+            "q4_topology_crosstalk": 0.02,
+            "q5_dfm_yield": -2.25,
+            "q6_power_agility": 5.7
+          },
+          "wins": [
+            "unconnected reduced 51 -> 3",
+            "3W crosstalk exposure reduced 499.847mm -> 119.132mm",
+            "8.47x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "inner-plane cuts increased 0.0% -> 3.49%",
+            "via-in-SMD-pad increased 0 -> 12",
+            "acute angles increased 7 -> 22"
+          ],
+          "blockers": [],
+          "recommended_action": "Use new routing directly as primary draft / sign-off base."
+        },
+        "ours_v3_splus_vs_ours_v2": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "ours_v2",
+          "new_label": "ours_v3_splus",
+          "decision": "ADOPT_NEW",
+          "old_score": 7.12,
+          "new_score": 7.89,
+          "score_delta": 0.77,
+          "pillar_deltas": {
+            "q1_completeness_drc": 0.45,
+            "q2_return_path_planes": 0.62,
+            "q3_via_discipline": 2.4,
+            "q4_topology_crosstalk": 0.05,
+            "q5_dfm_yield": 0.7,
+            "q6_power_agility": 0.6
+          },
+          "wins": [
+            "unconnected reduced 4 -> 3",
+            "via-in-SMD-pad reduced 122 -> 12",
+            "acute angles (<85 deg) reduced 28 -> 22",
+            "8.47x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "inner-plane cuts increased 2.25% -> 3.49%",
+            "3W crosstalk exposure increased 69.145mm -> 119.132mm"
+          ],
+          "blockers": [],
+          "recommended_action": "Use new routing directly as primary draft / sign-off base."
+        },
+        "ours_v3_splus_vs_orig_existing": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "orig_existing",
+          "new_label": "ours_v3_splus",
+          "decision": "HYBRID_INCREMENTAL",
+          "old_score": 8.36,
+          "new_score": 7.89,
+          "score_delta": -0.47,
+          "pillar_deltas": {
+            "q1_completeness_drc": -1.35,
+            "q2_return_path_planes": 1.84,
+            "q3_via_discipline": -1.66,
+            "q4_topology_crosstalk": 0.04,
+            "q5_dfm_yield": -0.9,
+            "q6_power_agility": -1.15
+          },
+          "wins": [
+            "inner-plane cuts reduced 9.95% -> 3.49%",
+            "3W crosstalk exposure reduced 474.617mm -> 119.132mm",
+            "8.47x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "unconnected increased 0 -> 3",
+            "via-in-SMD-pad increased 0 -> 12",
+            "acute angles increased 10 -> 22"
+          ],
+          "blockers": [],
+          "recommended_action": "Lock curated power/plane/thermal copper from existing board and route remaining signals incrementally."
+        }
+      }
+    },
+    "crabby_1s": {
+      "evaluations": {
+        "orig_existing": {
+          "label": "orig_existing",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/local_boards/crabby_1s/orig.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "In3.Cu",
+              "In4.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 6,
+            "board_area_mm2": 3587.01,
+            "dominant_plane_nets": {
+              "In3.Cu": "/5V_SERVO",
+              "In4.Cu": "/GND",
+              "In2.Cu": "/5V_SERVO",
+              "In1.Cu": "/GND"
+            },
+            "total_segs": 1355,
+            "total_vias": 483,
+            "signal_vias": 193,
+            "power_gnd_vias": 290,
+            "est_airwires": 396,
+            "signal_vias_per_airwire": 0.487,
+            "total_vias_per_airwire": 1.22,
+            "via_in_smd_pad_count": 46,
+            "total_wirelength_mm": 2573.441,
+            "signal_wirelength_mm": 2266.137,
+            "power_wirelength_mm": 307.303,
+            "mst_total_lb_mm": 2835.85,
+            "mst_signal_lb_mm": 1864.45,
+            "detour_ratio_total": 0.907,
+            "detour_ratio_signal": 1.215,
+            "inner_plane_foreign_segs": 0,
+            "inner_plane_foreign_mm": 0.0,
+            "inner_plane_foreign_pct": 0.0,
+            "outer_signal_share_pct": 100.0,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 119,
+            "acute_angle_count": 42,
+            "duplicate_overlap_segs": 11,
+            "parallel_3w_violation_mm": 135.643,
+            "power_avg_width_mm": 0.332,
+            "signal_avg_width_mm": 0.212,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 0,
+            "power_unconnected": 0,
+            "gnd_unconnected": 0,
+            "drc_errors_total": 0,
+            "geometric_drc_errors": 0,
+            "starved_thermal_errors": 0,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {},
+            "hole_warnings": 0,
+            "dangling_vias": 0,
+            "dangling_tracks": 0,
+            "clean_pass": true,
+            "power_width_ratio": 1.57,
+            "wall_clock_s": null,
+            "speedup_vs_freerouting": null
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 10.0,
+              "q2_return_path_planes": 10.0,
+              "q3_via_discipline": 6.33,
+              "q4_topology_crosstalk": 9.47,
+              "q5_dfm_yield": 4.35,
+              "q6_power_agility": 9.0
+            },
+            "overall_score": 8.42,
+            "grade": "Strong First-Pass Draft",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=0, geo_drc=0, starved_thermal=0, ovlp_drills=0, hole_warns=0, CP=True",
+              "q2_return_path_planes": "inner_foreign=0 segs (0.0% WL), outer_sig=100.0%, gnd_unconn=0",
+              "q3_via_discipline": "sig_vias=193 (0.487/airwire), pwr_gnd_vias=290, via_in_smd=46, dangling_vias=0",
+              "q4_topology_crosstalk": "wl=2573.441mm, detour_sig=1.215x, 3w_exposure=135.643mm, tiny_stubs=119",
+              "q5_dfm_yield": "acute_<85deg=42, starved_thermal=0, edge_err=0, dup_ovlp=11",
+              "q6_power_agility": "pwr_w_ratio=1.57x (0.332/0.212mm), pwr_unconn=0, wall=Nones"
+            },
+            "hard_cap_triggered": false
+          }
+        },
+        "freerouting_v2_6": {
+          "label": "freerouting_v2_6",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/freerouting/crabby_1s/routed.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "In3.Cu",
+              "In4.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 6,
+            "board_area_mm2": 3587.01,
+            "dominant_plane_nets": {
+              "In3.Cu": "/5V_SERVO",
+              "In4.Cu": "/GND",
+              "In2.Cu": "/5V_SERVO",
+              "In1.Cu": "/GND"
+            },
+            "total_segs": 1032,
+            "total_vias": 185,
+            "signal_vias": 120,
+            "power_gnd_vias": 65,
+            "est_airwires": 396,
+            "signal_vias_per_airwire": 0.303,
+            "total_vias_per_airwire": 0.467,
+            "via_in_smd_pad_count": 0,
+            "total_wirelength_mm": 2223.932,
+            "signal_wirelength_mm": 1946.065,
+            "power_wirelength_mm": 277.868,
+            "mst_total_lb_mm": 2835.85,
+            "mst_signal_lb_mm": 1864.45,
+            "detour_ratio_total": 0.784,
+            "detour_ratio_signal": 1.044,
+            "inner_plane_foreign_segs": 315,
+            "inner_plane_foreign_mm": 1404.932,
+            "inner_plane_foreign_pct": 63.17,
+            "outer_signal_share_pct": 33.58,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 120,
+            "acute_angle_count": 7,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 79.805,
+            "power_avg_width_mm": 0.2,
+            "signal_avg_width_mm": 0.2,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 20,
+            "power_unconnected": 15,
+            "gnd_unconnected": 9,
+            "drc_errors_total": 8,
+            "geometric_drc_errors": 3,
+            "starved_thermal_errors": 5,
+            "edge_clearance_errors": 1,
+            "drc_errors_by_type": {
+              "copper_edge_clearance": 1,
+              "track_width": 2,
+              "starved_thermal": 5
+            },
+            "hole_warnings": 0,
+            "dangling_vias": 1,
+            "dangling_tracks": 0,
+            "clean_pass": false,
+            "power_width_ratio": 1.0,
+            "wall_clock_s": 155.071,
+            "speedup_vs_freerouting": null
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 0.0,
+              "q2_return_path_planes": 0.0,
+              "q3_via_discipline": 9.6,
+              "q4_topology_crosstalk": 9.41,
+              "q5_dfm_yield": 5.9,
+              "q6_power_agility": 2.15
+            },
+            "overall_score": 3.95,
+            "grade": "Blocked / Do Not Fab",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=20, geo_drc=3, starved_thermal=5, ovlp_drills=0, hole_warns=0, CP=False",
+              "q2_return_path_planes": "inner_foreign=315 segs (63.17% WL), outer_sig=33.58%, gnd_unconn=9",
+              "q3_via_discipline": "sig_vias=120 (0.303/airwire), pwr_gnd_vias=65, via_in_smd=0, dangling_vias=1",
+              "q4_topology_crosstalk": "wl=2223.932mm, detour_sig=1.044x, 3w_exposure=79.805mm, tiny_stubs=120",
+              "q5_dfm_yield": "acute_<85deg=7, starved_thermal=5, edge_err=1, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=1.0x (0.2/0.2mm), pwr_unconn=15, wall=155.071s"
+            },
+            "hard_cap_triggered": true
+          }
+        },
+        "ours_v2": {
+          "label": "ours_v2",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/post_mvp_v2/d4_crabby1s/routed.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "In3.Cu",
+              "In4.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 6,
+            "board_area_mm2": 3587.01,
+            "dominant_plane_nets": {
+              "In3.Cu": "/5V_SERVO",
+              "In4.Cu": "/GND",
+              "In2.Cu": "/5V_SERVO",
+              "In1.Cu": "/GND"
+            },
+            "total_segs": 1728,
+            "total_vias": 442,
+            "signal_vias": 285,
+            "power_gnd_vias": 157,
+            "est_airwires": 396,
+            "signal_vias_per_airwire": 0.72,
+            "total_vias_per_airwire": 1.116,
+            "via_in_smd_pad_count": 120,
+            "total_wirelength_mm": 2191.561,
+            "signal_wirelength_mm": 1912.609,
+            "power_wirelength_mm": 278.952,
+            "mst_total_lb_mm": 2835.85,
+            "mst_signal_lb_mm": 1864.45,
+            "detour_ratio_total": 0.773,
+            "detour_ratio_signal": 1.026,
+            "inner_plane_foreign_segs": 98,
+            "inner_plane_foreign_mm": 159.61,
+            "inner_plane_foreign_pct": 7.28,
+            "outer_signal_share_pct": 91.65,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 306,
+            "acute_angle_count": 35,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 98.777,
+            "power_avg_width_mm": 0.2,
+            "signal_avg_width_mm": 0.2,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 2,
+            "power_unconnected": 1,
+            "gnd_unconnected": 0,
+            "drc_errors_total": 3,
+            "geometric_drc_errors": 0,
+            "starved_thermal_errors": 3,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {
+              "starved_thermal": 3
+            },
+            "hole_warnings": 0,
+            "dangling_vias": 0,
+            "dangling_tracks": 3,
+            "clean_pass": false,
+            "power_width_ratio": 1.0,
+            "wall_clock_s": 7.53,
+            "speedup_vs_freerouting": 20.59
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 8.05,
+              "q2_return_path_planes": 7.76,
+              "q3_via_discipline": 4.83,
+              "q4_topology_crosstalk": 9.14,
+              "q5_dfm_yield": 4.65,
+              "q6_power_agility": 7.25
+            },
+            "overall_score": 7.08,
+            "grade": "Strong First-Pass Draft",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=2, geo_drc=0, starved_thermal=3, ovlp_drills=0, hole_warns=0, CP=False",
+              "q2_return_path_planes": "inner_foreign=98 segs (7.28% WL), outer_sig=91.65%, gnd_unconn=0",
+              "q3_via_discipline": "sig_vias=285 (0.72/airwire), pwr_gnd_vias=157, via_in_smd=120, dangling_vias=0",
+              "q4_topology_crosstalk": "wl=2191.561mm, detour_sig=1.026x, 3w_exposure=98.777mm, tiny_stubs=306",
+              "q5_dfm_yield": "acute_<85deg=35, starved_thermal=3, edge_err=0, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=1.0x (0.2/0.2mm), pwr_unconn=1, wall=7.53s (20.59x vs FR)"
+            },
+            "hard_cap_triggered": false
+          }
+        },
+        "ours_v3_splus": {
+          "label": "ours_v3_splus",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/runs/v3_splus/crabby_1s/routed.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "In3.Cu",
+              "In4.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 6,
+            "board_area_mm2": 3587.01,
+            "dominant_plane_nets": {
+              "In1.Cu": "/GND",
+              "In2.Cu": "/5V_SERVO",
+              "In4.Cu": "/GND",
+              "In3.Cu": "/5V_SERVO"
+            },
+            "total_segs": 1832,
+            "total_vias": 463,
+            "signal_vias": 255,
+            "power_gnd_vias": 208,
+            "est_airwires": 396,
+            "signal_vias_per_airwire": 0.644,
+            "total_vias_per_airwire": 1.169,
+            "via_in_smd_pad_count": 5,
+            "total_wirelength_mm": 2173.915,
+            "signal_wirelength_mm": 1866.6,
+            "power_wirelength_mm": 307.315,
+            "mst_total_lb_mm": 2835.85,
+            "mst_signal_lb_mm": 1864.45,
+            "detour_ratio_total": 0.767,
+            "detour_ratio_signal": 1.001,
+            "inner_plane_foreign_segs": 135,
+            "inner_plane_foreign_mm": 237.315,
+            "inner_plane_foreign_pct": 10.92,
+            "outer_signal_share_pct": 88.4,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 317,
+            "acute_angle_count": 39,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 87.1,
+            "power_avg_width_mm": 0.2,
+            "signal_avg_width_mm": 0.2,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 2,
+            "power_unconnected": 2,
+            "gnd_unconnected": 1,
+            "drc_errors_total": 0,
+            "geometric_drc_errors": 0,
+            "starved_thermal_errors": 0,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {},
+            "hole_warnings": 0,
+            "dangling_vias": 0,
+            "dangling_tracks": 3,
+            "clean_pass": false,
+            "power_width_ratio": 1.0,
+            "wall_clock_s": 7.766,
+            "speedup_vs_freerouting": 19.97
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 9.1,
+              "q2_return_path_planes": 5.69,
+              "q3_via_discipline": 8.18,
+              "q4_topology_crosstalk": 9.17,
+              "q5_dfm_yield": 6.0,
+              "q6_power_agility": 6.65
+            },
+            "overall_score": 7.58,
+            "grade": "Strong First-Pass Draft",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=2, geo_drc=0, starved_thermal=0, ovlp_drills=0, hole_warns=0, CP=False",
+              "q2_return_path_planes": "inner_foreign=135 segs (10.92% WL), outer_sig=88.4%, gnd_unconn=1",
+              "q3_via_discipline": "sig_vias=255 (0.644/airwire), pwr_gnd_vias=208, via_in_smd=5, dangling_vias=0",
+              "q4_topology_crosstalk": "wl=2173.915mm, detour_sig=1.001x, 3w_exposure=87.1mm, tiny_stubs=317",
+              "q5_dfm_yield": "acute_<85deg=39, starved_thermal=0, edge_err=0, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=1.0x (0.2/0.2mm), pwr_unconn=2, wall=7.766s (19.97x vs FR)"
+            },
+            "hard_cap_triggered": false
+          }
+        }
+      },
+      "comparisons": {
+        "ours_v2_vs_freerouting_v2_6": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "freerouting_v2_6",
+          "new_label": "ours_v2",
+          "decision": "ADOPT_NEW",
+          "old_score": 3.95,
+          "new_score": 7.08,
+          "score_delta": 3.13,
+          "pillar_deltas": {
+            "q1_completeness_drc": 8.05,
+            "q2_return_path_planes": 7.76,
+            "q3_via_discipline": -4.77,
+            "q4_topology_crosstalk": -0.27,
+            "q5_dfm_yield": -1.25,
+            "q6_power_agility": 5.1
+          },
+          "wins": [
+            "unconnected reduced 20 -> 2",
+            "DRC errors reduced 8 -> 3",
+            "inner-plane cuts reduced 63.17% -> 7.28%",
+            "20.59x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "via-in-SMD-pad increased 0 -> 120",
+            "acute angles increased 7 -> 35",
+            "3W crosstalk exposure increased 79.805mm -> 98.777mm"
+          ],
+          "blockers": [],
+          "recommended_action": "Use new routing directly as primary draft / sign-off base."
+        },
+        "ours_v2_vs_orig_existing": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "orig_existing",
+          "new_label": "ours_v2",
+          "decision": "HYBRID_INCREMENTAL",
+          "old_score": 8.42,
+          "new_score": 7.08,
+          "score_delta": -1.34,
+          "pillar_deltas": {
+            "q1_completeness_drc": -1.95,
+            "q2_return_path_planes": -2.24,
+            "q3_via_discipline": -1.5,
+            "q4_topology_crosstalk": -0.33,
+            "q5_dfm_yield": 0.3,
+            "q6_power_agility": -1.75
+          },
+          "wins": [
+            "acute angles (<85 deg) reduced 42 -> 35",
+            "3W crosstalk exposure reduced 135.643mm -> 98.777mm",
+            "20.59x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "unconnected increased 0 -> 2",
+            "DRC errors increased 0 -> 3",
+            "inner-plane cuts increased 0.0% -> 7.28%",
+            "via-in-SMD-pad increased 46 -> 120"
+          ],
+          "blockers": [],
+          "recommended_action": "Lock curated power/plane/thermal copper from existing board and route remaining signals incrementally."
+        },
+        "ours_v3_splus_vs_freerouting_v2_6": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "freerouting_v2_6",
+          "new_label": "ours_v3_splus",
+          "decision": "ADOPT_NEW",
+          "old_score": 3.95,
+          "new_score": 7.58,
+          "score_delta": 3.63,
+          "pillar_deltas": {
+            "q1_completeness_drc": 9.1,
+            "q2_return_path_planes": 5.69,
+            "q3_via_discipline": -1.42,
+            "q4_topology_crosstalk": -0.24,
+            "q5_dfm_yield": 0.1,
+            "q6_power_agility": 4.5
+          },
+          "wins": [
+            "unconnected reduced 20 -> 2",
+            "DRC errors reduced 8 -> 0",
+            "inner-plane cuts reduced 63.17% -> 10.92%",
+            "19.97x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "via-in-SMD-pad increased 0 -> 5",
+            "acute angles increased 7 -> 39"
+          ],
+          "blockers": [],
+          "recommended_action": "Use new routing directly as primary draft / sign-off base."
+        },
+        "ours_v3_splus_vs_ours_v2": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "ours_v2",
+          "new_label": "ours_v3_splus",
+          "decision": "ADOPT_NEW",
+          "old_score": 7.08,
+          "new_score": 7.58,
+          "score_delta": 0.5,
+          "pillar_deltas": {
+            "q1_completeness_drc": 1.05,
+            "q2_return_path_planes": -2.07,
+            "q3_via_discipline": 3.35,
+            "q4_topology_crosstalk": 0.03,
+            "q5_dfm_yield": 1.35,
+            "q6_power_agility": -0.6
+          },
+          "wins": [
+            "DRC errors reduced 3 -> 0",
+            "via-in-SMD-pad reduced 120 -> 5",
+            "3W crosstalk exposure reduced 98.777mm -> 87.1mm",
+            "19.97x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "inner-plane cuts increased 7.28% -> 10.92%"
+          ],
+          "blockers": [],
+          "recommended_action": "Use new routing directly as primary draft / sign-off base."
+        },
+        "ours_v3_splus_vs_orig_existing": {
+          "schema_version": "routing_decision.v1",
+          "old_label": "orig_existing",
+          "new_label": "ours_v3_splus",
+          "decision": "HYBRID_INCREMENTAL",
+          "old_score": 8.42,
+          "new_score": 7.58,
+          "score_delta": -0.84,
+          "pillar_deltas": {
+            "q1_completeness_drc": -0.9,
+            "q2_return_path_planes": -4.31,
+            "q3_via_discipline": 1.85,
+            "q4_topology_crosstalk": -0.3,
+            "q5_dfm_yield": 1.65,
+            "q6_power_agility": -2.35
+          },
+          "wins": [
+            "via-in-SMD-pad reduced 46 -> 5",
+            "acute angles (<85 deg) reduced 42 -> 39",
+            "3W crosstalk exposure reduced 135.643mm -> 87.1mm",
+            "19.97x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "unconnected increased 0 -> 2",
+            "inner-plane cuts increased 0.0% -> 10.92%"
+          ],
+          "blockers": [],
+          "recommended_action": "Lock curated power/plane/thermal copper from existing board and route remaining signals incrementally."
+        }
+      }
+    }
+  }
+}

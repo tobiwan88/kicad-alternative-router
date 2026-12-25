@@ -1,0 +1,432 @@
+{
+  "router": "rust_m2_st",
+  "timestamp": "2026-12-25T15:31:10+0100",
+  "extra_args": [],
+  "boards": {
+    "tier1_2layer": {
+      "timed_out": false,
+      "error": null,
+      "runs_completed": 3,
+      "timings_ms": [
+        259.94,
+        104.74,
+        105.19
+      ],
+      "wall_clock_ms": 105.19,
+      "peak_rss_mb": 9.98,
+      "determinism_raw_match": true,
+      "determinism_routes_match": true,
+      "determinism_sha256": "d90000ce4e2f9e0eae9a0b260a46b66b5b7f4f8432457429689221852104aa6a",
+      "orig": {
+        "stats": {
+          "total_segs": 0,
+          "total_vias": 0,
+          "total_wirelength_mm": 0.0,
+          "routable_nets": 12,
+          "est_airwires": 40,
+          "vias_per_airwire": 0.0
+        },
+        "drc": {
+          "unconnected_items": 40,
+          "drc_errors_total": 0,
+          "drc_errors_by_type": {},
+          "routing_drc_errors": 0,
+          "routing_drc_errors_by_type": {},
+          "sample_violations": []
+        }
+      },
+      "router_report": {
+        "board_name": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/corpus/tier1_2layer/unrouted.dsn",
+        "layers": 2,
+        "pads": 52,
+        "nets": 12,
+        "parse_ms": 0.14,
+        "write_ms": 0.28,
+        "total_wall_ms": 99.47,
+        "metrics": {
+          "grid_width": 196,
+          "grid_height": 150,
+          "grid_layers": 2,
+          "grid_pitch_nm": 175000,
+          "grid_cells": 58800,
+          "total_tasks": 40,
+          "plane_drop_tasks": 0,
+          "mst_tasks": 40,
+          "routed_tasks": 40,
+          "unrouted_tasks": 0,
+          "pathfinder_iterations": 12,
+          "repair_rounds": 1,
+          "stitch_vias_added": 0,
+          "vias_eliminated_2l": 0,
+          "total_segs": 262,
+          "total_vias": 29,
+          "total_wirelength_mm": 373.428,
+          "internal_drc_violations": 0,
+          "threads_used": 1,
+          "backend_used": "cpu_st",
+          "metal_batches": 0,
+          "metal_ms": 0.0,
+          "grid_ms": 1.17,
+          "pathfinder_ms": 61.28,
+          "repair_polish_ms": 35.03,
+          "drc_ms": 0.12,
+          "total_ms": 98.97
+        }
+      },
+      "stats": {
+        "total_segs": 262,
+        "total_vias": 29,
+        "total_wirelength_mm": 373.428,
+        "routable_nets": 12,
+        "est_airwires": 40,
+        "vias_per_airwire": 0.725
+      },
+      "drc": {
+        "unconnected_items": 0,
+        "drc_errors_total": 0,
+        "drc_errors_by_type": {},
+        "routing_drc_errors": 0,
+        "routing_drc_errors_by_type": {},
+        "sample_violations": []
+      },
+      "clean_pass": true,
+      "strict_clean_pass": true
+    },
+    "crabby_face": {
+      "timed_out": false,
+      "error": null,
+      "runs_completed": 3,
+      "timings_ms": [
+        143.52,
+        144.11,
+        142.96
+      ],
+      "wall_clock_ms": 143.52,
+      "peak_rss_mb": 14.02,
+      "determinism_raw_match": true,
+      "determinism_routes_match": true,
+      "determinism_sha256": "082ba995798db723a1e45eaf7c99de0cfe0736dbf911d182c66468a87147dafe",
+      "orig": {
+        "stats": {
+          "total_segs": 378,
+          "total_vias": 107,
+          "total_wirelength_mm": 560.572,
+          "routable_nets": 28,
+          "est_airwires": 135,
+          "vias_per_airwire": 0.793
+        },
+        "drc": {
+          "unconnected_items": 0,
+          "drc_errors_total": 0,
+          "drc_errors_by_type": {},
+          "routing_drc_errors": 0,
+          "routing_drc_errors_by_type": {},
+          "sample_violations": []
+        }
+      },
+      "router_report": {
+        "board_name": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/local_boards/crabby_face/unrouted.dsn",
+        "layers": 4,
+        "pads": 177,
+        "nets": 34,
+        "parse_ms": 0.46,
+        "write_ms": 0.37,
+        "total_wall_ms": 137.26,
+        "metrics": {
+          "grid_width": 207,
+          "grid_height": 139,
+          "grid_layers": 4,
+          "grid_pitch_nm": 175000,
+          "grid_cells": 115092,
+          "total_tasks": 138,
+          "plane_drop_tasks": 81,
+          "mst_tasks": 57,
+          "routed_tasks": 138,
+          "unrouted_tasks": 0,
+          "pathfinder_iterations": 7,
+          "repair_rounds": 2,
+          "stitch_vias_added": 0,
+          "vias_eliminated_2l": 0,
+          "total_segs": 450,
+          "total_vias": 146,
+          "total_wirelength_mm": 382.334,
+          "internal_drc_violations": 0,
+          "threads_used": 1,
+          "backend_used": "cpu_st",
+          "metal_batches": 0,
+          "metal_ms": 0.0,
+          "grid_ms": 9.21,
+          "pathfinder_ms": 94.98,
+          "repair_polish_ms": 19.26,
+          "drc_ms": 0.47,
+          "total_ms": 136.35
+        }
+      },
+      "stats": {
+        "total_segs": 450,
+        "total_vias": 146,
+        "total_wirelength_mm": 382.334,
+        "routable_nets": 28,
+        "est_airwires": 135,
+        "vias_per_airwire": 1.081
+      },
+      "drc": {
+        "unconnected_items": 0,
+        "drc_errors_total": 0,
+        "drc_errors_by_type": {},
+        "routing_drc_errors": 0,
+        "routing_drc_errors_by_type": {},
+        "sample_violations": []
+      },
+      "clean_pass": true,
+      "strict_clean_pass": true
+    },
+    "bunny_mainboard": {
+      "timed_out": false,
+      "error": null,
+      "runs_completed": 3,
+      "timings_ms": [
+        4992.87,
+        5001.02,
+        5032.84
+      ],
+      "wall_clock_ms": 5001.02,
+      "peak_rss_mb": 76.53,
+      "determinism_raw_match": true,
+      "determinism_routes_match": true,
+      "determinism_sha256": "a582adf3a91dbf40e292dbe4e0bdc334bdb5ccb2f891123f6b7c67b185430a3e",
+      "orig": {
+        "stats": {
+          "total_segs": 935,
+          "total_vias": 825,
+          "total_wirelength_mm": 3072.938,
+          "routable_nets": 71,
+          "est_airwires": 240,
+          "vias_per_airwire": 3.438
+        },
+        "drc": {
+          "unconnected_items": 0,
+          "drc_errors_total": 0,
+          "drc_errors_by_type": {},
+          "routing_drc_errors": 0,
+          "routing_drc_errors_by_type": {},
+          "sample_violations": []
+        }
+      },
+      "router_report": {
+        "board_name": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/local_boards/bunny_mainboard/unrouted.dsn",
+        "layers": 4,
+        "pads": 368,
+        "nets": 107,
+        "parse_ms": 0.85,
+        "write_ms": 0.76,
+        "total_wall_ms": 5026.45,
+        "metrics": {
+          "grid_width": 468,
+          "grid_height": 641,
+          "grid_layers": 4,
+          "grid_pitch_nm": 150000,
+          "grid_cells": 1199952,
+          "total_tasks": 237,
+          "plane_drop_tasks": 65,
+          "mst_tasks": 172,
+          "routed_tasks": 234,
+          "unrouted_tasks": 3,
+          "pathfinder_iterations": 7,
+          "repair_rounds": 7,
+          "stitch_vias_added": 0,
+          "vias_eliminated_2l": 0,
+          "total_segs": 1563,
+          "total_vias": 411,
+          "total_wirelength_mm": 2730.999,
+          "internal_drc_violations": 0,
+          "threads_used": 1,
+          "backend_used": "cpu_st",
+          "metal_batches": 0,
+          "metal_ms": 0.0,
+          "grid_ms": 29.55,
+          "pathfinder_ms": 2873.11,
+          "repair_polish_ms": 2055.17,
+          "drc_ms": 1.17,
+          "total_ms": 5024.71
+        }
+      },
+      "stats": {
+        "total_segs": 1563,
+        "total_vias": 411,
+        "total_wirelength_mm": 2730.999,
+        "routable_nets": 71,
+        "est_airwires": 240,
+        "vias_per_airwire": 1.712
+      },
+      "drc": {
+        "unconnected_items": 3,
+        "drc_errors_total": 0,
+        "drc_errors_by_type": {},
+        "routing_drc_errors": 0,
+        "routing_drc_errors_by_type": {},
+        "sample_violations": []
+      },
+      "clean_pass": false,
+      "strict_clean_pass": false
+    },
+    "crabby_1s": {
+      "timed_out": false,
+      "error": null,
+      "runs_completed": 3,
+      "timings_ms": [
+        5258.98,
+        5205.08,
+        5198.12
+      ],
+      "wall_clock_ms": 5205.08,
+      "peak_rss_mb": 44.77,
+      "determinism_raw_match": true,
+      "determinism_routes_match": true,
+      "determinism_sha256": "2f80de9b95f63745fa8ec79d772d9e9854fb6c7ecfb660d74d34f6347691e233",
+      "orig": {
+        "stats": {
+          "total_segs": 1355,
+          "total_vias": 483,
+          "total_wirelength_mm": 2573.441,
+          "routable_nets": 107,
+          "est_airwires": 396,
+          "vias_per_airwire": 1.22
+        },
+        "drc": {
+          "unconnected_items": 0,
+          "drc_errors_total": 0,
+          "drc_errors_by_type": {},
+          "routing_drc_errors": 0,
+          "routing_drc_errors_by_type": {},
+          "sample_violations": []
+        }
+      },
+      "router_report": {
+        "board_name": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/local_boards/crabby_1s/unrouted.dsn",
+        "layers": 6,
+        "pads": 555,
+        "nets": 129,
+        "parse_ms": 1.06,
+        "write_ms": 0.74,
+        "total_wall_ms": 5191.91,
+        "metrics": {
+          "grid_width": 373,
+          "grid_height": 316,
+          "grid_layers": 6,
+          "grid_pitch_nm": 175000,
+          "grid_cells": 707208,
+          "total_tasks": 341,
+          "plane_drop_tasks": 159,
+          "mst_tasks": 182,
+          "routed_tasks": 335,
+          "unrouted_tasks": 6,
+          "pathfinder_iterations": 10,
+          "repair_rounds": 7,
+          "stitch_vias_added": 0,
+          "vias_eliminated_2l": 0,
+          "total_segs": 1651,
+          "total_vias": 463,
+          "total_wirelength_mm": 2070.26,
+          "internal_drc_violations": 0,
+          "threads_used": 1,
+          "backend_used": "cpu_st",
+          "metal_batches": 0,
+          "metal_ms": 0.0,
+          "grid_ms": 14.12,
+          "pathfinder_ms": 2207.62,
+          "repair_polish_ms": 2937.83,
+          "drc_ms": 1.23,
+          "total_ms": 5189.98
+        }
+      },
+      "stats": {
+        "total_segs": 1651,
+        "total_vias": 463,
+        "total_wirelength_mm": 2070.26,
+        "routable_nets": 107,
+        "est_airwires": 396,
+        "vias_per_airwire": 1.169
+      },
+      "drc": {
+        "unconnected_items": 3,
+        "drc_errors_total": 8,
+        "drc_errors_by_type": {
+          "starved_thermal": 8
+        },
+        "routing_drc_errors": 8,
+        "routing_drc_errors_by_type": {
+          "starved_thermal": 8
+        },
+        "sample_violations": [
+          {
+            "type": "starved_thermal",
+            "description": "Thermal relief connection to zone incomplete (layer F.Cu; 3 spokes connected to isolated island)",
+            "items": [
+              "Zone [/VBAT_IN] on F.Cu, priority 2",
+              "PTH pad 2 [/VBAT_IN] of J4"
+            ]
+          },
+          {
+            "type": "starved_thermal",
+            "description": "Thermal relief connection to zone incomplete (layer B.Cu; 1 spokes connected to isolated island)",
+            "items": [
+              "Zone 'GND outer bottom' [/GND] on B.Cu, priority 0",
+              "PTH pad 4 [/GND] of J6"
+            ]
+          },
+          {
+            "type": "starved_thermal",
+            "description": "Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)",
+            "items": [
+              "Zone 'GND outer top' [/GND] on F.Cu, priority 0",
+              "Pad 2 [/GND] of R37 on F.Cu"
+            ]
+          },
+          {
+            "type": "starved_thermal",
+            "description": "Thermal relief connection to zone incomplete (layer F.Cu; pad min spoke count 2; actual 1)",
+            "items": [
+              "Zone 'GND outer top' [/GND] on F.Cu, priority 0",
+              "PTH pad 4 [/GND] of J6"
+            ]
+          },
+          {
+            "type": "starved_thermal",
+            "description": "Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)",
+            "items": [
+              "Zone 'GND outer top' [/GND] on F.Cu, priority 0",
+              "Pad 25 [/GND] of U2 on F.Cu"
+            ]
+          },
+          {
+            "type": "starved_thermal",
+            "description": "Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)",
+            "items": [
+              "Zone 'GND outer top' [/GND] on F.Cu, priority 0",
+              "Pad 2 [/GND] of C13 on F.Cu"
+            ]
+          },
+          {
+            "type": "starved_thermal",
+            "description": "Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)",
+            "items": [
+              "Zone 'GND outer top' [/GND] on F.Cu, priority 0",
+              "Pad 2 [/GND] of U9 on F.Cu"
+            ]
+          },
+          {
+            "type": "starved_thermal",
+            "description": "Thermal relief connection to zone incomplete (layer F.Cu; zone min spoke count 2; actual 1)",
+            "items": [
+              "Zone 'GND outer top' [/GND] on F.Cu, priority 0",
+              "Pad 2 [/GND] of C11 on F.Cu"
+            ]
+          }
+        ]
+      },
+      "clean_pass": false,
+      "strict_clean_pass": false
+    }
+  }
+}

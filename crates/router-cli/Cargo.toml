@@ -1,0 +1,25 @@
+[package]
+name = "router-cli"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "router-cli"
+path = "src/main.rs"
+
+[[bin]]
+name = "kicad-router"
+path = "src/main.rs"
+
+[dependencies]
+dsn-ses-io = { workspace = true }
+grid-core = { workspace = true }
+drc-check = { workspace = true }
+policy-api = { workspace = true }
+router-metal = { workspace = true }
+router-cpu = { workspace = true }
+anyhow = { workspace = true }
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

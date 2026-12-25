@@ -1,0 +1,147 @@
+{
+  "router": "freerouting",
+  "timestamp": "2026-12-25T10:47:18+0100",
+  "extra_args": [],
+  "boards": {
+    "tier1_2layer": {
+      "timed_out": false,
+      "error": null,
+      "runs_completed": 1,
+      "timings_ms": [
+        1626.68
+      ],
+      "wall_clock_ms": 1626.68,
+      "peak_rss_mb": 148.55,
+      "determinism_raw_match": null,
+      "determinism_routes_match": null,
+      "determinism_sha256": "064f0a43e4060c08ec8d598e1da615c2e80746244a7503502517b4ec2876939f",
+      "orig": {
+        "stats": {
+          "total_segs": 0,
+          "total_vias": 0,
+          "total_wirelength_mm": 0.0,
+          "routable_nets": 12,
+          "est_airwires": 40,
+          "vias_per_airwire": 0.0
+        },
+        "drc": {
+          "unconnected_items": 40,
+          "drc_errors_total": 0,
+          "drc_errors_by_type": {},
+          "routing_drc_errors": 0,
+          "routing_drc_errors_by_type": {},
+          "sample_violations": []
+        }
+      },
+      "router_report": null,
+      "stats": {
+        "total_segs": 146,
+        "total_vias": 12,
+        "total_wirelength_mm": 405.631,
+        "routable_nets": 12,
+        "est_airwires": 40,
+        "vias_per_airwire": 0.3
+      },
+      "drc": {
+        "unconnected_items": 0,
+        "drc_errors_total": 0,
+        "drc_errors_by_type": {},
+        "routing_drc_errors": 0,
+        "routing_drc_errors_by_type": {},
+        "sample_violations": []
+      },
+      "clean_pass": true,
+      "strict_clean_pass": true
+    },
+    "crabby_face": {
+      "timed_out": true,
+      "error": null,
+      "runs_completed": 0,
+      "timings_ms": [],
+      "wall_clock_ms": null,
+      "peak_rss_mb": null,
+      "determinism_raw_match": null,
+      "determinism_routes_match": null,
+      "determinism_sha256": null,
+      "orig": {
+        "stats": {
+          "total_segs": 378,
+          "total_vias": 107,
+          "total_wirelength_mm": 560.572,
+          "routable_nets": 28,
+          "est_airwires": 135,
+          "vias_per_airwire": 0.793
+        },
+        "drc": {
+          "unconnected_items": 0,
+          "drc_errors_total": 0,
+          "drc_errors_by_type": {},
+          "routing_drc_errors": 0,
+          "routing_drc_errors_by_type": {},
+          "sample_violations": []
+        }
+      },
+      "router_report": null
+    },
+    "bunny_mainboard": {
+      "timed_out": true,
+      "error": null,
+      "runs_completed": 0,
+      "timings_ms": [],
+      "wall_clock_ms": null,
+      "peak_rss_mb": null,
+      "determinism_raw_match": null,
+      "determinism_routes_match": null,
+      "determinism_sha256": null,
+      "orig": {
+        "stats": {
+          "total_segs": 935,
+          "total_vias": 825,
+          "total_wirelength_mm": 3072.938,
+          "routable_nets": 71,
+          "est_airwires": 240,
+          "vias_per_airwire": 3.438
+        },
+        "drc": {
+          "unconnected_items": 0,
+          "drc_errors_total": 0,
+          "drc_errors_by_type": {},
+          "routing_drc_errors": 0,
+          "routing_drc_errors_by_type": {},
+          "sample_violations": []
+        }
+      },
+      "router_report": null
+    },
+    "crabby_1s": {
+      "timed_out": true,
+      "error": null,
+      "runs_completed": 0,
+      "timings_ms": [],
+      "wall_clock_ms": null,
+      "peak_rss_mb": null,
+      "determinism_raw_match": null,
+      "determinism_routes_match": null,
+      "determinism_sha256": null,
+      "orig": {
+        "stats": {
+          "total_segs": 1355,
+          "total_vias": 483,
+          "total_wirelength_mm": 2573.441,
+          "routable_nets": 107,
+          "est_airwires": 396,
+          "vias_per_airwire": 1.22
+        },
+        "drc": {
+          "unconnected_items": 0,
+          "drc_errors_total": 0,
+          "drc_errors_by_type": {},
+          "routing_drc_errors": 0,
+          "routing_drc_errors_by_type": {},
+          "sample_violations": []
+        }
+      },
+      "router_report": null
+    }
+  }
+}
