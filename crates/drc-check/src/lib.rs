@@ -1,8 +1,8 @@
 //! Exact integer-nanometer geometric DRC engine backed by a flat Layered Uniform Spatial Grid.
 
 use grid_core::geom::{
-    dist_pt_obb, dist_pt_polygon, dist_pt_polygon_boundary, dist_seg_obb, dist_seg_polygon,
-    dist_seg_seg, point_in_polygon,
+    dist_pt_obb, dist_pt_polygon_boundary, dist_pt_polygon_with_holes, dist_seg_obb,
+    dist_seg_polygon_with_holes, dist_seg_seg, point_in_polygon,
 };
 use grid_core::{BoardIR, NetId, PadIR, PadShape, SegmentIR, ViaIR};
 use serde::{Deserialize, Serialize};
@@ -425,7 +425,14 @@ impl<'a> DrcEngine<'a> {
                     - r as f64)
                     .max(0.0)
             } else {
-                dist_seg_polygon(seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm, &ko.polygon_nm)
+                dist_seg_polygon_with_holes(
+                    seg.ax_nm,
+                    seg.ay_nm,
+                    seg.bx_nm,
+                    seg.by_nm,
+                    &ko.polygon_nm,
+                    &ko.holes_nm,
+                )
             };
             let req = if ko.is_board_cutout {
                 hw + self.board.rules.min_copper_edge_clearance_nm
@@ -574,7 +581,7 @@ impl<'a> DrcEngine<'a> {
                 let d = if let Some((cx, cy, r)) = ko.circle {
                     (((via.x_nm - cx) as f64).hypot((via.y_nm - cy) as f64) - r as f64).max(0.0)
                 } else {
-                    dist_pt_polygon(via.x_nm, via.y_nm, &ko.polygon_nm)
+                    dist_pt_polygon_with_holes(via.x_nm, via.y_nm, &ko.polygon_nm, &ko.holes_nm)
                 };
                 let req = if ko.is_board_cutout {
                     vr + self.board.rules.min_copper_edge_clearance_nm
@@ -751,7 +758,14 @@ impl<'a> DrcEngine<'a> {
                     - r as f64)
                     .max(0.0)
             } else {
-                dist_seg_polygon(seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm, &ko.polygon_nm)
+                dist_seg_polygon_with_holes(
+                    seg.ax_nm,
+                    seg.ay_nm,
+                    seg.bx_nm,
+                    seg.by_nm,
+                    &ko.polygon_nm,
+                    &ko.holes_nm,
+                )
             };
             let req = if ko.is_board_cutout {
                 hw + self.board.rules.min_copper_edge_clearance_nm
@@ -904,7 +918,7 @@ impl<'a> DrcEngine<'a> {
                 let d = if let Some((cx, cy, r)) = ko.circle {
                     (((via.x_nm - cx) as f64).hypot((via.y_nm - cy) as f64) - r as f64).max(0.0)
                 } else {
-                    dist_pt_polygon(via.x_nm, via.y_nm, &ko.polygon_nm)
+                    dist_pt_polygon_with_holes(via.x_nm, via.y_nm, &ko.polygon_nm, &ko.holes_nm)
                 };
                 let req = if ko.is_board_cutout {
                     vr + self.board.rules.min_copper_edge_clearance_nm
@@ -1095,7 +1109,14 @@ impl<'a> DrcEngine<'a> {
                         ) - r as f64)
                             .max(0.0)
                     } else {
-                        dist_seg_polygon(seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm, &ko.polygon_nm)
+                        dist_seg_polygon_with_holes(
+                            seg.ax_nm,
+                            seg.ay_nm,
+                            seg.bx_nm,
+                            seg.by_nm,
+                            &ko.polygon_nm,
+                            &ko.holes_nm,
+                        )
                     };
                     let req = if ko.is_board_cutout {
                         hw + self.board.rules.min_copper_edge_clearance_nm
@@ -1329,7 +1350,7 @@ impl<'a> DrcEngine<'a> {
                         let d = if let Some((cx, cy, r)) = ko.circle {
                             (((v.x_nm - cx) as f64).hypot((v.y_nm - cy) as f64) - r as f64).max(0.0)
                         } else {
-                            dist_pt_polygon(v.x_nm, v.y_nm, &ko.polygon_nm)
+                            dist_pt_polygon_with_holes(v.x_nm, v.y_nm, &ko.polygon_nm, &ko.holes_nm)
                         };
                         let req = if ko.is_board_cutout {
                             vr + self.board.rules.min_copper_edge_clearance_nm
@@ -1969,6 +1990,7 @@ mod tests {
                 (6_000_000, 6_000_000),
                 (4_000_000, 6_000_000),
             ],
+            holes_nm: Vec::new(),
             circle: None,
             bbox_nm: (4_000_000, 4_000_000, 6_000_000, 6_000_000),
             is_board_cutout: true,
@@ -2057,6 +2079,78 @@ mod tests {
                 .iter()
                 .any(|v| v.kind == ViolationKind::ViaHoleClearance),
             "{violations:?}"
+        );
+    }
+
+    #[test]
+    fn perimeter_keepout_with_hole_allows_interior_and_blocks_rim() {
+        let rim = grid_core::KeepoutIR {
+            layer_mask: 0b111,
+            block_tracks: true,
+            block_vias: true,
+            polygon_nm: vec![
+                (0, 0),
+                (10_000_000, 0),
+                (10_000_000, 10_000_000),
+                (0, 10_000_000),
+            ],
+            holes_nm: vec![vec![
+                (1_500_000, 1_500_000),
+                (8_500_000, 1_500_000),
+                (8_500_000, 8_500_000),
+                (1_500_000, 8_500_000),
+            ]],
+            circle: None,
+            bbox_nm: (0, 0, 10_000_000, 10_000_000),
+            is_board_cutout: false,
+        };
+        let mut board = simple_board();
+        board.pads.clear();
+        board.keepouts.push(rim);
+        let mut drc = DrcEngine::new(&board);
+
+        let inside_seg = SegmentIR {
+            net_id: 1,
+            layer_idx: 0,
+            width_nm: 200_000,
+            ax_nm: 3_000_000,
+            ay_nm: 5_000_000,
+            bx_nm: 7_000_000,
+            by_nm: 5_000_000,
+        };
+        assert!(drc.is_segment_legal(&inside_seg, None));
+
+        let rim_seg = SegmentIR {
+            ax_nm: 800_000,
+            ay_nm: 5_000_000,
+            bx_nm: 4_000_000,
+            by_nm: 5_000_000,
+            ..inside_seg.clone()
+        };
+        assert_eq!(
+            drc.find_segment_conflict(&rim_seg, None).map(|c| c.2),
+            Some(ViolationKind::KeepoutViolation)
+        );
+
+        let inside_via = ViaIR {
+            net_id: 1,
+            x_nm: 5_000_000,
+            y_nm: 5_000_000,
+            diameter_nm: 600_000,
+            drill_nm: 300_000,
+            via_def_idx: 0,
+            top_layer: 0,
+            bottom_layer: 2,
+        };
+        assert!(drc.is_via_legal(&inside_via, None));
+
+        let rim_via = ViaIR {
+            x_nm: 1_000_000,
+            ..inside_via.clone()
+        };
+        assert_eq!(
+            drc.find_via_conflict(&rim_via, None).map(|c| c.2),
+            Some(ViolationKind::KeepoutViolation)
         );
     }
 }

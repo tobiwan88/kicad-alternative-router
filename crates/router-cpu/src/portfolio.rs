@@ -190,6 +190,8 @@ pub fn route_board_with_constraints(
             threads: if n_arms > 1 { 1 } else { threads_used },
             backend: if use_metal_arm {
                 BackendMode::Metal
+            } else if cfg.backend == BackendMode::Auto && metal_available {
+                BackendMode::Auto
             } else {
                 BackendMode::Cpu
             },

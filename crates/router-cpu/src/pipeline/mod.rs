@@ -63,7 +63,14 @@ pub(crate) fn route_single_arm(
     }
     let mut metal_backend = match cfg.backend {
         BackendMode::Cpu => None,
-        _ => MetalBackend::new().ok(),
+        BackendMode::Metal => MetalBackend::new().ok(),
+        BackendMode::Auto => {
+            if cfg.enable_window_opt || cfg.intra_pass_batching {
+                MetalBackend::new().ok()
+            } else {
+                None
+            }
+        }
     };
     // Phase A.5: Coupled differential-pair routing (saved so Phase C can re-commit after `clear_routes`).
     let fixed_conn = build_fixed_connectivity(board);

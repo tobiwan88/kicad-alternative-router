@@ -2,6 +2,7 @@
 /tools
 /benchmarks/local_boards
 /benchmarks/runs
+/benchmarks/external_corpus
 *.prof*
 .DS_Store
 __pycache__/

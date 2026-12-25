@@ -149,6 +149,8 @@ pub struct DsnKeepout {
     pub layer: String,
     /// Polygon vertices in KiCad nm coordinates (y-down) or expanded circle approximation.
     pub polygon_nm: Vec<(i64, i64)>,
+    #[serde(default)]
+    pub holes_nm: Vec<Vec<(i64, i64)>>,
     pub circle: Option<(i64, i64, i64)>, // (cx_nm, cy_nm, diameter_nm)
 }
 
@@ -345,23 +347,40 @@ fn parse_points_pairs(
     Ok(pts)
 }
 
+type ParsedKeepout = (String, String, DsnShapeGeom, Vec<Vec<(i64, i64)>>);
+
 fn parse_keepout_entry(
     k_list: &[Sexpr],
     res: &DsnResolution,
-) -> Result<Option<(String, String, DsnShapeGeom)>, DsnError> {
+) -> Result<Option<ParsedKeepout>, DsnError> {
     let kind = k_list
         .first()
         .and_then(|s| s.as_atom())
         .unwrap_or("keepout");
-    // Find first list child representing polygon/rect/circle/path
+    let mut main: Option<(String, DsnShapeGeom)> = None;
+    let mut holes: Vec<Vec<(i64, i64)>> = Vec::new();
     for item in k_list.iter().skip(1) {
-        if let Some(sub) = item.as_list() {
+        let Some(sub) = item.as_list() else { continue };
+        if sub.first().and_then(|s| s.as_atom()) == Some("window") {
+            for w_item in sub.iter().skip(1) {
+                if let Some(w_sub) = w_item.as_list() {
+                    if let Some((_, w_geom)) = parse_shape_expr(w_sub, res)? {
+                        let (w_poly, _) = geom_to_polygon_and_circle(&w_geom);
+                        if w_poly.len() >= 3 {
+                            holes.push(w_poly);
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        if main.is_none() {
             if let Some((layer, geom)) = parse_shape_expr(sub, res)? {
-                return Ok(Some((kind.to_string(), layer, geom)));
+                main = Some((layer, geom));
             }
         }
     }
-    Ok(None)
+    Ok(main.map(|(layer, geom)| (kind.to_string(), layer, geom, holes)))
 }
 
 type PolygonAndCircle = (Vec<(i64, i64)>, Option<(i64, i64, i64)>);
@@ -538,12 +557,13 @@ pub fn parse_dsn(input: &str) -> Result<DsnDesign, DsnError> {
                     }
                 }
                 Some("keepout") | Some("wire_keepout") | Some("via_keepout") => {
-                    if let Some((kind, layer, geom)) = parse_keepout_entry(lst, &res)? {
+                    if let Some((kind, layer, geom, holes_nm)) = parse_keepout_entry(lst, &res)? {
                         let (poly, circle) = geom_to_polygon_and_circle(&geom);
                         keepouts.push(DsnKeepout {
                             kind,
                             layer,
                             polygon_nm: poly,
+                            holes_nm,
                             circle,
                         });
                     }
@@ -641,7 +661,9 @@ pub fn parse_dsn(input: &str) -> Result<DsnDesign, DsnError> {
                                 }
                             }
                             Some("keepout") | Some("wire_keepout") | Some("via_keepout") => {
-                                if let Some((kind, layer, geom)) = parse_keepout_entry(sl, &res)? {
+                                if let Some((kind, layer, geom, _holes)) =
+                                    parse_keepout_entry(sl, &res)?
+                                {
                                     iko.push(DsnImageKeepout { kind, layer, geom });
                                 }
                             }
@@ -983,5 +1005,29 @@ mod tests {
         assert_eq!(d.placed_vias.len(), 1);
         assert_eq!(d.placed_vias[0].x_nm, 3_000_000);
         assert_eq!(d.placed_vias[0].y_nm, 4_000_000);
+    }
+
+    #[test]
+    fn parses_keepout_window_holes() {
+        let s = r#"
+        (pcb ko_hole
+          (resolution um 10)
+          (structure
+            (layer F.Cu (type signal))
+            (boundary (path pcb 0 0 0 10000 0 10000 -10000 0 -10000 0 0))
+            (keepout "" (polygon F.Cu 0 0 0 10000 0 10000 -10000 0 -10000 0 0)
+              (window (polygon F.Cu 0 1000 -1000 9000 -1000 9000 -9000 1000 -9000 1000 -1000))
+            )
+            (rule (width 200) (clearance 150))
+          )
+          (placement)
+          (library)
+          (network)
+        )
+        "#;
+        let d = parse_dsn(s).unwrap();
+        assert_eq!(d.keepouts.len(), 1);
+        assert_eq!(d.keepouts[0].holes_nm.len(), 1);
+        assert_eq!(d.keepouts[0].holes_nm[0].len(), 5);
     }
 }

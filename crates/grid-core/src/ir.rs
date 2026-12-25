@@ -1,5 +1,5 @@
 use crate::constraints::{compile_constraints, CompiledConstraints, RoutingConstraints};
-use crate::geom::{point_in_polygon, polygon_bbox};
+use crate::geom::{point_in_polygon, point_in_polygon_with_holes, polygon_bbox};
 use crate::impedance::{StackupIR, StackupLayer};
 use dsn_ses_io::dru::DruRules;
 use dsn_ses_io::dsn::{transform_image_point, DsnDesign, DsnShapeGeom, DsnViaDef};
@@ -92,6 +92,8 @@ pub struct KeepoutIR {
     pub block_tracks: bool,
     pub block_vias: bool,
     pub polygon_nm: Vec<(i64, i64)>,
+    #[serde(default)]
+    pub holes_nm: Vec<Vec<(i64, i64)>>,
     pub circle: Option<(i64, i64, i64)>, // (cx, cy, radius)
     pub bbox_nm: (i64, i64, i64, i64),
     /// True only for interior board cutouts (Edge.Cuts holes): copper/vias
@@ -262,6 +264,8 @@ pub struct MetaZoneJson {
     pub clearance_nm: i64,
     #[serde(default)]
     pub outline_nm: Vec<[i64; 2]>,
+    #[serde(default)]
+    pub holes_nm: Vec<Vec<[i64; 2]>>,
 }
 
 /// Extract corner radius (nm) from KiCad DSN padstack names like
@@ -686,11 +690,18 @@ impl BoardIR {
                 let bb = polygon_bbox(&poly);
                 if z.is_keepout {
                     if z.do_not_allow_tracks || z.do_not_allow_vias {
+                        let holes_nm = z
+                            .holes_nm
+                            .iter()
+                            .filter(|h| h.len() >= 3)
+                            .map(|h| h.iter().map(|p| (p[0], p[1])).collect())
+                            .collect();
                         keepouts.push(KeepoutIR {
                             layer_mask: 1u64 << li,
                             block_tracks: z.do_not_allow_tracks,
                             block_vias: z.do_not_allow_vias,
                             polygon_nm: poly,
+                            holes_nm,
                             circle: None,
                             bbox_nm: bb,
                             is_board_cutout: false,
@@ -730,6 +741,7 @@ impl BoardIR {
                     block_tracks: true,
                     block_vias: true,
                     polygon_nm: poly,
+                    holes_nm: Vec::new(),
                     circle: None,
                     bbox_nm: bb,
                     is_board_cutout: true,
@@ -755,7 +767,12 @@ impl BoardIR {
                             && p.x_nm <= bb.2
                             && p.y_nm >= bb.1
                             && p.y_nm <= bb.3
-                            && point_in_polygon(p.x_nm, p.y_nm, &dk.polygon_nm)
+                            && point_in_polygon_with_holes(
+                                p.x_nm,
+                                p.y_nm,
+                                &dk.polygon_nm,
+                                &dk.holes_nm,
+                            )
                     });
                 if has_active_pad_inside {
                     continue;
@@ -765,6 +782,7 @@ impl BoardIR {
                     block_tracks,
                     block_vias,
                     polygon_nm: dk.polygon_nm.clone(),
+                    holes_nm: dk.holes_nm.clone(),
                     circle,
                     bbox_nm: bb,
                     is_board_cutout: false,
@@ -873,6 +891,7 @@ impl BoardIR {
                     block_tracks: iko.kind == "keepout" || iko.kind == "wire_keepout",
                     block_vias: iko.kind == "keepout" || iko.kind == "via_keepout",
                     polygon_nm: poly,
+                    holes_nm: Vec::new(),
                     circle,
                     bbox_nm: bb,
                     is_board_cutout: false,
@@ -1211,7 +1230,7 @@ mod tests {
         let blocked = board.keepouts.iter().any(|ko| {
             ko.block_tracks
                 && (ko.layer_mask & f_cu_bit) != 0
-                && point_in_polygon(u1_a1.x_nm, u1_a1.y_nm, &ko.polygon_nm)
+                && point_in_polygon_with_holes(u1_a1.x_nm, u1_a1.y_nm, &ko.polygon_nm, &ko.holes_nm)
         });
         assert!(
             !blocked,

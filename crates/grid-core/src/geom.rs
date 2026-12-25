@@ -316,3 +316,117 @@ pub fn polygon_bbox(poly: &[(i64, i64)]) -> (i64, i64, i64, i64) {
     }
     (x0, y0, x1, y1)
 }
+
+/// Even-odd test for a polygon with interior cutout holes.
+pub fn point_in_polygon_with_holes(
+    px: i64,
+    py: i64,
+    outer: &[(i64, i64)],
+    holes: &[Vec<(i64, i64)>],
+) -> bool {
+    point_in_polygon(px, py, outer) && !holes.iter().any(|h| point_in_polygon(px, py, h))
+}
+
+/// Minimum distance from point `(px, py)` to a polygon with holes (0.0 if in solid region).
+pub fn dist_pt_polygon_with_holes(
+    px: i64,
+    py: i64,
+    outer: &[(i64, i64)],
+    holes: &[Vec<(i64, i64)>],
+) -> f64 {
+    if holes.is_empty() {
+        return dist_pt_polygon(px, py, outer);
+    }
+    if point_in_polygon_with_holes(px, py, outer, holes) {
+        return 0.0;
+    }
+    let mut best = dist_pt_polygon_boundary(px, py, outer);
+    for h in holes {
+        best = best.min(dist_pt_polygon_boundary(px, py, h));
+    }
+    best
+}
+
+/// Minimum distance from segment AB to a polygon with holes (0.0 if inside solid region or crossing).
+pub fn dist_seg_polygon_with_holes(
+    ax: i64,
+    ay: i64,
+    bx: i64,
+    by: i64,
+    outer: &[(i64, i64)],
+    holes: &[Vec<(i64, i64)>],
+) -> f64 {
+    if holes.is_empty() {
+        return dist_seg_polygon(ax, ay, bx, by, outer);
+    }
+    let mid = ((ax + bx) / 2, (ay + by) / 2);
+    if point_in_polygon_with_holes(ax, ay, outer, holes)
+        || point_in_polygon_with_holes(bx, by, outer, holes)
+        || point_in_polygon_with_holes(mid.0, mid.1, outer, holes)
+    {
+        return 0.0;
+    }
+    let mut best = f64::INFINITY;
+    for ring in std::iter::once(outer).chain(holes.iter().map(Vec::as_slice)) {
+        let n = ring.len();
+        if n < 2 {
+            continue;
+        }
+        for i in 0..n {
+            let (cx, cy) = ring[i];
+            let (dx, dy) = ring[(i + 1) % n];
+            let d = dist_seg_seg(ax, ay, bx, by, cx, cy, dx, dy);
+            if d == 0.0 {
+                return 0.0;
+            }
+            best = best.min(d);
+        }
+    }
+    best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn polygon_with_hole_keeps_interior_clear_and_blocks_rim() {
+        let outer = vec![
+            (0, 0),
+            (10_000_000, 0),
+            (10_000_000, 10_000_000),
+            (0, 10_000_000),
+        ];
+        let holes = vec![vec![
+            (1_000_000, 1_000_000),
+            (9_000_000, 1_000_000),
+            (9_000_000, 9_000_000),
+            (1_000_000, 9_000_000),
+        ]];
+        assert!(!point_in_polygon_with_holes(
+            5_000_000, 5_000_000, &outer, &holes
+        ));
+        assert!(point_in_polygon_with_holes(
+            500_000, 5_000_000, &outer, &holes
+        ));
+        assert!(
+            (dist_pt_polygon_with_holes(5_000_000, 5_000_000, &outer, &holes) - 4_000_000.0).abs()
+                < 1.0
+        );
+        assert_eq!(
+            dist_pt_polygon_with_holes(500_000, 5_000_000, &outer, &holes),
+            0.0
+        );
+        let d_in =
+            dist_seg_polygon_with_holes(3_000_000, 5_000_000, 7_000_000, 5_000_000, &outer, &holes);
+        assert!((d_in - 2_000_000.0).abs() < 1.0, "d_in={d_in}");
+        assert_eq!(
+            dist_seg_polygon_with_holes(500_000, 5_000_000, 5_000_000, 5_000_000, &outer, &holes),
+            0.0
+        );
+        assert_eq!(
+            dist_seg_polygon_with_holes(500_000, 500_000, 500_000, 9_500_000, &outer, &holes),
+            0.0
+        );
+    }
+}

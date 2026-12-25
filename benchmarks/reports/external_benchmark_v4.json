@@ -1,0 +1,1848 @@
+{
+  "schema_version": "routing_decision.v2",
+  "generated_at": "2026-12-25T22:20:54+0100",
+  "hardware": "Apple M4 (arm64), 10-Core GPU, Metal 4, 32 GB Unified Memory",
+  "kicad_version": "10.0.7",
+  "freerouting_version": "2.6.0 (native macOS arm64 CLI)",
+  "freerouting_max_passes": 10,
+  "timeout_s": 240,
+  "substitutions": [],
+  "completion_counts": {
+    "total_boards": 4,
+    "orig_human": 4,
+    "freerouting_v2_6": 1,
+    "metal_pcb_v4": 4,
+    "both_routers_ok": 1
+  },
+  "averages_all_completed": {
+    "orig_human": {
+      "n": 4,
+      "overall_score": 4.86,
+      "clean_pass_count": 0,
+      "pillars": {
+        "q1_completeness_drc": 0.02,
+        "q2_return_path_planes": 4.67,
+        "q3_via_discipline": 8.86,
+        "q4_topology_crosstalk": 7.92,
+        "q5_dfm_yield": 3.72,
+        "q6_power_agility": 8.75
+      },
+      "avg_unconnected": 0.25,
+      "avg_geo_drc": 9.75,
+      "avg_starved_thermal": 0.25,
+      "avg_ovlp_drills": 0,
+      "avg_small_smd_vip": 9.25,
+      "avg_acute": 75.5,
+      "avg_inner_plane_foreign_pct": 18.54,
+      "avg_3w_mm": 1212.94,
+      "avg_router_wall_s": null,
+      "avg_e2e_wall_s": null
+    },
+    "freerouting_v2_6": {
+      "n": 1,
+      "overall_score": 3.13,
+      "clean_pass_count": 0,
+      "pillars": {
+        "q1_completeness_drc": 0.0,
+        "q2_return_path_planes": 0.0,
+        "q3_via_discipline": 9.3,
+        "q4_topology_crosstalk": 6.81,
+        "q5_dfm_yield": 3.35,
+        "q6_power_agility": 2.15
+      },
+      "avg_unconnected": 110,
+      "avg_geo_drc": 30,
+      "avg_starved_thermal": 33,
+      "avg_ovlp_drills": 0,
+      "avg_small_smd_vip": 0,
+      "avg_acute": 1,
+      "avg_inner_plane_foreign_pct": 0.0,
+      "avg_3w_mm": 9.9,
+      "avg_router_wall_s": 234.58,
+      "avg_e2e_wall_s": 238.52
+    },
+    "metal_pcb_v4": {
+      "n": 4,
+      "overall_score": 4.33,
+      "clean_pass_count": 0,
+      "pillars": {
+        "q1_completeness_drc": 0.0,
+        "q2_return_path_planes": 4.2,
+        "q3_via_discipline": 7.89,
+        "q4_topology_crosstalk": 8.95,
+        "q5_dfm_yield": 4.08,
+        "q6_power_agility": 4.38
+      },
+      "avg_unconnected": 43.5,
+      "avg_geo_drc": 53.5,
+      "avg_starved_thermal": 4.5,
+      "avg_ovlp_drills": 0,
+      "avg_small_smd_vip": 7.25,
+      "avg_acute": 59.5,
+      "avg_inner_plane_foreign_pct": 11.12,
+      "avg_3w_mm": 41.24,
+      "avg_router_wall_s": 56.55,
+      "avg_e2e_wall_s": 62.98
+    }
+  },
+  "averages_matched_both_ok": {
+    "board_names": [
+      "olimex_esp32_poe_m2"
+    ],
+    "orig_human": {
+      "n": 1,
+      "overall_score": 4.77,
+      "clean_pass_count": 0,
+      "pillars": {
+        "q1_completeness_drc": 0.0,
+        "q2_return_path_planes": 3.98,
+        "q3_via_discipline": 9.5,
+        "q4_topology_crosstalk": 7.42,
+        "q5_dfm_yield": 3.55,
+        "q6_power_agility": 9.0
+      },
+      "avg_unconnected": 1,
+      "avg_geo_drc": 10,
+      "avg_starved_thermal": 1,
+      "avg_ovlp_drills": 0,
+      "avg_small_smd_vip": 2,
+      "avg_acute": 135,
+      "avg_inner_plane_foreign_pct": 18.72,
+      "avg_3w_mm": 2039.56,
+      "avg_router_wall_s": null,
+      "avg_e2e_wall_s": null
+    },
+    "freerouting_v2_6": {
+      "n": 1,
+      "overall_score": 3.13,
+      "clean_pass_count": 0,
+      "pillars": {
+        "q1_completeness_drc": 0.0,
+        "q2_return_path_planes": 0.0,
+        "q3_via_discipline": 9.3,
+        "q4_topology_crosstalk": 6.81,
+        "q5_dfm_yield": 3.35,
+        "q6_power_agility": 2.15
+      },
+      "avg_unconnected": 110,
+      "avg_geo_drc": 30,
+      "avg_starved_thermal": 33,
+      "avg_ovlp_drills": 0,
+      "avg_small_smd_vip": 0,
+      "avg_acute": 1,
+      "avg_inner_plane_foreign_pct": 0.0,
+      "avg_3w_mm": 9.9,
+      "avg_router_wall_s": 234.58,
+      "avg_e2e_wall_s": 238.52
+    },
+    "metal_pcb_v4": {
+      "n": 1,
+      "overall_score": 2.96,
+      "clean_pass_count": 0,
+      "pillars": {
+        "q1_completeness_drc": 0.0,
+        "q2_return_path_planes": 0.0,
+        "q3_via_discipline": 6.43,
+        "q4_topology_crosstalk": 9.19,
+        "q5_dfm_yield": 2.5,
+        "q6_power_agility": 2.45
+      },
+      "avg_unconnected": 32,
+      "avg_geo_drc": 173,
+      "avg_starved_thermal": 14,
+      "avg_ovlp_drills": 0,
+      "avg_small_smd_vip": 0,
+      "avg_acute": 32,
+      "avg_inner_plane_foreign_pct": 18.22,
+      "avg_3w_mm": 31.98,
+      "avg_router_wall_s": 34.15,
+      "avg_e2e_wall_s": 37.99
+    }
+  },
+  "boards": {
+    "glasgow_revC3": {
+      "spec": {
+        "name": "glasgow_revC3",
+        "title": "Glasgow Interface Explorer revC3",
+        "repo": "GlasgowEmbedded/glasgow",
+        "sha": "dea426cd629d",
+        "license": "0BSD",
+        "description": "4L Lattice iCE40HX8K FPGA + Cypress FX2LP USB + dual level shifters",
+        "pcb": "hardware/boards/glasgow/revC3/glasgow.kicad_pcb",
+        "pro": "hardware/boards/glasgow/revC3/glasgow.kicad_pro",
+        "dru": null,
+        "license_file": "LICENSE-0BSD.txt"
+      },
+      "summary": {
+        "layers": 4,
+        "width_mm": 80.1,
+        "height_mm": 49.1,
+        "pads": 1149,
+        "routable_nets": 226,
+        "airwires": 879,
+        "zones": 31,
+        "segs": 4715,
+        "vias": 416,
+        "wirelength_mm": 4437.02
+      },
+      "dsn_export_s": 0.585,
+      "orig_drc_types": {
+        "unconnected": 0,
+        "errors_total": 4,
+        "errors_by_type": {
+          "footprint_type_mismatch": 4
+        }
+      },
+      "orig_human": {
+        "schema_version": "routing_decision.v2",
+        "label": "orig_human",
+        "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/external_corpus/glasgow_revC3/orig.kicad_pcb",
+        "metrics": {
+          "cu_layers": [
+            "F.Cu",
+            "In1.Cu",
+            "In2.Cu",
+            "B.Cu"
+          ],
+          "num_layers": 4,
+          "board_area_mm2": 3932.91,
+          "dominant_plane_nets": {
+            "In1.Cu": "GND",
+            "In2.Cu": "+3V3"
+          },
+          "total_segs": 4714,
+          "total_vias": 416,
+          "signal_vias": 220,
+          "power_gnd_vias": 196,
+          "est_airwires": 879,
+          "signal_vias_per_airwire": 0.25,
+          "total_vias_per_airwire": 0.473,
+          "via_in_smd_pad_count": 8,
+          "via_in_small_smd_pad_count": 8,
+          "via_in_epad_count": 0,
+          "return_via_coverage_pct": 41.82,
+          "signal_vias_missing_return": 128,
+          "total_wirelength_mm": 4437.024,
+          "signal_wirelength_mm": 3903.904,
+          "power_wirelength_mm": 533.12,
+          "mst_total_lb_mm": 4679.067,
+          "mst_signal_lb_mm": 3598.887,
+          "detour_ratio_total": 0.948,
+          "detour_ratio_signal": 1.085,
+          "inner_plane_foreign_segs": 122,
+          "inner_plane_foreign_mm": 253.255,
+          "inner_plane_foreign_pct": 5.71,
+          "outer_signal_share_pct": 96.14,
+          "layer_balance_2l": 1.0,
+          "ortho_discipline_2l": 1.0,
+          "tiny_stub_segs": 2151,
+          "acute_angle_count": 46,
+          "duplicate_overlap_segs": 20,
+          "parallel_3w_violation_mm": 937.816,
+          "power_avg_width_mm": 0.376,
+          "signal_avg_width_mm": 0.184,
+          "overlapping_drills": 0,
+          "overlapping_drill_samples": [],
+          "unconnected_count": 0,
+          "power_unconnected": 0,
+          "gnd_unconnected": 0,
+          "drc_errors_total": 4,
+          "geometric_drc_errors": 4,
+          "starved_thermal_errors": 0,
+          "edge_clearance_errors": 0,
+          "drc_errors_by_type": {
+            "footprint_type_mismatch": 4
+          },
+          "hole_warnings": 16,
+          "dangling_vias": 1,
+          "dangling_tracks": 0,
+          "clean_pass": false,
+          "power_width_ratio": 2.04,
+          "wall_clock_s": null,
+          "speedup_vs_freerouting": null,
+          "e2e_wall_clock_s": null,
+          "e2e_speedup_vs_freerouting": null,
+          "schema_version": "routing_decision.v2"
+        },
+        "scoring": {
+          "pillars": {
+            "q1_completeness_drc": 0.08,
+            "q2_return_path_planes": 8.28,
+            "q3_via_discipline": 8.8,
+            "q4_topology_crosstalk": 7.45,
+            "q5_dfm_yield": 4.0,
+            "q6_power_agility": 9.0
+          },
+          "overall_score": 5.5,
+          "grade": "Needs Targeted Rework",
+          "clean_pass": false,
+          "schema_version": "routing_decision.v2",
+          "ee_review_answers": {
+            "q1_completeness_drc": "unconn=0, geo_drc=4, starved_thermal=0, ovlp_drills=0, hole_warns=16, CP=False",
+            "q2_return_path_planes": "inner_foreign=122 segs (5.71% WL), outer_sig=96.14%, gnd_unconn=0, return_via_cov=41.82% (missing=128)",
+            "q3_via_discipline": "sig_vias=220 (0.25/airwire), pwr_gnd_vias=196, via_in_smd=8, via_in_epad=0, dangling_vias=1",
+            "q4_topology_crosstalk": "wl=4437.024mm, detour_sig=1.085x, 3w_exposure=937.816mm, tiny_stubs=2151",
+            "q5_dfm_yield": "acute_<85deg=46, starved_thermal=0, edge_err=0, dup_ovlp=20",
+            "q6_power_agility": "pwr_w_ratio=2.04x (0.376/0.184mm), pwr_unconn=0, wall=Nones, e2e_wall=Nones"
+          },
+          "hard_cap_triggered": true
+        },
+        "routing_only_eval": {
+          "excluded_preexisting_count": 4,
+          "excluded_by_type": {
+            "footprint_type_mismatch": 4
+          },
+          "routing_score_excl_preexisting": 7.61,
+          "routing_grade_excl_preexisting": "Strong First-Pass Draft",
+          "routing_clean_pass_excl_preexisting": true,
+          "routing_pillars_excl_preexisting": {
+            "q1_completeness_drc": 8.08,
+            "q2_return_path_planes": 8.28,
+            "q3_via_discipline": 8.8,
+            "q4_topology_crosstalk": 7.45,
+            "q5_dfm_yield": 4.0,
+            "q6_power_agility": 9.0
+          }
+        }
+      },
+      "freerouting_v2_6": {
+        "status": "timeout",
+        "timed_out": true,
+        "failed": true,
+        "router_wall_s": 240.006,
+        "e2e_wall_s": 240.591,
+        "timeout_s": 240,
+        "max_passes": 10
+      },
+      "metal_pcb_v4": {
+        "status": "ok",
+        "timed_out": false,
+        "failed": false,
+        "returncode": 0,
+        "router_wall_s": 50.153,
+        "e2e_wall_s": 54.857,
+        "router_meta": {
+          "winning_arm": "metal_assisted_dogbone",
+          "backend_used": "portfolio_4_metal",
+          "portfolio_arms_run": 4,
+          "metal_batches": 9,
+          "metal_ms": 767.07,
+          "window_opt_windows_tried": 12,
+          "window_opt_accepted": 0,
+          "window_opt_ms": 1846.19,
+          "grid_pitch_nm": 149950,
+          "grid_cells": 701920,
+          "unrouted_tasks": 63,
+          "total_tasks": 795,
+          "pathfinder_iterations": 7,
+          "repair_rounds": 9,
+          "grid_ms": 308.98,
+          "pathfinder_ms": 6009.45,
+          "repair_polish_ms": 43629.26,
+          "drc_ms": 11.47,
+          "total_ms": 50153.39,
+          "acute_angles_fixed": 12,
+          "vias_pruned_ml": 8,
+          "return_vias_added": 9,
+          "via_in_smd_pad_relocated": 1,
+          "stitch_vias_added": 5,
+          "e2e_exit_code": 0,
+          "e2e_drc_summary": {
+            "unconnected_count": 64,
+            "error_count": 9,
+            "geometric_drc_errors": 8,
+            "starved_thermal_count": 1,
+            "hole_warning_count": 0,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "by_type": {
+              "clearance": 2,
+              "footprint_type_mismatch": 4,
+              "starved_thermal": 1,
+              "solder_mask_bridge": 2
+            },
+            "clean_pass": false
+          },
+          "overlapping_drills_audit": 0
+        },
+        "eval": {
+          "schema_version": "routing_decision.v2",
+          "label": "metal_pcb_v4",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/external_corpus/glasgow_revC3/out_metal_v4.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 4,
+            "board_area_mm2": 3932.91,
+            "dominant_plane_nets": {
+              "In2.Cu": "+3V3",
+              "In1.Cu": "GND"
+            },
+            "total_segs": 3756,
+            "total_vias": 608,
+            "signal_vias": 325,
+            "power_gnd_vias": 283,
+            "est_airwires": 879,
+            "signal_vias_per_airwire": 0.37,
+            "total_vias_per_airwire": 0.692,
+            "via_in_smd_pad_count": 11,
+            "via_in_small_smd_pad_count": 11,
+            "via_in_epad_count": 0,
+            "return_via_coverage_pct": 49.85,
+            "signal_vias_missing_return": 163,
+            "total_wirelength_mm": 3158.702,
+            "signal_wirelength_mm": 2716.61,
+            "power_wirelength_mm": 442.092,
+            "mst_total_lb_mm": 4679.067,
+            "mst_signal_lb_mm": 3598.887,
+            "detour_ratio_total": 0.675,
+            "detour_ratio_signal": 0.755,
+            "inner_plane_foreign_segs": 159,
+            "inner_plane_foreign_mm": 201.108,
+            "inner_plane_foreign_pct": 6.37,
+            "outer_signal_share_pct": 92.75,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 977,
+            "acute_angle_count": 60,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 71.384,
+            "power_avg_width_mm": 0.245,
+            "signal_avg_width_mm": 0.16,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 64,
+            "power_unconnected": 7,
+            "gnd_unconnected": 1,
+            "drc_errors_total": 9,
+            "geometric_drc_errors": 8,
+            "starved_thermal_errors": 1,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {
+              "clearance": 2,
+              "footprint_type_mismatch": 4,
+              "starved_thermal": 1,
+              "solder_mask_bridge": 2
+            },
+            "hole_warnings": 0,
+            "dangling_vias": 0,
+            "dangling_tracks": 8,
+            "clean_pass": false,
+            "power_width_ratio": 1.53,
+            "wall_clock_s": 50.153,
+            "speedup_vs_freerouting": null,
+            "e2e_wall_clock_s": 54.857,
+            "e2e_speedup_vs_freerouting": null,
+            "schema_version": "routing_decision.v2"
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 0.0,
+              "q2_return_path_planes": 7.04,
+              "q3_via_discipline": 7.9,
+              "q4_topology_crosstalk": 8.88,
+              "q5_dfm_yield": 5.55,
+              "q6_power_agility": 5.25
+            },
+            "overall_score": 5.28,
+            "grade": "Needs Targeted Rework",
+            "clean_pass": false,
+            "schema_version": "routing_decision.v2",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=64, geo_drc=8, starved_thermal=1, ovlp_drills=0, hole_warns=0, CP=False",
+              "q2_return_path_planes": "inner_foreign=159 segs (6.37% WL), outer_sig=92.75%, gnd_unconn=1, return_via_cov=49.85% (missing=163)",
+              "q3_via_discipline": "sig_vias=325 (0.37/airwire), pwr_gnd_vias=283, via_in_smd=11, via_in_epad=0, dangling_vias=0",
+              "q4_topology_crosstalk": "wl=3158.702mm, detour_sig=0.755x, 3w_exposure=71.384mm, tiny_stubs=977",
+              "q5_dfm_yield": "acute_<85deg=60, starved_thermal=1, edge_err=0, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=1.53x (0.245/0.16mm), pwr_unconn=7, wall=50.153s, e2e_wall=54.857s"
+            },
+            "hard_cap_triggered": true
+          },
+          "routing_only_eval": {
+            "excluded_preexisting_count": 6,
+            "excluded_by_type": {
+              "footprint_type_mismatch": 4,
+              "solder_mask_bridge": 2
+            },
+            "routing_score_excl_preexisting": 5.28,
+            "routing_grade_excl_preexisting": "Needs Targeted Rework",
+            "routing_clean_pass_excl_preexisting": false,
+            "routing_pillars_excl_preexisting": {
+              "q1_completeness_drc": 0.0,
+              "q2_return_path_planes": 7.04,
+              "q3_via_discipline": 7.9,
+              "q4_topology_crosstalk": 8.88,
+              "q5_dfm_yield": 5.55,
+              "q6_power_agility": 5.25
+            }
+          }
+        },
+        "drc_vs_orig": {
+          "total_drc_errors": 9,
+          "preexisting_matching_orig": 1,
+          "newly_introduced_drc_errors": 4,
+          "newly_introduced_by_type": {
+            "clearance": 2,
+            "solder_mask_bridge": 1,
+            "starved_thermal": 1
+          }
+        }
+      },
+      "decisions": {
+        "metal_v4_vs_orig_human": {
+          "schema_version": "routing_decision.v2",
+          "old_label": "orig_human",
+          "new_label": "metal_pcb_v4",
+          "decision": "BLOCKED",
+          "old_score": 5.5,
+          "new_score": 5.28,
+          "score_delta": -0.22,
+          "pillar_deltas": {
+            "q1_completeness_drc": -0.08,
+            "q2_return_path_planes": -1.24,
+            "q3_via_discipline": -0.9,
+            "q4_topology_crosstalk": 1.43,
+            "q5_dfm_yield": 1.55,
+            "q6_power_agility": -3.75
+          },
+          "wins": [
+            "3W crosstalk exposure reduced 937.816mm -> 71.384mm"
+          ],
+          "regressions": [
+            "Introduced DRC errors: drc_errors_total increased 4 -> 9; ADOPT_NEW forbidden",
+            "unconnected increased 0 -> 64",
+            "DRC errors increased 4 -> 9",
+            "acute angles increased 46 -> 60"
+          ],
+          "blockers": [
+            "8 geometric DRC errors in new output"
+          ],
+          "recommended_action": "Fix geometric DRC / overlapping drills before using new output."
+        }
+      }
+    },
+    "buspirate5_rev10a": {
+      "spec": {
+        "name": "buspirate5_rev10a",
+        "title": "Bus Pirate 5 rev10A",
+        "repo": "DangerousPrototypes/BusPirate5-hardware",
+        "sha": "acb9cd667ce6",
+        "license": "MIT",
+        "description": "4L RP2040 multi-protocol bus debugger, programmable PSU, LCD, level shifters",
+        "pcb": "bus_pirate_pcb/5-REV10A/REV10a.kicad_pcb",
+        "pro": "bus_pirate_pcb/5-REV10A/REV10a.kicad_pro",
+        "dru": null,
+        "license_file": "LICENSE.TXT"
+      },
+      "summary": {
+        "layers": 4,
+        "width_mm": 80.05,
+        "height_mm": 80.2,
+        "pads": 870,
+        "routable_nets": 183,
+        "airwires": 655,
+        "zones": 15,
+        "segs": 2417,
+        "vias": 547,
+        "wirelength_mm": 3513.03
+      },
+      "dsn_export_s": 0.473,
+      "orig_drc_types": {
+        "unconnected": 0,
+        "errors_total": 10,
+        "errors_by_type": {
+          "invalid_outline": 10
+        }
+      },
+      "orig_human": {
+        "schema_version": "routing_decision.v2",
+        "label": "orig_human",
+        "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/external_corpus/buspirate5_rev10a/orig.kicad_pcb",
+        "metrics": {
+          "cu_layers": [
+            "F.Cu",
+            "In1.Cu",
+            "In2.Cu",
+            "B.Cu"
+          ],
+          "num_layers": 4,
+          "board_area_mm2": 6420.32,
+          "dominant_plane_nets": {
+            "In1.Cu": "GND",
+            "In2.Cu": "GND"
+          },
+          "total_segs": 2417,
+          "total_vias": 547,
+          "signal_vias": 236,
+          "power_gnd_vias": 311,
+          "est_airwires": 655,
+          "signal_vias_per_airwire": 0.36,
+          "total_vias_per_airwire": 0.835,
+          "via_in_smd_pad_count": 0,
+          "via_in_small_smd_pad_count": 0,
+          "via_in_epad_count": 0,
+          "return_via_coverage_pct": 53.39,
+          "signal_vias_missing_return": 110,
+          "total_wirelength_mm": 3513.035,
+          "signal_wirelength_mm": 2985.578,
+          "power_wirelength_mm": 527.457,
+          "mst_total_lb_mm": 3827.953,
+          "mst_signal_lb_mm": 2861.743,
+          "detour_ratio_total": 0.918,
+          "detour_ratio_signal": 1.043,
+          "inner_plane_foreign_segs": 571,
+          "inner_plane_foreign_mm": 1334.792,
+          "inner_plane_foreign_pct": 38.0,
+          "outer_signal_share_pct": 56.9,
+          "layer_balance_2l": 1.0,
+          "ortho_discipline_2l": 1.0,
+          "tiny_stub_segs": 416,
+          "acute_angle_count": 78,
+          "duplicate_overlap_segs": 11,
+          "parallel_3w_violation_mm": 816.997,
+          "power_avg_width_mm": 0.413,
+          "signal_avg_width_mm": 0.295,
+          "overlapping_drills": 0,
+          "overlapping_drill_samples": [],
+          "unconnected_count": 0,
+          "power_unconnected": 0,
+          "gnd_unconnected": 0,
+          "drc_errors_total": 10,
+          "geometric_drc_errors": 10,
+          "starved_thermal_errors": 0,
+          "edge_clearance_errors": 0,
+          "drc_errors_by_type": {
+            "invalid_outline": 10
+          },
+          "hole_warnings": 0,
+          "dangling_vias": 0,
+          "dangling_tracks": 1,
+          "clean_pass": false,
+          "power_width_ratio": 1.4,
+          "wall_clock_s": null,
+          "speedup_vs_freerouting": null,
+          "e2e_wall_clock_s": null,
+          "e2e_speedup_vs_freerouting": null,
+          "schema_version": "routing_decision.v2"
+        },
+        "scoring": {
+          "pillars": {
+            "q1_completeness_drc": 0.0,
+            "q2_return_path_planes": 0.0,
+            "q3_via_discipline": 9.85,
+            "q4_topology_crosstalk": 8.49,
+            "q5_dfm_yield": 4.35,
+            "q6_power_agility": 8.0
+          },
+          "overall_score": 4.2,
+          "grade": "Blocked / Do Not Fab",
+          "clean_pass": false,
+          "schema_version": "routing_decision.v2",
+          "ee_review_answers": {
+            "q1_completeness_drc": "unconn=0, geo_drc=10, starved_thermal=0, ovlp_drills=0, hole_warns=0, CP=False",
+            "q2_return_path_planes": "inner_foreign=571 segs (38.0% WL), outer_sig=56.9%, gnd_unconn=0, return_via_cov=53.39% (missing=110)",
+            "q3_via_discipline": "sig_vias=236 (0.36/airwire), pwr_gnd_vias=311, via_in_smd=0, via_in_epad=0, dangling_vias=0",
+            "q4_topology_crosstalk": "wl=3513.035mm, detour_sig=1.043x, 3w_exposure=816.997mm, tiny_stubs=416",
+            "q5_dfm_yield": "acute_<85deg=78, starved_thermal=0, edge_err=0, dup_ovlp=11",
+            "q6_power_agility": "pwr_w_ratio=1.4x (0.413/0.295mm), pwr_unconn=0, wall=Nones, e2e_wall=Nones"
+          },
+          "hard_cap_triggered": true
+        },
+        "routing_only_eval": {
+          "excluded_preexisting_count": 10,
+          "excluded_by_type": {
+            "invalid_outline": 10
+          },
+          "routing_score_excl_preexisting": 6.7,
+          "routing_grade_excl_preexisting": "Needs Targeted Rework",
+          "routing_clean_pass_excl_preexisting": true,
+          "routing_pillars_excl_preexisting": {
+            "q1_completeness_drc": 10.0,
+            "q2_return_path_planes": 0.0,
+            "q3_via_discipline": 9.85,
+            "q4_topology_crosstalk": 8.49,
+            "q5_dfm_yield": 4.35,
+            "q6_power_agility": 8.0
+          }
+        }
+      },
+      "freerouting_v2_6": {
+        "status": "timeout",
+        "timed_out": true,
+        "failed": true,
+        "router_wall_s": 240.01,
+        "e2e_wall_s": 240.483,
+        "timeout_s": 240,
+        "max_passes": 10
+      },
+      "metal_pcb_v4": {
+        "status": "ok",
+        "timed_out": false,
+        "failed": false,
+        "returncode": 0,
+        "router_wall_s": 47.618,
+        "e2e_wall_s": 54.201,
+        "router_meta": {
+          "winning_arm": "m1_low_via",
+          "backend_used": "portfolio_3_metal",
+          "portfolio_arms_run": 3,
+          "metal_batches": 12,
+          "metal_ms": 536.09,
+          "window_opt_windows_tried": 12,
+          "window_opt_accepted": 0,
+          "window_opt_ms": 655.04,
+          "grid_pitch_nm": 150000,
+          "grid_cells": 1147040,
+          "unrouted_tasks": 32,
+          "total_tasks": 641,
+          "pathfinder_iterations": 7,
+          "repair_rounds": 9,
+          "grid_ms": 76.14,
+          "pathfinder_ms": 4677.41,
+          "repair_polish_ms": 34202.27,
+          "drc_ms": 22.59,
+          "total_ms": 47617.78,
+          "acute_angles_fixed": 6,
+          "vias_pruned_ml": 14,
+          "return_vias_added": 48,
+          "via_in_smd_pad_relocated": 1,
+          "stitch_vias_added": 0,
+          "e2e_exit_code": 0,
+          "e2e_drc_summary": {
+            "unconnected_count": 32,
+            "error_count": 10,
+            "geometric_drc_errors": 10,
+            "starved_thermal_count": 0,
+            "hole_warning_count": 0,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "by_type": {
+              "invalid_outline": 10
+            },
+            "clean_pass": false
+          },
+          "overlapping_drills_audit": 0
+        },
+        "eval": {
+          "schema_version": "routing_decision.v2",
+          "label": "metal_pcb_v4",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/external_corpus/buspirate5_rev10a/out_metal_v4.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 4,
+            "board_area_mm2": 6420.32,
+            "dominant_plane_nets": {
+              "In2.Cu": "GND",
+              "In1.Cu": "GND"
+            },
+            "total_segs": 3342,
+            "total_vias": 596,
+            "signal_vias": 325,
+            "power_gnd_vias": 271,
+            "est_airwires": 655,
+            "signal_vias_per_airwire": 0.496,
+            "total_vias_per_airwire": 0.91,
+            "via_in_smd_pad_count": 4,
+            "via_in_small_smd_pad_count": 4,
+            "via_in_epad_count": 0,
+            "return_via_coverage_pct": 67.08,
+            "signal_vias_missing_return": 107,
+            "total_wirelength_mm": 3014.639,
+            "signal_wirelength_mm": 2484.0,
+            "power_wirelength_mm": 530.639,
+            "mst_total_lb_mm": 3827.952,
+            "mst_signal_lb_mm": 2861.742,
+            "detour_ratio_total": 0.788,
+            "detour_ratio_signal": 0.868,
+            "inner_plane_foreign_segs": 159,
+            "inner_plane_foreign_mm": 246.811,
+            "inner_plane_foreign_pct": 8.19,
+            "outer_signal_share_pct": 90.38,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 785,
+            "acute_angle_count": 83,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 34.056,
+            "power_avg_width_mm": 0.203,
+            "signal_avg_width_mm": 0.203,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 32,
+            "power_unconnected": 0,
+            "gnd_unconnected": 0,
+            "drc_errors_total": 10,
+            "geometric_drc_errors": 10,
+            "starved_thermal_errors": 0,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {
+              "invalid_outline": 10
+            },
+            "hole_warnings": 0,
+            "dangling_vias": 0,
+            "dangling_tracks": 4,
+            "clean_pass": false,
+            "power_width_ratio": 1.0,
+            "wall_clock_s": 47.618,
+            "speedup_vs_freerouting": null,
+            "e2e_wall_clock_s": 54.201,
+            "e2e_speedup_vs_freerouting": null,
+            "schema_version": "routing_decision.v2"
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 0.0,
+              "q2_return_path_planes": 7.47,
+              "q3_via_discipline": 8.79,
+              "q4_topology_crosstalk": 9.02,
+              "q5_dfm_yield": 6.0,
+              "q6_power_agility": 7.45
+            },
+            "overall_score": 5.5,
+            "grade": "Needs Targeted Rework",
+            "clean_pass": false,
+            "schema_version": "routing_decision.v2",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=32, geo_drc=10, starved_thermal=0, ovlp_drills=0, hole_warns=0, CP=False",
+              "q2_return_path_planes": "inner_foreign=159 segs (8.19% WL), outer_sig=90.38%, gnd_unconn=0, return_via_cov=67.08% (missing=107)",
+              "q3_via_discipline": "sig_vias=325 (0.496/airwire), pwr_gnd_vias=271, via_in_smd=4, via_in_epad=0, dangling_vias=0",
+              "q4_topology_crosstalk": "wl=3014.639mm, detour_sig=0.868x, 3w_exposure=34.056mm, tiny_stubs=785",
+              "q5_dfm_yield": "acute_<85deg=83, starved_thermal=0, edge_err=0, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=1.0x (0.203/0.203mm), pwr_unconn=0, wall=47.618s, e2e_wall=54.201s"
+            },
+            "hard_cap_triggered": true
+          },
+          "routing_only_eval": {
+            "excluded_preexisting_count": 10,
+            "excluded_by_type": {
+              "invalid_outline": 10
+            },
+            "routing_score_excl_preexisting": 5.81,
+            "routing_grade_excl_preexisting": "Needs Targeted Rework",
+            "routing_clean_pass_excl_preexisting": false,
+            "routing_pillars_excl_preexisting": {
+              "q1_completeness_drc": 0.0,
+              "q2_return_path_planes": 7.47,
+              "q3_via_discipline": 8.79,
+              "q4_topology_crosstalk": 9.02,
+              "q5_dfm_yield": 6.0,
+              "q6_power_agility": 7.45
+            }
+          }
+        },
+        "drc_vs_orig": {
+          "total_drc_errors": 10,
+          "preexisting_matching_orig": 1,
+          "newly_introduced_drc_errors": 0,
+          "newly_introduced_by_type": {}
+        }
+      },
+      "decisions": {
+        "metal_v4_vs_orig_human": {
+          "schema_version": "routing_decision.v2",
+          "old_label": "orig_human",
+          "new_label": "metal_pcb_v4",
+          "decision": "BLOCKED",
+          "old_score": 4.2,
+          "new_score": 5.5,
+          "score_delta": 1.3,
+          "pillar_deltas": {
+            "q1_completeness_drc": 0.0,
+            "q2_return_path_planes": 7.47,
+            "q3_via_discipline": -1.06,
+            "q4_topology_crosstalk": 0.53,
+            "q5_dfm_yield": 1.65,
+            "q6_power_agility": -0.55
+          },
+          "wins": [
+            "inner-plane cuts reduced 38.0% -> 8.19%",
+            "3W crosstalk exposure reduced 816.997mm -> 34.056mm"
+          ],
+          "regressions": [
+            "unconnected increased 0 -> 32",
+            "via-in-SMD-pad increased 0 -> 4"
+          ],
+          "blockers": [
+            "10 geometric DRC errors in new output"
+          ],
+          "recommended_action": "Fix geometric DRC / overlapping drills before using new output."
+        }
+      }
+    },
+    "olimex_esp32_poe_m2": {
+      "spec": {
+        "name": "olimex_esp32_poe_m2",
+        "title": "Olimex ESP32-PoE Rev M2",
+        "repo": "OLIMEX/ESP32-POE",
+        "sha": "a48aefca610e",
+        "license": "Apache-2.0",
+        "description": "4L ESP32 + LAN8710 100Mbps Ethernet PHY + isolated PoE + LiPo charger",
+        "pcb": "HARDWARE/ESP32-PoE-hardware-revision-M2/ESP32-PoE_Rev_M2.kicad_pcb",
+        "pro": "HARDWARE/ESP32-PoE-hardware-revision-M2/ESP32-PoE_Rev_M2.kicad_pro",
+        "dru": null,
+        "license_file": "LICENSE"
+      },
+      "summary": {
+        "layers": 4,
+        "width_mm": 28.25,
+        "height_mm": 80.25,
+        "pads": 603,
+        "routable_nets": 101,
+        "airwires": 364,
+        "zones": 628,
+        "segs": 2528,
+        "vias": 233,
+        "wirelength_mm": 3672.69
+      },
+      "dsn_export_s": 0.397,
+      "orig_drc_types": {
+        "unconnected": 1,
+        "errors_total": 11,
+        "errors_by_type": {
+          "clearance": 3,
+          "shorting_items": 2,
+          "solder_mask_bridge": 5,
+          "starved_thermal": 1
+        }
+      },
+      "orig_human": {
+        "schema_version": "routing_decision.v2",
+        "label": "orig_human",
+        "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/external_corpus/olimex_esp32_poe_m2/orig.kicad_pcb",
+        "metrics": {
+          "cu_layers": [
+            "F.Cu",
+            "In1.Cu",
+            "In2.Cu",
+            "B.Cu"
+          ],
+          "num_layers": 4,
+          "board_area_mm2": 2267.5,
+          "dominant_plane_nets": {
+            "In1.Cu": "GND",
+            "In2.Cu": "+3.3V"
+          },
+          "total_segs": 2528,
+          "total_vias": 233,
+          "signal_vias": 156,
+          "power_gnd_vias": 77,
+          "est_airwires": 364,
+          "signal_vias_per_airwire": 0.429,
+          "total_vias_per_airwire": 0.64,
+          "via_in_smd_pad_count": 2,
+          "via_in_small_smd_pad_count": 2,
+          "via_in_epad_count": 0,
+          "return_via_coverage_pct": 30.13,
+          "signal_vias_missing_return": 109,
+          "total_wirelength_mm": 3672.694,
+          "signal_wirelength_mm": 2987.193,
+          "power_wirelength_mm": 685.5,
+          "mst_total_lb_mm": 3056.782,
+          "mst_signal_lb_mm": 2585.143,
+          "detour_ratio_total": 1.201,
+          "detour_ratio_signal": 1.156,
+          "inner_plane_foreign_segs": 229,
+          "inner_plane_foreign_mm": 687.498,
+          "inner_plane_foreign_pct": 18.72,
+          "outer_signal_share_pct": 77.99,
+          "layer_balance_2l": 1.0,
+          "ortho_discipline_2l": 1.0,
+          "tiny_stub_segs": 338,
+          "acute_angle_count": 135,
+          "duplicate_overlap_segs": 31,
+          "parallel_3w_violation_mm": 2039.556,
+          "power_avg_width_mm": 0.662,
+          "signal_avg_width_mm": 0.289,
+          "overlapping_drills": 0,
+          "overlapping_drill_samples": [],
+          "unconnected_count": 1,
+          "power_unconnected": 0,
+          "gnd_unconnected": 0,
+          "drc_errors_total": 11,
+          "geometric_drc_errors": 10,
+          "starved_thermal_errors": 1,
+          "edge_clearance_errors": 0,
+          "drc_errors_by_type": {
+            "shorting_items": 2,
+            "clearance": 3,
+            "starved_thermal": 1,
+            "solder_mask_bridge": 5
+          },
+          "hole_warnings": 0,
+          "dangling_vias": 0,
+          "dangling_tracks": 2,
+          "clean_pass": false,
+          "power_width_ratio": 2.29,
+          "wall_clock_s": null,
+          "speedup_vs_freerouting": null,
+          "e2e_wall_clock_s": null,
+          "e2e_speedup_vs_freerouting": null,
+          "schema_version": "routing_decision.v2"
+        },
+        "scoring": {
+          "pillars": {
+            "q1_completeness_drc": 0.0,
+            "q2_return_path_planes": 3.98,
+            "q3_via_discipline": 9.5,
+            "q4_topology_crosstalk": 7.42,
+            "q5_dfm_yield": 3.55,
+            "q6_power_agility": 9.0
+          },
+          "overall_score": 4.77,
+          "grade": "Blocked / Do Not Fab",
+          "clean_pass": false,
+          "schema_version": "routing_decision.v2",
+          "ee_review_answers": {
+            "q1_completeness_drc": "unconn=1, geo_drc=10, starved_thermal=1, ovlp_drills=0, hole_warns=0, CP=False",
+            "q2_return_path_planes": "inner_foreign=229 segs (18.72% WL), outer_sig=77.99%, gnd_unconn=0, return_via_cov=30.13% (missing=109)",
+            "q3_via_discipline": "sig_vias=156 (0.429/airwire), pwr_gnd_vias=77, via_in_smd=2, via_in_epad=0, dangling_vias=0",
+            "q4_topology_crosstalk": "wl=3672.694mm, detour_sig=1.156x, 3w_exposure=2039.556mm, tiny_stubs=338",
+            "q5_dfm_yield": "acute_<85deg=135, starved_thermal=1, edge_err=0, dup_ovlp=31",
+            "q6_power_agility": "pwr_w_ratio=2.29x (0.662/0.289mm), pwr_unconn=0, wall=Nones, e2e_wall=Nones"
+          },
+          "hard_cap_triggered": true
+        },
+        "routing_only_eval": {
+          "excluded_preexisting_count": 11,
+          "excluded_by_type": {
+            "clearance": 3,
+            "shorting_items": 2,
+            "solder_mask_bridge": 5,
+            "starved_thermal": 1
+          },
+          "routing_score_excl_preexisting": 7.07,
+          "routing_grade_excl_preexisting": "B+ / Near-Sign-Off (Open/DRC Remaining)",
+          "routing_clean_pass_excl_preexisting": false,
+          "routing_pillars_excl_preexisting": {
+            "q1_completeness_drc": 9.2,
+            "q2_return_path_planes": 3.98,
+            "q3_via_discipline": 9.5,
+            "q4_topology_crosstalk": 7.42,
+            "q5_dfm_yield": 3.55,
+            "q6_power_agility": 9.0
+          }
+        }
+      },
+      "freerouting_v2_6": {
+        "status": "ok",
+        "timed_out": false,
+        "failed": false,
+        "returncode": 0,
+        "router_wall_s": 234.58,
+        "e2e_wall_s": 238.52,
+        "eval_s": 2.71,
+        "max_passes": 10,
+        "eval": {
+          "schema_version": "routing_decision.v2",
+          "label": "freerouting_v2_6",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/external_corpus/olimex_esp32_poe_m2/out_freerouting.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 4,
+            "board_area_mm2": 2267.5,
+            "dominant_plane_nets": {
+              "In1.Cu": "GND",
+              "In2.Cu": "+3.3V"
+            },
+            "total_segs": 686,
+            "total_vias": 84,
+            "signal_vias": 68,
+            "power_gnd_vias": 16,
+            "est_airwires": 364,
+            "signal_vias_per_airwire": 0.187,
+            "total_vias_per_airwire": 0.231,
+            "via_in_smd_pad_count": 0,
+            "via_in_small_smd_pad_count": 0,
+            "via_in_epad_count": 0,
+            "return_via_coverage_pct": 4.41,
+            "signal_vias_missing_return": 65,
+            "total_wirelength_mm": 906.517,
+            "signal_wirelength_mm": 778.899,
+            "power_wirelength_mm": 127.619,
+            "mst_total_lb_mm": 3056.782,
+            "mst_signal_lb_mm": 2585.143,
+            "detour_ratio_total": 0.297,
+            "detour_ratio_signal": 0.301,
+            "inner_plane_foreign_segs": 0,
+            "inner_plane_foreign_mm": 0.0,
+            "inner_plane_foreign_pct": 0.0,
+            "outer_signal_share_pct": 100.0,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 112,
+            "acute_angle_count": 1,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 9.9,
+            "power_avg_width_mm": 0.152,
+            "signal_avg_width_mm": 0.152,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 110,
+            "power_unconnected": 28,
+            "gnd_unconnected": 25,
+            "drc_errors_total": 63,
+            "geometric_drc_errors": 30,
+            "starved_thermal_errors": 33,
+            "edge_clearance_errors": 7,
+            "drc_errors_by_type": {
+              "hole_clearance": 13,
+              "clearance": 3,
+              "shorting_items": 1,
+              "copper_edge_clearance": 7,
+              "track_width": 2,
+              "starved_thermal": 33,
+              "solder_mask_bridge": 4
+            },
+            "hole_warnings": 0,
+            "dangling_vias": 1,
+            "dangling_tracks": 2,
+            "clean_pass": false,
+            "power_width_ratio": 1.0,
+            "wall_clock_s": 234.58,
+            "speedup_vs_freerouting": null,
+            "e2e_wall_clock_s": 238.52,
+            "e2e_speedup_vs_freerouting": null,
+            "schema_version": "routing_decision.v2"
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 0.0,
+              "q2_return_path_planes": 0.0,
+              "q3_via_discipline": 9.3,
+              "q4_topology_crosstalk": 6.81,
+              "q5_dfm_yield": 3.35,
+              "q6_power_agility": 2.15
+            },
+            "overall_score": 3.13,
+            "grade": "Blocked / Do Not Fab",
+            "clean_pass": false,
+            "schema_version": "routing_decision.v2",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=110, geo_drc=30, starved_thermal=33, ovlp_drills=0, hole_warns=0, CP=False",
+              "q2_return_path_planes": "inner_foreign=0 segs (0.0% WL), outer_sig=100.0%, gnd_unconn=25, return_via_cov=4.41% (missing=65)",
+              "q3_via_discipline": "sig_vias=68 (0.187/airwire), pwr_gnd_vias=16, via_in_smd=0, via_in_epad=0, dangling_vias=1",
+              "q4_topology_crosstalk": "wl=906.517mm, detour_sig=0.301x, 3w_exposure=9.9mm, tiny_stubs=112",
+              "q5_dfm_yield": "acute_<85deg=1, starved_thermal=33, edge_err=7, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=1.0x (0.152/0.152mm), pwr_unconn=28, wall=234.58s, e2e_wall=Nones"
+            },
+            "hard_cap_triggered": true
+          },
+          "routing_only_eval": {
+            "excluded_preexisting_count": 8,
+            "excluded_by_type": {
+              "clearance": 3,
+              "shorting_items": 1,
+              "solder_mask_bridge": 4
+            },
+            "routing_score_excl_preexisting": 3.13,
+            "routing_grade_excl_preexisting": "Blocked / Do Not Fab",
+            "routing_clean_pass_excl_preexisting": false,
+            "routing_pillars_excl_preexisting": {
+              "q1_completeness_drc": 0.0,
+              "q2_return_path_planes": 0.0,
+              "q3_via_discipline": 9.3,
+              "q4_topology_crosstalk": 6.81,
+              "q5_dfm_yield": 3.35,
+              "q6_power_agility": 2.15
+            }
+          }
+        },
+        "drc_vs_orig": {
+          "total_drc_errors": 63,
+          "preexisting_matching_orig": 4,
+          "newly_introduced_drc_errors": 13,
+          "newly_introduced_by_type": {
+            "copper_edge_clearance": 3,
+            "hole_clearance": 5,
+            "starved_thermal": 4,
+            "track_width": 1
+          }
+        }
+      },
+      "metal_pcb_v4": {
+        "status": "ok",
+        "timed_out": false,
+        "failed": false,
+        "returncode": 0,
+        "router_wall_s": 34.148,
+        "e2e_wall_s": 37.994,
+        "router_meta": {
+          "winning_arm": "split_m1_fast",
+          "backend_used": "portfolio_4_metal",
+          "portfolio_arms_run": 4,
+          "metal_batches": 12,
+          "metal_ms": 569.27,
+          "window_opt_windows_tried": 12,
+          "window_opt_accepted": 0,
+          "window_opt_ms": 641.81,
+          "grid_pitch_nm": 152400,
+          "grid_cells": 389240,
+          "unrouted_tasks": 16,
+          "total_tasks": 341,
+          "pathfinder_iterations": 8,
+          "repair_rounds": 9,
+          "grid_ms": 63.28,
+          "pathfinder_ms": 6461.02,
+          "repair_polish_ms": 27515.11,
+          "drc_ms": 20.26,
+          "total_ms": 34148.0,
+          "acute_angles_fixed": 14,
+          "vias_pruned_ml": 12,
+          "return_vias_added": 32,
+          "via_in_smd_pad_relocated": 0,
+          "stitch_vias_added": 2,
+          "e2e_exit_code": 0,
+          "e2e_drc_summary": {
+            "unconnected_count": 32,
+            "error_count": 187,
+            "geometric_drc_errors": 173,
+            "starved_thermal_count": 14,
+            "hole_warning_count": 0,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "by_type": {
+              "hole_clearance": 162,
+              "clearance": 6,
+              "shorting_items": 1,
+              "starved_thermal": 14,
+              "solder_mask_bridge": 4
+            },
+            "clean_pass": false
+          },
+          "overlapping_drills_audit": 0
+        },
+        "eval": {
+          "schema_version": "routing_decision.v2",
+          "label": "metal_pcb_v4",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/external_corpus/olimex_esp32_poe_m2/out_metal_v4.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 4,
+            "board_area_mm2": 2267.5,
+            "dominant_plane_nets": {
+              "In1.Cu": "GND",
+              "In2.Cu": "+3.3V"
+            },
+            "total_segs": 2364,
+            "total_vias": 373,
+            "signal_vias": 279,
+            "power_gnd_vias": 94,
+            "est_airwires": 364,
+            "signal_vias_per_airwire": 0.766,
+            "total_vias_per_airwire": 1.025,
+            "via_in_smd_pad_count": 0,
+            "via_in_small_smd_pad_count": 0,
+            "via_in_epad_count": 1,
+            "return_via_coverage_pct": 46.95,
+            "signal_vias_missing_return": 148,
+            "total_wirelength_mm": 2593.508,
+            "signal_wirelength_mm": 2289.388,
+            "power_wirelength_mm": 304.121,
+            "mst_total_lb_mm": 3056.782,
+            "mst_signal_lb_mm": 2585.143,
+            "detour_ratio_total": 0.848,
+            "detour_ratio_signal": 0.886,
+            "inner_plane_foreign_segs": 235,
+            "inner_plane_foreign_mm": 472.615,
+            "inner_plane_foreign_pct": 18.22,
+            "outer_signal_share_pct": 79.64,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 451,
+            "acute_angle_count": 32,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 31.983,
+            "power_avg_width_mm": 0.152,
+            "signal_avg_width_mm": 0.152,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 32,
+            "power_unconnected": 12,
+            "gnd_unconnected": 11,
+            "drc_errors_total": 187,
+            "geometric_drc_errors": 173,
+            "starved_thermal_errors": 14,
+            "edge_clearance_errors": 0,
+            "drc_errors_by_type": {
+              "hole_clearance": 162,
+              "clearance": 6,
+              "shorting_items": 1,
+              "starved_thermal": 14,
+              "solder_mask_bridge": 4
+            },
+            "hole_warnings": 0,
+            "dangling_vias": 10,
+            "dangling_tracks": 1,
+            "clean_pass": false,
+            "power_width_ratio": 1.0,
+            "wall_clock_s": 34.148,
+            "speedup_vs_freerouting": 6.87,
+            "e2e_wall_clock_s": 37.994,
+            "e2e_speedup_vs_freerouting": 6.17,
+            "schema_version": "routing_decision.v2"
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 0.0,
+              "q2_return_path_planes": 0.0,
+              "q3_via_discipline": 6.43,
+              "q4_topology_crosstalk": 9.19,
+              "q5_dfm_yield": 2.5,
+              "q6_power_agility": 2.45
+            },
+            "overall_score": 2.96,
+            "grade": "Blocked / Do Not Fab",
+            "clean_pass": false,
+            "schema_version": "routing_decision.v2",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=32, geo_drc=173, starved_thermal=14, ovlp_drills=0, hole_warns=0, CP=False",
+              "q2_return_path_planes": "inner_foreign=235 segs (18.22% WL), outer_sig=79.64%, gnd_unconn=11, return_via_cov=46.95% (missing=148)",
+              "q3_via_discipline": "sig_vias=279 (0.766/airwire), pwr_gnd_vias=94, via_in_smd=0, via_in_epad=1, dangling_vias=10",
+              "q4_topology_crosstalk": "wl=2593.508mm, detour_sig=0.886x, 3w_exposure=31.983mm, tiny_stubs=451",
+              "q5_dfm_yield": "acute_<85deg=32, starved_thermal=14, edge_err=0, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=1.0x (0.152/0.152mm), pwr_unconn=12, wall=34.148s, e2e_wall=37.994s (6.87x router vs FR) (6.17x e2e vs FR)"
+            },
+            "hard_cap_triggered": true
+          },
+          "routing_only_eval": {
+            "excluded_preexisting_count": 8,
+            "excluded_by_type": {
+              "clearance": 3,
+              "shorting_items": 1,
+              "solder_mask_bridge": 4
+            },
+            "routing_score_excl_preexisting": 2.96,
+            "routing_grade_excl_preexisting": "Blocked / Do Not Fab",
+            "routing_clean_pass_excl_preexisting": false,
+            "routing_pillars_excl_preexisting": {
+              "q1_completeness_drc": 0.0,
+              "q2_return_path_planes": 0.0,
+              "q3_via_discipline": 6.43,
+              "q4_topology_crosstalk": 9.19,
+              "q5_dfm_yield": 2.5,
+              "q6_power_agility": 2.45
+            }
+          }
+        },
+        "drc_vs_orig": {
+          "total_drc_errors": 187,
+          "preexisting_matching_orig": 4,
+          "newly_introduced_drc_errors": 71,
+          "newly_introduced_by_type": {
+            "clearance": 3,
+            "hole_clearance": 64,
+            "starved_thermal": 4
+          }
+        }
+      },
+      "decisions": {
+        "metal_v4_vs_freerouting": {
+          "schema_version": "routing_decision.v2",
+          "old_label": "freerouting_v2_6",
+          "new_label": "metal_pcb_v4",
+          "decision": "BLOCKED",
+          "old_score": 3.13,
+          "new_score": 2.96,
+          "score_delta": -0.17,
+          "pillar_deltas": {
+            "q1_completeness_drc": 0.0,
+            "q2_return_path_planes": 0.0,
+            "q3_via_discipline": -2.87,
+            "q4_topology_crosstalk": 2.38,
+            "q5_dfm_yield": -0.85,
+            "q6_power_agility": 0.3
+          },
+          "wins": [
+            "unconnected reduced 110 -> 32",
+            "6.87x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "Introduced DRC errors: drc_errors_total increased 63 -> 187; ADOPT_NEW forbidden",
+            "DRC errors increased 63 -> 187",
+            "inner-plane cuts increased 0.0% -> 18.22%",
+            "acute angles increased 1 -> 32",
+            "3W crosstalk exposure increased 9.9mm -> 31.983mm"
+          ],
+          "blockers": [
+            "173 geometric DRC errors in new output"
+          ],
+          "recommended_action": "Fix geometric DRC / overlapping drills before using new output."
+        },
+        "metal_v4_vs_orig_human": {
+          "schema_version": "routing_decision.v2",
+          "old_label": "orig_human",
+          "new_label": "metal_pcb_v4",
+          "decision": "BLOCKED",
+          "old_score": 4.77,
+          "new_score": 2.96,
+          "score_delta": -1.81,
+          "pillar_deltas": {
+            "q1_completeness_drc": 0.0,
+            "q2_return_path_planes": -3.98,
+            "q3_via_discipline": -3.07,
+            "q4_topology_crosstalk": 1.77,
+            "q5_dfm_yield": -1.05,
+            "q6_power_agility": -6.55
+          },
+          "wins": [
+            "via-in-SMD-pad reduced 2 -> 0",
+            "acute angles (<85 deg) reduced 135 -> 32",
+            "3W crosstalk exposure reduced 2039.556mm -> 31.983mm",
+            "6.87x faster wall-clock vs Freerouting"
+          ],
+          "regressions": [
+            "Introduced DRC errors: drc_errors_total increased 11 -> 187; ADOPT_NEW forbidden",
+            "unconnected increased 1 -> 32",
+            "DRC errors increased 11 -> 187"
+          ],
+          "blockers": [
+            "173 geometric DRC errors in new output"
+          ],
+          "recommended_action": "Fix geometric DRC / overlapping drills before using new output."
+        },
+        "freerouting_vs_orig_human": {
+          "schema_version": "routing_decision.v2",
+          "old_label": "orig_human",
+          "new_label": "freerouting_v2_6",
+          "decision": "BLOCKED",
+          "old_score": 4.77,
+          "new_score": 3.13,
+          "score_delta": -1.64,
+          "pillar_deltas": {
+            "q1_completeness_drc": 0.0,
+            "q2_return_path_planes": -3.98,
+            "q3_via_discipline": -0.2,
+            "q4_topology_crosstalk": -0.61,
+            "q5_dfm_yield": -0.2,
+            "q6_power_agility": -6.85
+          },
+          "wins": [
+            "inner-plane cuts reduced 18.72% -> 0.0%",
+            "via-in-SMD-pad reduced 2 -> 0",
+            "acute angles (<85 deg) reduced 135 -> 1",
+            "3W crosstalk exposure reduced 2039.556mm -> 9.9mm"
+          ],
+          "regressions": [
+            "Introduced DRC errors: drc_errors_total increased 11 -> 63; ADOPT_NEW forbidden",
+            "unconnected increased 1 -> 110",
+            "DRC errors increased 11 -> 63"
+          ],
+          "blockers": [
+            "30 geometric DRC errors in new output"
+          ],
+          "recommended_action": "Fix geometric DRC / overlapping drills before using new output."
+        }
+      }
+    },
+    "cynthion": {
+      "spec": {
+        "name": "cynthion",
+        "title": "Great Scott Gadgets Cynthion",
+        "repo": "greatscottgadgets/cynthion-hardware",
+        "sha": "40cbd9df5fc5",
+        "license": "CERN-OHL-P-2.0",
+        "description": "6L Lattice ECP5 FPGA + triple USB 2.0 HS protocol analyzer with custom DRU",
+        "pcb": "cynthion.kicad_pcb",
+        "pro": "cynthion.kicad_pro",
+        "dru": "cynthion.kicad_dru",
+        "license_file": "LICENSE"
+      },
+      "summary": {
+        "layers": 6,
+        "width_mm": 56.15,
+        "height_mm": 56.15,
+        "pads": 1472,
+        "routable_nets": 337,
+        "airwires": 1018,
+        "zones": 57,
+        "segs": 3484,
+        "vias": 651,
+        "wirelength_mm": 3998.32
+      },
+      "dsn_export_s": 0.654,
+      "orig_drc_types": {
+        "unconnected": 0,
+        "errors_total": 15,
+        "errors_by_type": {
+          "copper_edge_clearance": 3,
+          "courtyards_overlap": 5,
+          "footprint_type_mismatch": 3,
+          "shorting_items": 4
+        }
+      },
+      "orig_human": {
+        "schema_version": "routing_decision.v2",
+        "label": "orig_human",
+        "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/external_corpus/cynthion/orig.kicad_pcb",
+        "metrics": {
+          "cu_layers": [
+            "F.Cu",
+            "In1.Cu",
+            "In2.Cu",
+            "In3.Cu",
+            "In4.Cu",
+            "B.Cu"
+          ],
+          "num_layers": 6,
+          "board_area_mm2": 3152.82,
+          "dominant_plane_nets": {
+            "In3.Cu": "AUX_VBUS_IN",
+            "In2.Cu": "GND",
+            "In4.Cu": "GND",
+            "In1.Cu": "GND"
+          },
+          "total_segs": 3484,
+          "total_vias": 651,
+          "signal_vias": 204,
+          "power_gnd_vias": 447,
+          "est_airwires": 1018,
+          "signal_vias_per_airwire": 0.2,
+          "total_vias_per_airwire": 0.639,
+          "via_in_smd_pad_count": 27,
+          "via_in_small_smd_pad_count": 27,
+          "via_in_epad_count": 12,
+          "return_via_coverage_pct": 54.9,
+          "signal_vias_missing_return": 92,
+          "total_wirelength_mm": 3998.318,
+          "signal_wirelength_mm": 3330.843,
+          "power_wirelength_mm": 667.475,
+          "mst_total_lb_mm": 4801.445,
+          "mst_signal_lb_mm": 3344.983,
+          "detour_ratio_total": 0.833,
+          "detour_ratio_signal": 0.996,
+          "inner_plane_foreign_segs": 133,
+          "inner_plane_foreign_mm": 468.976,
+          "inner_plane_foreign_pct": 11.73,
+          "outer_signal_share_pct": 86.86,
+          "layer_balance_2l": 1.0,
+          "ortho_discipline_2l": 1.0,
+          "tiny_stub_segs": 626,
+          "acute_angle_count": 43,
+          "duplicate_overlap_segs": 4,
+          "parallel_3w_violation_mm": 1057.397,
+          "power_avg_width_mm": 0.291,
+          "signal_avg_width_mm": 0.135,
+          "overlapping_drills": 0,
+          "overlapping_drill_samples": [],
+          "unconnected_count": 0,
+          "power_unconnected": 0,
+          "gnd_unconnected": 0,
+          "drc_errors_total": 15,
+          "geometric_drc_errors": 15,
+          "starved_thermal_errors": 0,
+          "edge_clearance_errors": 3,
+          "drc_errors_by_type": {
+            "shorting_items": 4,
+            "courtyards_overlap": 5,
+            "footprint_type_mismatch": 3,
+            "copper_edge_clearance": 3
+          },
+          "hole_warnings": 0,
+          "dangling_vias": 0,
+          "dangling_tracks": 0,
+          "clean_pass": false,
+          "power_width_ratio": 2.16,
+          "wall_clock_s": null,
+          "speedup_vs_freerouting": null,
+          "e2e_wall_clock_s": null,
+          "e2e_speedup_vs_freerouting": null,
+          "schema_version": "routing_decision.v2"
+        },
+        "scoring": {
+          "pillars": {
+            "q1_completeness_drc": 0.0,
+            "q2_return_path_planes": 6.41,
+            "q3_via_discipline": 7.3,
+            "q4_topology_crosstalk": 8.33,
+            "q5_dfm_yield": 3.0,
+            "q6_power_agility": 9.0
+          },
+          "overall_score": 4.98,
+          "grade": "Blocked / Do Not Fab",
+          "clean_pass": false,
+          "schema_version": "routing_decision.v2",
+          "ee_review_answers": {
+            "q1_completeness_drc": "unconn=0, geo_drc=15, starved_thermal=0, ovlp_drills=0, hole_warns=0, CP=False",
+            "q2_return_path_planes": "inner_foreign=133 segs (11.73% WL), outer_sig=86.86%, gnd_unconn=0, return_via_cov=54.9% (missing=92)",
+            "q3_via_discipline": "sig_vias=204 (0.2/airwire), pwr_gnd_vias=447, via_in_smd=27, via_in_epad=12, dangling_vias=0",
+            "q4_topology_crosstalk": "wl=3998.318mm, detour_sig=0.996x, 3w_exposure=1057.397mm, tiny_stubs=626",
+            "q5_dfm_yield": "acute_<85deg=43, starved_thermal=0, edge_err=3, dup_ovlp=4",
+            "q6_power_agility": "pwr_w_ratio=2.16x (0.291/0.135mm), pwr_unconn=0, wall=Nones, e2e_wall=Nones"
+          },
+          "hard_cap_triggered": true
+        },
+        "routing_only_eval": {
+          "excluded_preexisting_count": 15,
+          "excluded_by_type": {
+            "copper_edge_clearance": 3,
+            "courtyards_overlap": 5,
+            "footprint_type_mismatch": 3,
+            "shorting_items": 4
+          },
+          "routing_score_excl_preexisting": 7.48,
+          "routing_grade_excl_preexisting": "Strong First-Pass Draft",
+          "routing_clean_pass_excl_preexisting": true,
+          "routing_pillars_excl_preexisting": {
+            "q1_completeness_drc": 10.0,
+            "q2_return_path_planes": 6.41,
+            "q3_via_discipline": 7.3,
+            "q4_topology_crosstalk": 8.33,
+            "q5_dfm_yield": 3.0,
+            "q6_power_agility": 9.0
+          }
+        }
+      },
+      "freerouting_v2_6": {
+        "status": "timeout",
+        "timed_out": true,
+        "failed": true,
+        "router_wall_s": 240.005,
+        "e2e_wall_s": 240.659,
+        "timeout_s": 240,
+        "max_passes": 10
+      },
+      "metal_pcb_v4": {
+        "status": "ok",
+        "timed_out": false,
+        "failed": false,
+        "returncode": 0,
+        "router_wall_s": 94.276,
+        "e2e_wall_s": 104.868,
+        "router_meta": {
+          "winning_arm": "split_plane_8",
+          "backend_used": "portfolio_4_metal",
+          "portfolio_arms_run": 4,
+          "metal_batches": 12,
+          "metal_ms": 632.88,
+          "window_opt_windows_tried": 12,
+          "window_opt_accepted": 0,
+          "window_opt_ms": 1930.0,
+          "grid_pitch_nm": 125000,
+          "grid_cells": 1209606,
+          "unrouted_tasks": 49,
+          "total_tasks": 960,
+          "pathfinder_iterations": 13,
+          "repair_rounds": 9,
+          "grid_ms": 389.54,
+          "pathfinder_ms": 35439.84,
+          "repair_polish_ms": 58152.73,
+          "drc_ms": 38.69,
+          "total_ms": 94275.94,
+          "acute_angles_fixed": 22,
+          "vias_pruned_ml": 24,
+          "return_vias_added": 48,
+          "via_in_smd_pad_relocated": 15,
+          "stitch_vias_added": 0,
+          "e2e_exit_code": 0,
+          "e2e_drc_summary": {
+            "unconnected_count": 46,
+            "error_count": 26,
+            "geometric_drc_errors": 23,
+            "starved_thermal_count": 3,
+            "hole_warning_count": 0,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "by_type": {
+              "shorting_items": 1,
+              "clearance": 9,
+              "hole_clearance": 2,
+              "courtyards_overlap": 5,
+              "footprint_type_mismatch": 3,
+              "starved_thermal": 3,
+              "copper_edge_clearance": 3
+            },
+            "clean_pass": false
+          },
+          "overlapping_drills_audit": 0
+        },
+        "eval": {
+          "schema_version": "routing_decision.v2",
+          "label": "metal_pcb_v4",
+          "pcb_path": "/Users/tobi/.t3/projects/kicad-alternative-router/benchmarks/external_corpus/cynthion/out_metal_v4.kicad_pcb",
+          "metrics": {
+            "cu_layers": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "In3.Cu",
+              "In4.Cu",
+              "B.Cu"
+            ],
+            "num_layers": 6,
+            "board_area_mm2": 3152.82,
+            "dominant_plane_nets": {
+              "In1.Cu": "GND",
+              "In4.Cu": "GND",
+              "In3.Cu": "AUX_VBUS_IN",
+              "In2.Cu": "GND"
+            },
+            "total_segs": 4670,
+            "total_vias": 819,
+            "signal_vias": 399,
+            "power_gnd_vias": 420,
+            "est_airwires": 1018,
+            "signal_vias_per_airwire": 0.392,
+            "total_vias_per_airwire": 0.805,
+            "via_in_smd_pad_count": 14,
+            "via_in_small_smd_pad_count": 14,
+            "via_in_epad_count": 0,
+            "return_via_coverage_pct": 68.17,
+            "signal_vias_missing_return": 127,
+            "total_wirelength_mm": 3364.674,
+            "signal_wirelength_mm": 2629.664,
+            "power_wirelength_mm": 735.01,
+            "mst_total_lb_mm": 4801.445,
+            "mst_signal_lb_mm": 3344.983,
+            "detour_ratio_total": 0.701,
+            "detour_ratio_signal": 0.786,
+            "inner_plane_foreign_segs": 290,
+            "inner_plane_foreign_mm": 393.211,
+            "inner_plane_foreign_pct": 11.69,
+            "outer_signal_share_pct": 84.04,
+            "layer_balance_2l": 1.0,
+            "ortho_discipline_2l": 1.0,
+            "tiny_stub_segs": 1467,
+            "acute_angle_count": 63,
+            "duplicate_overlap_segs": 0,
+            "parallel_3w_violation_mm": 27.555,
+            "power_avg_width_mm": 0.127,
+            "signal_avg_width_mm": 0.127,
+            "overlapping_drills": 0,
+            "overlapping_drill_samples": [],
+            "unconnected_count": 46,
+            "power_unconnected": 8,
+            "gnd_unconnected": 4,
+            "drc_errors_total": 26,
+            "geometric_drc_errors": 23,
+            "starved_thermal_errors": 3,
+            "edge_clearance_errors": 3,
+            "drc_errors_by_type": {
+              "clearance": 9,
+              "shorting_items": 1,
+              "hole_clearance": 2,
+              "courtyards_overlap": 5,
+              "footprint_type_mismatch": 3,
+              "starved_thermal": 3,
+              "copper_edge_clearance": 3
+            },
+            "hole_warnings": 0,
+            "dangling_vias": 0,
+            "dangling_tracks": 1,
+            "clean_pass": false,
+            "power_width_ratio": 1.0,
+            "wall_clock_s": 94.276,
+            "speedup_vs_freerouting": null,
+            "e2e_wall_clock_s": 104.868,
+            "e2e_speedup_vs_freerouting": null,
+            "schema_version": "routing_decision.v2"
+          },
+          "scoring": {
+            "pillars": {
+              "q1_completeness_drc": 0.0,
+              "q2_return_path_planes": 2.28,
+              "q3_via_discipline": 8.45,
+              "q4_topology_crosstalk": 8.71,
+              "q5_dfm_yield": 2.25,
+              "q6_power_agility": 2.35
+            },
+            "overall_score": 3.6,
+            "grade": "Blocked / Do Not Fab",
+            "clean_pass": false,
+            "schema_version": "routing_decision.v2",
+            "ee_review_answers": {
+              "q1_completeness_drc": "unconn=46, geo_drc=23, starved_thermal=3, ovlp_drills=0, hole_warns=0, CP=False",
+              "q2_return_path_planes": "inner_foreign=290 segs (11.69% WL), outer_sig=84.04%, gnd_unconn=4, return_via_cov=68.17% (missing=127)",
+              "q3_via_discipline": "sig_vias=399 (0.392/airwire), pwr_gnd_vias=420, via_in_smd=14, via_in_epad=0, dangling_vias=0",
+              "q4_topology_crosstalk": "wl=3364.674mm, detour_sig=0.786x, 3w_exposure=27.555mm, tiny_stubs=1467",
+              "q5_dfm_yield": "acute_<85deg=63, starved_thermal=3, edge_err=3, dup_ovlp=0",
+              "q6_power_agility": "pwr_w_ratio=1.0x (0.127/0.127mm), pwr_unconn=8, wall=94.276s, e2e_wall=104.868s"
+            },
+            "hard_cap_triggered": true
+          },
+          "routing_only_eval": {
+            "excluded_preexisting_count": 11,
+            "excluded_by_type": {
+              "copper_edge_clearance": 3,
+              "courtyards_overlap": 5,
+              "footprint_type_mismatch": 3
+            },
+            "routing_score_excl_preexisting": 3.6,
+            "routing_grade_excl_preexisting": "Blocked / Do Not Fab",
+            "routing_clean_pass_excl_preexisting": false,
+            "routing_pillars_excl_preexisting": {
+              "q1_completeness_drc": 0.0,
+              "q2_return_path_planes": 2.28,
+              "q3_via_discipline": 8.45,
+              "q4_topology_crosstalk": 8.71,
+              "q5_dfm_yield": 2.25,
+              "q6_power_agility": 2.35
+            }
+          }
+        },
+        "drc_vs_orig": {
+          "total_drc_errors": 26,
+          "preexisting_matching_orig": 3,
+          "newly_introduced_drc_errors": 9,
+          "newly_introduced_by_type": {
+            "clearance": 4,
+            "hole_clearance": 2,
+            "shorting_items": 1,
+            "starved_thermal": 2
+          }
+        }
+      },
+      "decisions": {
+        "metal_v4_vs_orig_human": {
+          "schema_version": "routing_decision.v2",
+          "old_label": "orig_human",
+          "new_label": "metal_pcb_v4",
+          "decision": "BLOCKED",
+          "old_score": 4.98,
+          "new_score": 3.6,
+          "score_delta": -1.38,
+          "pillar_deltas": {
+            "q1_completeness_drc": 0.0,
+            "q2_return_path_planes": -4.13,
+            "q3_via_discipline": 1.15,
+            "q4_topology_crosstalk": 0.38,
+            "q5_dfm_yield": -0.75,
+            "q6_power_agility": -6.65
+          },
+          "wins": [
+            "via-in-SMD-pad reduced 27 -> 14",
+            "3W crosstalk exposure reduced 1057.397mm -> 27.555mm"
+          ],
+          "regressions": [
+            "Introduced DRC errors: drc_errors_total increased 15 -> 26; ADOPT_NEW forbidden",
+            "unconnected increased 0 -> 46",
+            "DRC errors increased 15 -> 26",
+            "acute angles increased 43 -> 63"
+          ],
+          "blockers": [
+            "23 geometric DRC errors in new output"
+          ],
+          "recommended_action": "Fix geometric DRC / overlapping drills before using new output."
+        }
+      }
+    }
+  }
+}

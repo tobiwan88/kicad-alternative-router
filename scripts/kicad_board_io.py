@@ -424,6 +424,13 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
             pts = [[int(c.CPoint(i).x), int(c.CPoint(i).y)] for i in range(c.PointCount())]
             if len(pts) < 3:
                 continue
+            holes = []
+            if hasattr(ol, "HoleCount"):
+                for hi in range(ol.HoleCount(oi)):
+                    hc = ol.CHole(oi, hi)
+                    hpts = [[int(hc.CPoint(i).x), int(hc.CPoint(i).y)] for i in range(hc.PointCount())]
+                    if len(hpts) >= 3:
+                        holes.append(hpts)
             for ln in target_layers:
                 zones_out.append(
                     {
@@ -436,6 +443,7 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
                         "min_thickness_nm": min_th,
                         "clearance_nm": clr_nm,
                         "outline_nm": pts,
+                        "holes_nm": holes,
                     }
                 )
     fixed_tracks, fixed_vias = extract_fixed_copper(pcbnew, board, strip_mode)

@@ -1,5 +1,7 @@
 use crate::crosstalk::CrosstalkField;
-use crate::geom::{dist_pt_obb, dist_pt_polygon, dist_pt_polygon_boundary, point_in_polygon};
+use crate::geom::{
+    dist_pt_obb, dist_pt_polygon_boundary, dist_pt_polygon_with_holes, point_in_polygon,
+};
 use crate::ir::{BoardIR, NetId, PadIR, PadShape};
 use rayon::prelude::*;
 
@@ -207,7 +209,7 @@ impl RoutingGrid {
                         let dist = (((xn - cx) as f64).hypot((yn - cy) as f64)) - r as f64;
                         dist.max(0.0)
                     } else {
-                        dist_pt_polygon(xn, yn, &ko.polygon_nm)
+                        dist_pt_polygon_with_holes(xn, yn, &ko.polygon_nm, &ko.holes_nm)
                     };
                     if ko.block_tracks && d <= pad_w as f64 {
                         for l in 0..layers {

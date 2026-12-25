@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>External KiCad Benchmark: Metal PCB v4 vs Freerouting v2.6 vs Human</title>
+<style>
+  :root {
+    --fg: var(--foreground, #111827);
+    --mut: var(--muted-foreground, #6b7280);
+    --brd: var(--border, #d1d5db);
+    --crd: var(--card, #f9fafb);
+    --code: var(--code-background, #f3f4f6);
+    --c-metal: var(--chart-1, var(--primary, #2563eb));
+    --c-fr: var(--chart-2, var(--warning, #d97706));
+    --c-human: var(--chart-3, var(--success, #059669));
+    --c-bad: var(--destructive, #dc2626);
+    --c-info: var(--info, #0284c7);
+    --rad: var(--radius, 8px);
+    --sans: var(--font-sans, system-ui, -apple-system, sans-serif);
+    --mono: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    color: var(--fg);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .wrap { width: 100%; display: flex; flex-direction: column; gap: 14px; }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 600px) {
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .kpi {
+    background: var(--crd);
+    border: 1px solid var(--brd);
+    border-radius: var(--rad);
+    padding: 12px 14px;
+  }
+  .kpi-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--mut);
+    margin-bottom: 4px;
+  }
+  .kpi-val {
+    font-size: 20px;
+    font-weight: 700;
+    font-family: var(--mono);
+    line-height: 1.2;
+  }
+  .kpi-sub { font-size: 11px; color: var(--mut); margin-top: 2px; }
+  .card {
+    background: var(--crd);
+    border: 1px solid var(--brd);
+    border-radius: var(--rad);
+    padding: 14px 16px;
+  }
+  .card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .card-title { font-size: 13px; font-weight: 600; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--mut); }
+  .dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    margin-right: 4px;
+    vertical-align: -1px;
+  }
+  .chart-box { width: 100%; overflow: hidden; }
+  .chart-box svg { display: block; width: 100%; }
+  .tbl-wrap { width: 100%; overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 10.2px;
+    font-family: var(--mono);
+  }
+  th, td {
+    padding: 5px 4px;
+    border-bottom: 1px solid var(--brd);
+    text-align: right;
+    white-space: nowrap;
+  }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) {
+    text-align: left;
+    font-family: var(--sans);
+  }
+  th {
+    font-size: 9.2px;
+    font-weight: 600;
+    color: var(--mut);
+    background: var(--code);
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+  tr:last-child td { border-bottom: none; }
+  .pill {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    font-family: var(--mono);
+    border: 1px solid var(--brd);
+  }
+  .pill-ok { color: var(--c-human); border-color: var(--c-human); }
+  .pill-to { color: var(--c-bad); border-color: var(--c-bad); }
+  .pill-warn { color: var(--c-fr); border-color: var(--c-fr); }
+  .note {
+    font-size: 11.5px;
+    color: var(--mut);
+    line-height: 1.45;
+    margin-top: 6px;
+  }
+  .note strong { color: var(--fg); }
+  .axis-lbl { font-size: 10.5px; fill: var(--mut); font-family: var(--sans); }
+  .val-lbl { font-size: 9.5px; fill: var(--fg); font-family: var(--mono); font-weight: 600; }
+  .to-lbl { font-size: 9px; fill: var(--c-bad); font-family: var(--mono); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kpis">
+    <div class="kpi">
+      <div class="kpi-label">Completed (&le;240s)</div>
+      <div class="kpi-val" style="color:var(--c-metal)">4 / 4</div>
+      <div class="kpi-sub">Freerouting v2.6: 1 / 4 (3 TO)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Olimex Speedup</div>
+      <div class="kpi-val" style="color:var(--c-human)">6.87&times;</div>
+      <div class="kpi-sub">34.1s vs 234.6s (E2E: 6.17&times;)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Ret-Via Coverage</div>
+      <div class="kpi-val" style="color:var(--c-info)">58.0%</div>
+      <div class="kpi-sub">Human: 45.1% (+13.0 pp)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Raw Score (n=4)</div>
+      <div class="kpi-val">4.33</div>
+      <div class="kpi-sub">Human: 4.86 &middot; RO 4.41/7.22</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <div class="card-title">Per-Board Raw Score (routing_decision.v2, 0&ndash;10) &amp; Routing-Only Human Reference</div>
+      <div class="legend">
+        <span><span class="dot" style="background:var(--c-metal)"></span>Metal PCB v4</span>
+        <span><span class="dot" style="background:var(--c-fr)"></span>Freerouting v2.6 (-mp 10)</span>
+        <span><span class="dot" style="background:var(--c-human)"></span>Real Human (raw)</span>
+        <span><span class="dot" style="width:12px;height:0;border-radius:0;border-top:2px dashed var(--c-human);vertical-align:3px"></span>Human (excl. pre-exist)</span>
+      </div>
+    </div>
+    <div class="chart-box">
+      <svg viewBox="0 0 680 225" height="225" role="img" aria-label="Per-board routing_decision.v2 score comparison">
+        <!-- Y-gridlines 0, 2, 4, 6, 8, 10: y=185 - val*15.5 -->
+        <g stroke="var(--brd)" stroke-width="1" opacity="0.65">
+          <line x1="42" y1="185" x2="664" y2="185"/>
+          <line x1="42" y1="154" x2="664" y2="154"/>
+          <line x1="42" y1="123" x2="664" y2="123"/>
+          <line x1="42" y1="92" x2="664" y2="92"/>
+          <line x1="42" y1="61" x2="664" y2="61"/>
+          <line x1="42" y1="30" x2="664" y2="30"/>
+        </g>
+        <g class="axis-lbl" text-anchor="end">
+          <text x="35" y="188">0</text>
+          <text x="35" y="157">2</text>
+          <text x="35" y="126">4</text>
+          <text x="35" y="95">6</text>
+          <text x="35" y="64">8</text>
+          <text x="35" y="33">10</text>
+        </g>
+
+        <!-- Group 1: glasgow_revC3 (x center 120) -->
+        <!-- Metal 5.28 -> h=81.84 y=103.16 | FR TO | Human 5.50 -> h=85.25 y=99.75 | RO 7.61 -> y=67.04 -->
+        <rect x="76" y="103.2" width="26" height="81.8" rx="3" fill="var(--c-metal)"/>
+        <text x="89" y="98" class="val-lbl" text-anchor="middle">5.28</text>
+        <rect x="107" y="167" width="26" height="18" rx="3" fill="none" stroke="var(--c-bad)" stroke-dasharray="3,2"/>
+        <text x="120" y="179" class="to-lbl" text-anchor="middle">TO</text>
+        <rect x="138" y="99.8" width="26" height="85.2" rx="3" fill="var(--c-human)"/>
+        <text x="151" y="95" class="val-lbl" text-anchor="middle">5.50</text>
+        <line x1="136" y1="67.0" x2="166" y2="67.0" stroke="var(--c-human)" stroke-width="2" stroke-dasharray="4,2"/>
+        <text x="151" y="61" class="axis-lbl" text-anchor="middle">7.61</text>
+        <text x="120" y="203" class="axis-lbl" text-anchor="middle" font-weight="600">glasgow_revC3</text>
+        <text x="120" y="216" class="axis-lbl" text-anchor="middle">4L FPGA (1,149 pads)</text>
+
+        <!-- Group 2: buspirate5_rev10a (x center 275) -->
+        <!-- Metal 5.50 -> y=99.75 | FR TO | Human 4.20 -> y=119.90 | RO 6.70 -> y=81.15 -->
+        <rect x="231" y="99.8" width="26" height="85.2" rx="3" fill="var(--c-metal)"/>
+        <text x="244" y="95" class="val-lbl" text-anchor="middle">5.50</text>
+        <rect x="262" y="167" width="26" height="18" rx="3" fill="none" stroke="var(--c-bad)" stroke-dasharray="3,2"/>
+        <text x="275" y="179" class="to-lbl" text-anchor="middle">TO</text>
+        <rect x="293" y="119.9" width="26" height="65.1" rx="3" fill="var(--c-human)"/>
+        <text x="306" y="115" class="val-lbl" text-anchor="middle">4.20</text>
+        <line x1="291" y1="81.2" x2="321" y2="81.2" stroke="var(--c-human)" stroke-width="2" stroke-dasharray="4,2"/>
+        <text x="306" y="75" class="axis-lbl" text-anchor="middle">6.70</text>
+        <text x="275" y="203" class="axis-lbl" text-anchor="middle" font-weight="600">buspirate5_rev10a</text>
+        <text x="275" y="216" class="axis-lbl" text-anchor="middle">4L RP2040 (870 pads)</text>
+
+        <!-- Group 3: olimex_esp32_poe_m2 (x center 430) -->
+        <!-- Metal 2.96 -> y=139.12 | FR 3.13 -> y=136.49 | Human 4.77 -> y=111.07 | RO 7.07 -> y=75.42 -->
+        <rect x="386" y="139.1" width="26" height="45.9" rx="3" fill="var(--c-metal)"/>
+        <text x="399" y="134" class="val-lbl" text-anchor="middle">2.96</text>
+        <rect x="417" y="136.5" width="26" height="48.5" rx="3" fill="var(--c-fr)"/>
+        <text x="430" y="131" class="val-lbl" text-anchor="middle">3.13</text>
+        <rect x="448" y="111.1" width="26" height="73.9" rx="3" fill="var(--c-human)"/>
+        <text x="461" y="106" class="val-lbl" text-anchor="middle">4.77</text>
+        <line x1="446" y1="75.4" x2="476" y2="75.4" stroke="var(--c-human)" stroke-width="2" stroke-dasharray="4,2"/>
+        <text x="461" y="69" class="axis-lbl" text-anchor="middle">7.07</text>
+        <text x="430" y="203" class="axis-lbl" text-anchor="middle" font-weight="600">olimex_esp32_poe</text>
+        <text x="430" y="216" class="axis-lbl" text-anchor="middle">4L ESP32+PoE (603 pads)</text>
+
+        <!-- Group 4: cynthion (x center 585) -->
+        <!-- Metal 3.60 -> y=129.20 | FR TO | Human 4.98 -> y=107.81 | RO 7.48 -> y=69.06 -->
+        <rect x="541" y="129.2" width="26" height="55.8" rx="3" fill="var(--c-metal)"/>
+        <text x="554" y="124" class="val-lbl" text-anchor="middle">3.60</text>
+        <rect x="572" y="167" width="26" height="18" rx="3" fill="none" stroke="var(--c-bad)" stroke-dasharray="3,2"/>
+        <text x="585" y="179" class="to-lbl" text-anchor="middle">TO</text>
+        <rect x="603" y="107.8" width="26" height="77.2" rx="3" fill="var(--c-human)"/>
+        <text x="616" y="103" class="val-lbl" text-anchor="middle">4.98</text>
+        <line x1="601" y1="69.1" x2="631" y2="69.1" stroke="var(--c-human)" stroke-width="2" stroke-dasharray="4,2"/>
+        <text x="616" y="63" class="axis-lbl" text-anchor="middle">7.48</text>
+        <text x="585" y="203" class="axis-lbl" text-anchor="middle" font-weight="600">cynthion</text>
+        <text x="585" y="216" class="axis-lbl" text-anchor="middle">6L ECP5+DRU (1,472 pads)</text>
+      </svg>
+    </div>
+    <div class="note">
+      All 4 boards hit the hard DRC cap (<strong>5.50 max</strong>) in raw KiCad 10 checks because even shipped human layouts contain pre-existing KiCad 7&rarr;10 errors (footprint_type_mismatch, invalid_outline, courtyards_overlap, solder_mask_bridge, shorting_items).
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <div class="card-title">Senior-EE 6-Pillar Average (Q1&ndash;Q6, 0&ndash;10)</div>
+      <div class="legend">
+        <span><span class="dot" style="background:var(--c-metal)"></span>Metal PCB v4 (n=4)</span>
+        <span><span class="dot" style="background:var(--c-fr)"></span>Freerouting v2.6 (n=1)</span>
+        <span><span class="dot" style="background:var(--c-human)"></span>Real Human (n=4)</span>
+      </div>
+    </div>
+    <div class="chart-box">
+      <svg viewBox="0 0 680 198" height="198" role="img" aria-label="Average Q1 to Q6 pillar scores">
+        <!-- Y=160 - val*13.5 -->
+        <g stroke="var(--brd)" stroke-width="1" opacity="0.65">
+          <line x1="42" y1="160" x2="664" y2="160"/>
+          <line x1="42" y1="133" x2="664" y2="133"/>
+          <line x1="42" y1="106" x2="664" y2="106"/>
+          <line x1="42" y1="79" x2="664" y2="79"/>
+          <line x1="42" y1="52" x2="664" y2="52"/>
+          <line x1="42" y1="25" x2="664" y2="25"/>
+        </g>
+        <g class="axis-lbl" text-anchor="end">
+          <text x="35" y="163">0</text>
+          <text x="35" y="136">2</text>
+          <text x="35" y="109">4</text>
+          <text x="35" y="82">6</text>
+          <text x="35" y="55">8</text>
+          <text x="35" y="28">10</text>
+        </g>
+
+        <!-- Q1: M=0.00 FR=0.00 H=0.02 (center 94) -->
+        <rect x="64" y="159" width="18" height="1" fill="var(--c-metal)"/>
+        <rect x="85" y="159" width="18" height="1" fill="var(--c-fr)"/>
+        <rect x="106" y="159" width="18" height="1" fill="var(--c-human)"/>
+        <text x="94" y="153" class="val-lbl" text-anchor="middle">0.0</text>
+        <text x="94" y="178" class="axis-lbl" text-anchor="middle" font-weight="600">Q1</text>
+        <text x="94" y="191" class="axis-lbl" text-anchor="middle">DRC / Open</text>
+
+        <!-- Q2: M=4.20 FR=0.00 H=4.67 (center 197) -->
+        <rect x="167" y="103.3" width="18" height="56.7" rx="2" fill="var(--c-metal)"/>
+        <text x="176" y="99" class="val-lbl" text-anchor="middle">4.2</text>
+        <rect x="188" y="159" width="18" height="1" fill="var(--c-fr)"/>
+        <text x="197" y="154" class="val-lbl" text-anchor="middle">0.0</text>
+        <rect x="209" y="97.0" width="18" height="63.0" rx="2" fill="var(--c-human)"/>
+        <text x="218" y="92" class="val-lbl" text-anchor="middle">4.7</text>
+        <text x="197" y="178" class="axis-lbl" text-anchor="middle" font-weight="600">Q2</text>
+        <text x="197" y="191" class="axis-lbl" text-anchor="middle">Planes/Ret</text>
+
+        <!-- Q3: M=7.89 FR=9.30 H=8.86 (center 300) -->
+        <rect x="270" y="53.5" width="18" height="106.5" rx="2" fill="var(--c-metal)"/>
+        <text x="279" y="49" class="val-lbl" text-anchor="middle">7.9</text>
+        <rect x="291" y="34.5" width="18" height="125.5" rx="2" fill="var(--c-fr)"/>
+        <text x="300" y="30" class="val-lbl" text-anchor="middle">9.3</text>
+        <rect x="312" y="40.4" width="18" height="119.6" rx="2" fill="var(--c-human)"/>
+        <text x="321" y="36" class="val-lbl" text-anchor="middle">8.9</text>
+        <text x="300" y="178" class="axis-lbl" text-anchor="middle" font-weight="600">Q3</text>
+        <text x="300" y="191" class="axis-lbl" text-anchor="middle">Vias / VIP</text>
+
+        <!-- Q4: M=8.95 FR=6.81 H=7.92 (center 403) -->
+        <rect x="373" y="39.2" width="18" height="120.8" rx="2" fill="var(--c-metal)"/>
+        <text x="382" y="35" class="val-lbl" text-anchor="middle">9.0</text>
+        <rect x="394" y="68.1" width="18" height="91.9" rx="2" fill="var(--c-fr)"/>
+        <text x="403" y="63" class="val-lbl" text-anchor="middle">6.8</text>
+        <rect x="415" y="53.1" width="18" height="106.9" rx="2" fill="var(--c-human)"/>
+        <text x="424" y="48" class="val-lbl" text-anchor="middle">7.9</text>
+        <text x="403" y="178" class="axis-lbl" text-anchor="middle" font-weight="600">Q4</text>
+        <text x="403" y="191" class="axis-lbl" text-anchor="middle">Topo / 3W</text>
+
+        <!-- Q5: M=4.08 FR=3.35 H=3.72 (center 506) -->
+        <rect x="476" y="104.9" width="18" height="55.1" rx="2" fill="var(--c-metal)"/>
+        <text x="485" y="100" class="val-lbl" text-anchor="middle">4.1</text>
+        <rect x="497" y="114.8" width="18" height="45.2" rx="2" fill="var(--c-fr)"/>
+        <text x="506" y="110" class="val-lbl" text-anchor="middle">3.4</text>
+        <rect x="518" y="109.8" width="18" height="50.2" rx="2" fill="var(--c-human)"/>
+        <text x="527" y="105" class="val-lbl" text-anchor="middle">3.7</text>
+        <text x="506" y="178" class="axis-lbl" text-anchor="middle" font-weight="600">Q5</text>
+        <text x="506" y="191" class="axis-lbl" text-anchor="middle">DFM Yield</text>
+
+        <!-- Q6: M=4.38 FR=2.15 H=8.75 (center 609) -->
+        <rect x="579" y="100.9" width="18" height="59.1" rx="2" fill="var(--c-metal)"/>
+        <text x="588" y="96" class="val-lbl" text-anchor="middle">4.4</text>
+        <rect x="600" y="131.0" width="18" height="29.0" rx="2" fill="var(--c-fr)"/>
+        <text x="609" y="126" class="val-lbl" text-anchor="middle">2.2</text>
+        <rect x="621" y="41.9" width="18" height="118.1" rx="2" fill="var(--c-human)"/>
+        <text x="630" y="37" class="val-lbl" text-anchor="middle">8.8</text>
+        <text x="609" y="178" class="axis-lbl" text-anchor="middle" font-weight="600">Q6</text>
+        <text x="609" y="191" class="axis-lbl" text-anchor="middle">Pwr / Speed</text>
+      </svg>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <div class="card-title">Full Per-Board Telemetry &amp; Decision API Verdicts</div>
+      <div class="legend"><span>Zero overlapping drills on all 4 Metal v4 boards</span></div>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Board</th>
+            <th>Router</th>
+            <th>Tasks</th>
+            <th>Raw/RO</th>
+            <th>Open</th>
+            <th>DRC (New)</th>
+            <th>VIP</th>
+            <th>Cut</th>
+            <th>Ret</th>
+            <th>3W</th>
+            <th>Rtr/E2E</th>
+            <th>M(wo)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>glasgow</td><td>human</td><td>&mdash;</td><td>5.50/7.61</td><td>0</td><td>4 (&mdash;)</td><td>8/0</td><td>5.7%</td><td>41.8%</td><td>938</td><td>&mdash;</td><td>&mdash;</td>
+          </tr>
+          <tr>
+            <td>glasgow</td><td>freerouting</td><td>&mdash;</td><td><span class="pill pill-to">TIMEOUT</span></td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&gt;240s</td><td>&mdash;</td>
+          </tr>
+          <tr>
+            <td>glasgow</td><td>metal_v4</td><td>732/795</td><td>5.28/5.28</td><td>64</td><td>9 (+4)</td><td>11/0</td><td>6.4%</td><td>49.9%</td><td>71</td><td>50/55s</td><td>9(12/0)</td>
+          </tr>
+          <tr>
+            <td>buspirate5</td><td>human</td><td>&mdash;</td><td>4.20/6.70</td><td>0</td><td>10 (&mdash;)</td><td>0/0</td><td>38.0%</td><td>53.4%</td><td>817</td><td>&mdash;</td><td>&mdash;</td>
+          </tr>
+          <tr>
+            <td>buspirate5</td><td>freerouting</td><td>&mdash;</td><td><span class="pill pill-to">TIMEOUT</span></td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&gt;240s</td><td>&mdash;</td>
+          </tr>
+          <tr>
+            <td>buspirate5</td><td>metal_v4</td><td>609/641</td><td>5.50/5.81</td><td>32</td><td>10(<span class="pill pill-ok">+0</span>)</td><td>4/0</td><td>8.2%</td><td>67.1%</td><td>34</td><td>48/54s</td><td>12(12/0)</td>
+          </tr>
+          <tr>
+            <td>olimex_poe</td><td>human</td><td>&mdash;</td><td>4.77/7.07</td><td>1</td><td>11 (&mdash;)</td><td>2/0</td><td>18.7%</td><td>30.1%</td><td>2040</td><td>&mdash;</td><td>&mdash;</td>
+          </tr>
+          <tr>
+            <td>olimex_poe</td><td>freerouting</td><td>&mdash;</td><td>3.13/3.13</td><td>110</td><td>63(+13)</td><td>0/0</td><td>0.0%</td><td>4.4%</td><td>10</td><td>235/239s</td><td>&mdash;</td>
+          </tr>
+          <tr>
+            <td>olimex_poe</td><td>metal_v4</td><td>325/341</td><td>2.96/2.96</td><td>32</td><td>187(<span class="pill pill-warn">+71</span>)</td><td>0/1</td><td>18.2%</td><td>47.0%</td><td>32</td><td>34/38s</td><td>12(12/0)</td>
+          </tr>
+          <tr>
+            <td>cynthion</td><td>human</td><td>&mdash;</td><td>4.98/7.48</td><td>0</td><td>15 (&mdash;)</td><td>27/12</td><td>11.7%</td><td>54.9%</td><td>1057</td><td>&mdash;</td><td>&mdash;</td>
+          </tr>
+          <tr>
+            <td>cynthion</td><td>freerouting</td><td>&mdash;</td><td><span class="pill pill-to">TIMEOUT</span></td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td><td>&gt;240s</td><td>&mdash;</td>
+          </tr>
+          <tr>
+            <td>cynthion</td><td>metal_v4</td><td>911/960</td><td>3.60/3.60</td><td>46</td><td>26 (+9)</td><td>14/0</td><td>11.7%</td><td>68.2%</td><td>28</td><td>94/105s</td><td>12(12/0)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note">
+      <strong>Decision verdicts:</strong> all 4 Metal v4 runs return <span class="pill pill-to">BLOCKED</span> (hard geometric DRC gate + 32&ndash;64 open nets; <strong>olimex_esp32_poe</strong> accounts for 162 hole_clearance errors vs 628 copper zones). Metal batches fired on 4/4 boards (536&ndash;767 ms GPU time); <strong>window_opt</strong> accepted 0/12 windows on each board.
+    </div>
+  </div>
+</div>
+</body>
+</html>
