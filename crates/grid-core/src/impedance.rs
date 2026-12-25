@@ -304,7 +304,8 @@ pub fn microstrip_z0(w_mm: f64, h_mm: f64, t_mm: f64, er: f64) -> f64 {
     let b = 0.564 * ((er - 0.9) / (er + 3.0)).powf(0.053);
     let ee = (er + 1.0) * 0.5 + (er - 1.0) * 0.5 * (1.0 + 10.0 / u).powf(-a * b);
     let f_u = 6.0 + (2.0 * std::f64::consts::PI - 6.0) * (-(30.666 / u).powf(0.7528)).exp();
-    let z0_air = (376.7303 / (2.0 * std::f64::consts::PI)) * (f_u / u + (1.0 + (2.0 / u).powi(2)).sqrt()).ln();
+    let z0_air = (376.7303 / (2.0 * std::f64::consts::PI))
+        * (f_u / u + (1.0 + (2.0 / u).powi(2)).sqrt()).ln();
     z0_air / ee.sqrt()
 }
 
@@ -451,7 +452,9 @@ fn round_5um(nm: i64) -> i64 {
 
 fn geom_meta(geom: &TransmissionLineGeom) -> (&'static str, f64, f64) {
     match *geom {
-        TransmissionLineGeom::Microstrip { h_nm, er, .. } => ("microstrip", h_nm as f64 / 1000.0, er),
+        TransmissionLineGeom::Microstrip { h_nm, er, .. } => {
+            ("microstrip", h_nm as f64 / 1000.0, er)
+        }
         TransmissionLineGeom::EmbeddedMicrostrip { h_nm, er, .. } => {
             ("embedded_microstrip", h_nm as f64 / 1000.0, er)
         }
@@ -509,6 +512,7 @@ pub fn solve_single_ended_width_nm(
 }
 
 /// Solve edge-coupled differential-pair `(width_nm, gap_nm)` (5 µm grid, clamped).
+#[allow(clippy::too_many_arguments)]
 pub fn solve_diff_pair_nm(
     name: &str,
     layer: &str,
@@ -521,8 +525,8 @@ pub fn solve_diff_pair_nm(
 ) -> ImpedanceSolution {
     let lo_lim = min_w_nm.max(50_000);
     let hi_lim = max_w_nm.max(lo_lim);
-    let gap_nm = round_5um(preferred_gap_nm.unwrap_or(min_gap_nm.max(150_000)))
-        .max(min_gap_nm.max(100_000));
+    let gap_nm =
+        round_5um(preferred_gap_nm.unwrap_or(min_gap_nm.max(150_000))).max(min_gap_nm.max(100_000));
     let mut lo = lo_lim as f64;
     let mut hi = hi_lim as f64;
     for _ in 0..32 {
@@ -582,7 +586,10 @@ mod tests {
         let zb = stripline_z0(0.180, 0.450, 0.120, 0.0152, 4.4);
         assert!((za - zb).abs() < 1e-9, "stripline asymmetry not symmetric");
         // Monotonicity: wider trace => lower Z0.
-        assert!(stripline_z0(0.150, 0.200, 0.200, 0.035, 4.4) > stripline_z0(0.250, 0.200, 0.200, 0.035, 4.4));
+        assert!(
+            stripline_z0(0.150, 0.200, 0.200, 0.035, 4.4)
+                > stripline_z0(0.250, 0.200, 0.200, 0.035, 4.4)
+        );
     }
 
     #[test]
@@ -627,8 +634,14 @@ mod tests {
             100_000,
             1_000_000,
         );
-        assert!(d100.error_ohm.abs() < 2.0, "diff100 error too high: {d100:?}");
-        assert!(d90.width_nm > d100.width_nm, "90 ohm pair must be wider than 100 ohm pair");
+        assert!(
+            d100.error_ohm.abs() < 2.0,
+            "diff100 error too high: {d100:?}"
+        );
+        assert!(
+            d90.width_nm > d100.width_nm,
+            "90 ohm pair must be wider than 100 ohm pair"
+        );
     }
 
     #[test]

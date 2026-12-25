@@ -235,6 +235,96 @@ def heuristic_policy(req: dict[str, Any], provider: str = "sidecar_heuristic") -
     }
 
 
+WINDOW_KIND_RANK = {
+    "open": 0,
+    "starved_thermal": 1,
+    "plane_cut": 2,
+    "crosstalk_3w": 3,
+    "smd_vip": 4,
+    "acute_angle": 5,
+}
+WINDOW_KIND_BASE = {
+    "open": 1000.0,
+    "starved_thermal": 800.0,
+    "plane_cut": 600.0,
+    "crosstalk_3w": 400.0,
+    "smd_vip": 200.0,
+    "acute_angle": 0.0,
+}
+
+
+def window_score(w: dict[str, Any]) -> float:
+    # Mirrors `window_score` in crates/policy-api/src/lib.rs (kind base dominates).
+    return (
+        WINDOW_KIND_BASE.get(str(w.get("kind", "")), -100.0)
+        + float(w.get("priority_hint", 0.0))
+        + min(int(w.get("open_count", 0)), 50) * 0.1
+        + min(int(w.get("thermal_risk", 0)), 50) * 0.1
+        + min(float(w.get("plane_cut_mm", 0.0)), 50.0) * 0.01
+        + min(float(w.get("crosstalk_3w_mm", 0.0)), 50.0) * 0.01
+        + min(int(w.get("cell_count", 0)), 1000) * 0.001
+    )
+
+
+def mlx_linear_rank_scores(windows: list[dict[str, Any]]) -> list[float] | None:
+    """Optional MLX linear weighting hook: returns per-window scores when `mlx.core`
+    is importable, else None (caller falls back to the deterministic heuristic score)."""
+    try:
+        import mlx.core as mx  # type: ignore
+    except Exception:  # noqa: BLE001
+        return None
+    try:
+        feats = mx.array(
+            [
+                [
+                    float(w.get("priority_hint", 0.0)),
+                    float(min(int(w.get("open_count", 0)), 50)),
+                    float(min(int(w.get("thermal_risk", 0)), 50)),
+                    float(min(float(w.get("plane_cut_mm", 0.0)), 50.0)),
+                    float(min(float(w.get("crosstalk_3w_mm", 0.0)), 50.0)),
+                    float(min(int(w.get("cell_count", 0)), 1000)),
+                ]
+                for w in windows
+            ],
+            dtype=mx.float32,
+        )
+        weights = mx.array([10.0, 0.1, 0.1, 0.01, 0.01, 0.001], dtype=mx.float32)
+        linear = (feats * weights).sum(axis=1)
+        bases = mx.array(
+            [WINDOW_KIND_BASE.get(str(w.get("kind", "")), -100.0) for w in windows],
+            dtype=mx.float32,
+        )
+        return [float(v) for v in (bases + linear).tolist()]
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def rank_windows(
+    req: dict[str, Any], provider: str = "sidecar_heuristic", use_mlx_hook: bool = False
+) -> dict[str, Any]:
+    windows = list(req.get("windows", []))
+    scores: list[float] | None = None
+    if use_mlx_hook and windows:
+        scores = mlx_linear_rank_scores(windows)
+    if scores is None or len(scores) != len(windows):
+        scores = [window_score(w) for w in windows]
+
+    def sort_key(item: tuple[int, dict[str, Any], float]) -> tuple[int, float, int]:
+        idx, w, score = item
+        return (
+            WINDOW_KIND_RANK.get(str(w.get("kind", "")), 6),
+            -score,
+            int(w.get("window_id", idx)),
+        )
+
+    ordered = sorted(enumerate(windows), key=lambda it: sort_key((it[0], it[1], scores[it[0]])))  # type: ignore[arg-type]
+    return {
+        "provider": provider,
+        "ordered_window_ids": [int(w.get("window_id", i)) for i, w in ordered],
+        "scores": [float(scores[i]) for i, _w in ordered],
+    }
+
+
 def extract_json_object(text: str) -> dict[str, Any]:
     start = text.find("{")
     end = text.rfind("}")
@@ -327,13 +417,20 @@ def run_server(host: str, port: int, mode: str, model_id: str | None, adapter: s
                 self._send_json(404, {"error": "not found"})
 
         def do_POST(self) -> None:  # noqa: N802
-            if self.path != "/policy":
+            if self.path not in ("/policy", "/rank-windows"):
                 self._send_json(404, {"error": "not found"})
                 return
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length)
             try:
                 req = json.loads(raw.decode("utf-8"))
+                if self.path == "/rank-windows":
+                    if mode == "mlx":
+                        resp = rank_windows(req, provider=f"mlx:{model_id}", use_mlx_hook=True)
+                    else:
+                        resp = rank_windows(req)
+                    self._send_json(200, resp)
+                    return
                 if mode == "heuristic":
                     resp = heuristic_policy(req)
                 else:
@@ -363,7 +460,11 @@ def run_server(host: str, port: int, mode: str, model_id: str | None, adapter: s
             sys.stderr.write(f"[policy-sidecar] {fmt % args}\n")
 
     server = HTTPServer((host, port), Handler)
-    print(f"[policy-sidecar] listening on http://{host}:{port}/policy (mode={mode})", flush=True)
+    print(
+        f"[policy-sidecar] listening on http://{host}:{port}/policy and "
+        f"http://{host}:{port}/rank-windows (mode={mode})",
+        flush=True,
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:

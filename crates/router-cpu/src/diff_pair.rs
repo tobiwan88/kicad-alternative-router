@@ -2,7 +2,7 @@
 
 use drc_check::DrcEngine;
 use grid_core::{
-    CompiledConstraints, CompiledDiffPair, NetId, PadIR, RoutingGrid, SegmentIR, ViaIR, BoardIR,
+    BoardIR, CompiledConstraints, CompiledDiffPair, NetId, PadIR, RoutingGrid, SegmentIR, ViaIR,
 };
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -71,8 +71,68 @@ fn seg_len_nm(s: &SegmentIR) -> f64 {
     ((s.bx_nm - s.ax_nm) as f64).hypot((s.by_nm - s.ay_nm) as f64)
 }
 
+/// Complete-board segments for one net from the live DRC state (which ingests
+/// `board.fixed_segments` at construction), falling back to `fixed_segments`.
+fn net_segments_complete(board: &BoardIR, drc: &DrcEngine, net: NetId) -> Vec<SegmentIR> {
+    let mut v: Vec<SegmentIR> = drc
+        .segs
+        .iter()
+        .flatten()
+        .filter(|s| s.net_id == net)
+        .cloned()
+        .collect();
+    if v.is_empty() {
+        v = board
+            .fixed_segments
+            .iter()
+            .filter(|s| s.net_id == net)
+            .cloned()
+            .collect();
+    }
+    v
+}
+
+/// Fraction of `pos` length lying within `thresh_nm` of a same-layer `neg` segment.
+fn coupled_length_fraction(pos: &[SegmentIR], neg: &[SegmentIR], thresh_nm: f64) -> f64 {
+    let total: f64 = pos.iter().map(seg_len_nm).sum();
+    if total <= 0.0 || neg.is_empty() {
+        return 0.0;
+    }
+    let mut coupled = 0.0f64;
+    for s in pos {
+        let len = seg_len_nm(s);
+        if len <= 0.0 {
+            continue;
+        }
+        let steps = ((len / 50_000.0).ceil() as usize).clamp(1, 4096);
+        let chunk = len / steps as f64;
+        for i in 0..steps {
+            let t = (i as f64 + 0.5) / steps as f64;
+            let px = s.ax_nm as f64 + (s.bx_nm - s.ax_nm) as f64 * t;
+            let py = s.ay_nm as f64 + (s.by_nm - s.ay_nm) as f64 * t;
+            let hit = neg.iter().filter(|n| n.layer_idx == s.layer_idx).any(|n| {
+                grid_core::geom::dist_pt_seg(
+                    px.round() as i64,
+                    py.round() as i64,
+                    n.ax_nm,
+                    n.ay_nm,
+                    n.bx_nm,
+                    n.by_nm,
+                ) <= thresh_nm
+            });
+            if hit {
+                coupled += chunk;
+            }
+        }
+    }
+    (coupled / total).clamp(0.0, 1.0)
+}
+
 /// Find best matching `(p_src, n_src, p_dst, n_dst)` pad quadruple for a 2-pin differential pair.
-fn match_pair_endpoints(board: &BoardIR, dp: &CompiledDiffPair) -> Option<(usize, usize, usize, usize)> {
+fn match_pair_endpoints(
+    board: &BoardIR,
+    dp: &CompiledDiffPair,
+) -> Option<(usize, usize, usize, usize)> {
     let p_pads = &board.net(dp.pos_net).pad_ids;
     let n_pads = &board.net(dp.neg_net).pad_ids;
     if p_pads.len() < 2 || n_pads.len() < 2 {
@@ -88,7 +148,10 @@ fn match_pair_endpoints(board: &BoardIR, dp: &CompiledDiffPair) -> Option<(usize
             .filter(|np| !used_n.contains(np))
             .map(|np| {
                 let pb = &board.pads[*np];
-                (np, ((pa.x_nm - pb.x_nm) as f64).hypot((pa.y_nm - pb.y_nm) as f64))
+                (
+                    np,
+                    ((pa.x_nm - pb.x_nm) as f64).hypot((pa.y_nm - pb.y_nm) as f64),
+                )
             })
             .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(Ordering::Equal))
         {
@@ -143,11 +206,7 @@ fn simplify_collinear_grid(path: &[(usize, usize, usize)]) -> Vec<(usize, usize,
     out
 }
 
-fn offset_polyline_leg(
-    pts: &[(f64, f64)],
-    signed_offset: f64,
-    max_miter: f64,
-) -> Vec<(i64, i64)> {
+fn offset_polyline_leg(pts: &[(f64, f64)], signed_offset: f64, max_miter: f64) -> Vec<(i64, i64)> {
     let n = pts.len();
     if n < 2 {
         return Vec::new();
@@ -200,12 +259,7 @@ fn offset_polyline_leg(
 }
 
 /// Check pad-to-pad electrical connectivity of one generated leg `(segs, vias)`.
-fn leg_connects_pads(
-    segs: &[SegmentIR],
-    vias: &[ViaIR],
-    src_pad: &PadIR,
-    dst_pad: &PadIR,
-) -> bool {
+fn leg_connects_pads(segs: &[SegmentIR], vias: &[ViaIR], src_pad: &PadIR, dst_pad: &PadIR) -> bool {
     let n_s = segs.len();
     let n_v = vias.len();
     let total = 2 + n_s + n_v;
@@ -229,8 +283,16 @@ fn leg_connects_pads(
         if (pad.layer_mask & (1u64 << layer)) == 0 {
             return false;
         }
-        grid_core::geom::dist_pt_obb(x, y, pad.x_nm, pad.y_nm, pad.hx_nm, pad.hy_nm, pad.corner_r_nm, pad.angle_deg)
-            <= r as f64 + tol
+        grid_core::geom::dist_pt_obb(
+            x,
+            y,
+            pad.x_nm,
+            pad.y_nm,
+            pad.hx_nm,
+            pad.hy_nm,
+            pad.corner_r_nm,
+            pad.angle_deg,
+        ) <= r as f64 + tol
     };
     for (pi, pad) in [src_pad, dst_pad].iter().enumerate() {
         for (si, s) in segs.iter().enumerate() {
@@ -256,8 +318,14 @@ fn leg_connects_pads(
                 continue;
             }
             let d = grid_core::geom::dist_seg_seg(
-                segs[i].ax_nm, segs[i].ay_nm, segs[i].bx_nm, segs[i].by_nm,
-                segs[j].ax_nm, segs[j].ay_nm, segs[j].bx_nm, segs[j].by_nm,
+                segs[i].ax_nm,
+                segs[i].ay_nm,
+                segs[i].bx_nm,
+                segs[i].by_nm,
+                segs[j].ax_nm,
+                segs[j].ay_nm,
+                segs[j].bx_nm,
+                segs[j].by_nm,
             );
             if d <= ((segs[i].width_nm + segs[j].width_nm) / 2) as f64 + tol {
                 unite(&mut parent, 2 + i, 2 + j);
@@ -269,7 +337,8 @@ fn leg_connects_pads(
             if s.layer_idx < v.top_layer || s.layer_idx > v.bottom_layer {
                 continue;
             }
-            let d = grid_core::geom::dist_pt_seg(v.x_nm, v.y_nm, s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm);
+            let d =
+                grid_core::geom::dist_pt_seg(v.x_nm, v.y_nm, s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm);
             if d <= (v.diameter_nm / 2 + s.width_nm / 2) as f64 + tol {
                 unite(&mut parent, 2 + n_s + vi, 2 + si);
             }
@@ -277,6 +346,8 @@ fn leg_connects_pads(
     }
     find(&mut parent, 0) == find(&mut parent, 1)
 }
+
+type CoupledPairGeometry = (Vec<SegmentIR>, Vec<ViaIR>, Vec<SegmentIR>, Vec<ViaIR>);
 
 /// Expand a simplified 3D centerline into matched parallel `P` and `N` segments & vias.
 /// Preserves EVERY layer transition including start-pad and end-pad boundary vias!
@@ -290,7 +361,7 @@ fn expand_centerline_to_pair(
     n_src: &PadIR,
     p_dst: &PadIR,
     n_dst: &PadIR,
-) -> Option<(Vec<SegmentIR>, Vec<ViaIR>, Vec<SegmentIR>, Vec<ViaIR>)> {
+) -> Option<CoupledPairGeometry> {
     let simp = simplify_collinear_grid(raw_path);
     if simp.len() < 2 {
         return None;
@@ -314,10 +385,8 @@ fn expand_centerline_to_pair(
     runs.push((cur_layer, cur_pts));
 
     // Only keep multi-point runs for parallel offset geometry, remembering start/end layers explicitly.
-    let multi_runs: Vec<(usize, Vec<(f64, f64)>)> = runs
-        .into_iter()
-        .filter(|(_, pts)| pts.len() >= 2)
-        .collect();
+    let multi_runs: Vec<(usize, Vec<(f64, f64)>)> =
+        runs.into_iter().filter(|(_, pts)| pts.len() >= 2).collect();
     if multi_runs.is_empty() {
         return None;
     }
@@ -327,7 +396,8 @@ fn expand_centerline_to_pair(
     let dy0 = first_run.1[1].1 - first_run.1[0].1;
     let len0 = dx0.hypot(dy0).max(1.0);
     let n0 = (-dy0 / len0, dx0 / len0);
-    let dot_start = (p_src.x_nm - n_src.x_nm) as f64 * n0.0 + (p_src.y_nm - n_src.y_nm) as f64 * n0.1;
+    let dot_start =
+        (p_src.x_nm - n_src.x_nm) as f64 * n0.0 + (p_src.y_nm - n_src.y_nm) as f64 * n0.1;
     let polarity = if dot_start >= 0.0 { 1.0 } else { -1.0 };
 
     let last_run = multi_runs.last()?;
@@ -346,8 +416,14 @@ fn expand_centerline_to_pair(
     let half_pitch = ((dp.width_nm + dp.gap_nm) as f64) * 0.5;
     let max_miter = half_pitch * 2.0;
 
-    let vd_p = &board.via_defs[board.net(dp.pos_net).via_def_idx.min(board.via_defs.len() - 1)];
-    let vd_n = &board.via_defs[board.net(dp.neg_net).via_def_idx.min(board.via_defs.len() - 1)];
+    let vd_p = &board.via_defs[board
+        .net(dp.pos_net)
+        .via_def_idx
+        .min(board.via_defs.len() - 1)];
+    let vd_n = &board.via_defs[board
+        .net(dp.neg_net)
+        .via_def_idx
+        .min(board.via_defs.len() - 1)];
     let via_clr = board.pair_clearance_nm(dp.pos_net, dp.neg_net);
     let via_hh = board.rules.min_hole_to_hole_nm;
     let via_offset = ((vd_p.diameter_nm / 2 + vd_n.diameter_nm / 2 + via_clr)
@@ -369,8 +445,14 @@ fn expand_centerline_to_pair(
         let d = dx.hypot(dy).max(1.0);
         let ux = dx / d;
         let uy = dy / d;
-        let vp = ((vx + ux * via_offset).round() as i64, (vy + uy * via_offset).round() as i64);
-        let vn = ((vx - ux * via_offset).round() as i64, (vy - uy * via_offset).round() as i64);
+        let vp = (
+            (vx + ux * via_offset).round() as i64,
+            (vy + uy * via_offset).round() as i64,
+        );
+        let vn = (
+            (vx - ux * via_offset).round() as i64,
+            (vy - uy * via_offset).round() as i64,
+        );
         p_vias.push(ViaIR {
             net_id: dp.pos_net,
             x_nm: vp.0,
@@ -652,12 +734,30 @@ fn astar_centerline(
     let bundle_half = dp.width_nm + dp.gap_nm / 2;
     let extra_cells = ((bundle_half + grid.pitch_nm - 1) / grid.pitch_nm).max(1) as usize;
 
+    // `dp.allowed_layer_mask` forbids mid-span routing on other layers, but a
+    // stripline pair must still *start* on its (outer) pad layer and escape via
+    // a boundary via at the exact start/goal cell onto an allowed layer.
+    let dp_allowed_mask = if dp.allowed_layer_mask == 0 {
+        u64::MAX
+    } else {
+        dp.allowed_layer_mask
+    };
+    let dp_layer_allowed = |l: usize| (dp_allowed_mask & (1u64 << l)) != 0;
+    let endpoint_layer_at = |l: usize, x: usize, y: usize| -> bool {
+        ((start_layer_mask & (1u64 << l)) != 0 && x == sx && y == sy)
+            || ((goal_layer_mask & (1u64 << l)) != 0 && x == tx && y == ty)
+    };
+
     for l in 0..grid.layers {
         if (start_layer_mask & (1u64 << l)) == 0 {
             continue;
         }
-        if !constraints.is_layer_allowed(dp.pos_net, l)
-            || !constraints.is_layer_allowed(dp.neg_net, l)
+        // Endpoint (pad-layer) seeds are exempt from the dp/net allowed-layer
+        // restriction: they exist only so the search can via onto an allowed
+        // layer at the start cell (see via-transition guard below).
+        if !endpoint_layer_at(l, sx, sy)
+            && (!constraints.is_layer_allowed(dp.pos_net, l)
+                || !constraints.is_layer_allowed(dp.neg_net, l))
         {
             continue;
         }
@@ -681,12 +781,23 @@ fn astar_centerline(
     let pad_owner_n = &grid.profile_pad_owner[pi_n];
 
     let cell_ok = |x: usize, y: usize, l: usize| -> bool {
-        if grid.is_blocked(x, y, l) || banned.contains(&(x, y, l)) || pair_occ.contains(&(x, y, l)) {
+        if grid.is_blocked(x, y, l) || banned.contains(&(x, y, l)) || pair_occ.contains(&(x, y, l))
+        {
             return false;
         }
         let dist_start = x.abs_diff(sx).max(y.abs_diff(sy));
         let dist_goal = x.abs_diff(tx).max(y.abs_diff(ty));
         if dist_start <= extra_cells + 3 || dist_goal <= extra_cells + 3 {
+            // Endpoint cells exempt only this pair's own pads from the bundle
+            // radius check; foreign pads (or blocked-for-all cells) still fail.
+            let idx = grid.cell_idx(x, y, l);
+            let po_p = pad_owner_p[idx];
+            let po_n = pad_owner_n[idx];
+            if (po_p != 0 && po_p != dp.pos_net && po_p != dp.neg_net)
+                || (po_n != 0 && po_n != dp.pos_net && po_n != dp.neg_net)
+            {
+                return false;
+            }
             return true;
         }
         let idx = grid.cell_idx(x, y, l);
@@ -715,7 +826,10 @@ fn astar_centerline(
                 }
                 let nidx = grid.cell_idx(nxu, nyu, l);
                 let p2 = pad_owner_p[nidx];
-                if p2 != 0 && p2 != dp.pos_net && p2 != dp.neg_net {
+                let n2 = pad_owner_n[nidx];
+                if (p2 != 0 && p2 != dp.pos_net && p2 != dp.neg_net)
+                    || (n2 != 0 && n2 != dp.pos_net && n2 != dp.neg_net)
+                {
                     return false;
                 }
             }
@@ -754,7 +868,14 @@ fn astar_centerline(
             return Some(rev);
         }
 
+        // Mid-span routing on a layer outside `dp.allowed_layer_mask` is
+        // forbidden: endpoint (pad) layers may only be entered/left by a via
+        // at the exact start/goal cell, never trodden in-plane. Break out on
+        // the first step, leaving the via expansion below unaffected.
         for (dir_i, &(dx, dy, base_step)) in DIRS_8.iter().enumerate() {
+            if !dp_layer_allowed(l) {
+                break;
+            }
             let nx = x as i32 + dx;
             let ny = y as i32 + dy;
             if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
@@ -776,7 +897,11 @@ fn astar_centerline(
                 step += 28;
             }
             let p_owner = grid.plane_net[nidx];
-            if p_owner != 0 && p_owner != dp.pos_net && p_owner != dp.neg_net && board.layers[l].is_power_plane {
+            if p_owner != 0
+                && p_owner != dp.pos_net
+                && p_owner != dp.neg_net
+                && board.layers[l].is_power_plane
+            {
                 step += base_step * constraints.layer_foreign_mult[l].max(6);
             }
             let ng = cur.g.saturating_add(step);
@@ -799,8 +924,17 @@ fn astar_centerline(
                 if nl == l {
                     continue;
                 }
-                if !constraints.is_layer_allowed(dp.pos_net, nl)
-                    || !constraints.is_layer_allowed(dp.neg_net, nl)
+                // Entering a non-allowed (pad) layer is only the boundary-via
+                // escape/return at the exact start/goal cell; entering an
+                // allowed layer from the pad layer there is the stripline
+                // transition. Mid-span vias onto disallowed layers are barred.
+                let at_endpoint = endpoint_layer_at(nl, x, y);
+                if !dp_layer_allowed(nl) && !at_endpoint {
+                    continue;
+                }
+                if !at_endpoint
+                    && (!constraints.is_layer_allowed(dp.pos_net, nl)
+                        || !constraints.is_layer_allowed(dp.neg_net, nl))
                 {
                     continue;
                 }
@@ -864,18 +998,44 @@ pub fn route_diff_pairs(
         if p_conn && n_conn {
             joined_edges.push((dp.pos_net, p_src_id, p_dst_id));
             joined_edges.push((dp.neg_net, n_src_id, n_dst_id));
+            // Honest reporting for preserved fixed copper: real complete-board
+            // lengths, real skew, and coupling measured on same-layer segments
+            // (never equating mere connectivity with a coupled pair).
+            let pos_segs = net_segments_complete(board, drc, dp.pos_net);
+            let neg_segs = net_segments_complete(board, drc, dp.neg_net);
+            let plen_nm: f64 = pos_segs.iter().map(seg_len_nm).sum();
+            let nlen_nm: f64 = neg_segs.iter().map(seg_len_nm).sum();
+            let thresh_nm = (dp.width_nm + dp.gap_nm + 150_000) as f64;
+            let coupled = coupled_length_fraction(&pos_segs, &neg_segs, thresh_nm) >= 0.5;
+            let mut vias_per_leg = drc
+                .vias
+                .iter()
+                .flatten()
+                .filter(|v| v.net_id == dp.pos_net)
+                .count();
+            if vias_per_leg == 0 {
+                vias_per_leg = board
+                    .fixed_vias
+                    .iter()
+                    .filter(|v| v.net_id == dp.pos_net)
+                    .count();
+            }
             results.push(DiffPairResult {
                 name: dp.name.clone(),
                 pos_net: pos_name,
                 neg_net: neg_name,
-                coupled: true,
+                coupled,
                 width_um: dp.width_nm as f64 / 1000.0,
                 gap_um: dp.gap_nm as f64 / 1000.0,
-                pos_len_mm: 0.0,
-                neg_len_mm: 0.0,
-                skew_mm: 0.0,
-                vias_per_leg: 0,
-                note: Some("preserved from fixed copper".into()),
+                pos_len_mm: ((plen_nm / 1e6) * 1000.0).round() / 1000.0,
+                neg_len_mm: ((nlen_nm / 1e6) * 1000.0).round() / 1000.0,
+                skew_mm: (((plen_nm - nlen_nm).abs() / 1e6) * 1000.0).round() / 1000.0,
+                vias_per_leg,
+                note: Some(if coupled {
+                    "preserved from fixed copper".into()
+                } else {
+                    "preserved from fixed copper (not coupled)".into()
+                }),
             });
             continue;
         }
@@ -891,7 +1051,10 @@ pub fn route_diff_pairs(
                 neg_len_mm: 0.0,
                 skew_mm: 0.0,
                 vias_per_leg: 0,
-                note: Some("one leg already routed in fixed copper; routing remaining leg single-ended".into()),
+                note: Some(
+                    "one leg already routed in fixed copper; routing remaining leg single-ended"
+                        .into(),
+                ),
             });
             continue;
         }
@@ -903,8 +1066,20 @@ pub fn route_diff_pairs(
 
         let s_mid = ((p_src.x_nm + n_src.x_nm) / 2, (p_src.y_nm + n_src.y_nm) / 2);
         let t_mid = ((p_dst.x_nm + n_dst.x_nm) / 2, (p_dst.y_nm + n_dst.y_nm) / 2);
-        let start_mask = (p_src.layer_mask & n_src.layer_mask) & dp.allowed_layer_mask;
-        let goal_mask = (p_dst.layer_mask & n_dst.layer_mask) & dp.allowed_layer_mask;
+        // Stripline pairs: pads on outer copper, routing restricted to inner
+        // layers. Fall back to the pad mask so A* can start/goal on the pad
+        // layer and the expansion emits coupled boundary vias onto the
+        // allowed layer(s); mid-span routing stays on allowed layers.
+        let start_pad_mask = p_src.layer_mask & n_src.layer_mask;
+        let goal_pad_mask = p_dst.layer_mask & n_dst.layer_mask;
+        let mut start_mask = start_pad_mask & dp.allowed_layer_mask;
+        if start_mask == 0 {
+            start_mask = start_pad_mask;
+        }
+        let mut goal_mask = goal_pad_mask & dp.allowed_layer_mask;
+        if goal_mask == 0 {
+            goal_mask = goal_pad_mask;
+        }
 
         // Inset start/goal slightly along channel direction so offset expansion stays cleanly outside pad pairs.
         let chx = (t_mid.0 - s_mid.0) as f64;
@@ -946,7 +1121,14 @@ pub fn route_diff_pairs(
                     break;
                 };
                 let Some((p_segs, p_vias, n_segs, n_vias)) = expand_centerline_to_pair(
-                    board, grid, dp, &centerline, p_src, n_src, p_dst, n_dst,
+                    board,
+                    grid,
+                    dp,
+                    &centerline,
+                    p_src,
+                    n_src,
+                    p_dst,
+                    n_dst,
                 ) else {
                     last_note = "pin polarity mismatch or degenerate centerline".into();
                     break;
@@ -961,7 +1143,11 @@ pub fn route_diff_pairs(
                 for s in &p_segs {
                     if !drc.is_segment_legal(s, None) {
                         ok = false;
-                        fail_pt = Some(((s.ax_nm + s.bx_nm) / 2, (s.ay_nm + s.by_nm) / 2, Some(s.layer_idx)));
+                        fail_pt = Some((
+                            (s.ax_nm + s.bx_nm) / 2,
+                            (s.ay_nm + s.by_nm) / 2,
+                            Some(s.layer_idx),
+                        ));
                         break;
                     }
                     added_s.push(drc.add_segment(s.clone()));
@@ -980,7 +1166,11 @@ pub fn route_diff_pairs(
                     for s in &n_segs {
                         if !drc.is_segment_legal(s, None) {
                             ok = false;
-                            fail_pt = Some(((s.ax_nm + s.bx_nm) / 2, (s.ay_nm + s.by_nm) / 2, Some(s.layer_idx)));
+                            fail_pt = Some((
+                                (s.ax_nm + s.bx_nm) / 2,
+                                (s.ay_nm + s.by_nm) / 2,
+                                Some(s.layer_idx),
+                            ));
                             break;
                         }
                         added_s.push(drc.add_segment(s.clone()));
@@ -1022,7 +1212,11 @@ pub fn route_diff_pairs(
                                 banned.insert((cx, cy, l));
                             }
                         }
-                        last_note = format!("DRC blocked near ({:.2}, {:.2}) mm", fx as f64 / 1e6, fy as f64 / 1e6);
+                        last_note = format!(
+                            "DRC blocked near ({:.2}, {:.2}) mm",
+                            fx as f64 / 1e6,
+                            fy as f64 / 1e6
+                        );
                     } else {
                         break;
                     }
@@ -1065,4 +1259,164 @@ pub fn route_diff_pairs(
     }
 
     (results, joined_edges)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dsn_ses_io::dsn::DsnViaDef;
+    use grid_core::{DesignRules, LayerIR, NetClassIR, NetIR, PadShape, StackupIR};
+    use std::collections::HashMap;
+
+    #[test]
+    fn stripline_pair_from_outer_smd_pads_routes_coupled_on_inner_layer() {
+        let layer_names = ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"];
+        let mk_pad = |id: usize, net_id: NetId, x_nm: i64, y_nm: i64| PadIR {
+            id,
+            reference: "U1".into(),
+            pad_num: format!("{}", id),
+            net_id,
+            x_nm,
+            y_nm,
+            layer_mask: 1, // F.Cu SMD only
+            shape: PadShape::Circle,
+            hx_nm: 300_000,
+            hy_nm: 300_000,
+            corner_r_nm: 300_000,
+            angle_deg: 0.0,
+            is_through_hole: false,
+            drill_nm: 0,
+            bound_r_nm: 300_000,
+        };
+        let board = BoardIR {
+            name: "stripline_test".into(),
+            layers: layer_names
+                .iter()
+                .enumerate()
+                .map(|(index, &name)| LayerIR {
+                    index,
+                    name: name.into(),
+                    is_power_plane: false,
+                })
+                .collect(),
+            outline_nm: vec![
+                (0, 0),
+                (30_000_000, 0),
+                (30_000_000, 20_000_000),
+                (0, 20_000_000),
+            ],
+            bbox_nm: (0, 0, 30_000_000, 20_000_000),
+            rules: DesignRules {
+                default_track_width_nm: 150_000,
+                min_track_width_nm: 150_000,
+                min_clearance_nm: 150_000,
+                min_copper_edge_clearance_nm: 300_000,
+                ..Default::default()
+            },
+            netclasses: vec![NetClassIR {
+                id: 0,
+                name: "Default".into(),
+                width_nm: 150_000,
+                clearance_nm: 150_000,
+                via_def_idx: 0,
+            }],
+            nets: vec![
+                NetIR {
+                    id: 1,
+                    name: "USB_DP".into(),
+                    class_id: 0,
+                    width_nm: 150_000,
+                    clearance_nm: 150_000,
+                    via_def_idx: 0,
+                    pad_ids: vec![0, 2],
+                },
+                NetIR {
+                    id: 2,
+                    name: "USB_DN".into(),
+                    class_id: 0,
+                    width_nm: 150_000,
+                    clearance_nm: 150_000,
+                    via_def_idx: 0,
+                    pad_ids: vec![1, 3],
+                },
+            ],
+            pads: vec![
+                mk_pad(0, 1, 2_000_000, 10_750_000),
+                mk_pad(1, 2, 2_000_000, 9_250_000),
+                mk_pad(2, 1, 18_000_000, 10_750_000),
+                mk_pad(3, 2, 18_000_000, 9_250_000),
+            ],
+            keepouts: vec![],
+            planes: vec![],
+            via_defs: vec![DsnViaDef {
+                name: "V".into(),
+                diameter_nm: 500_000,
+                drill_nm: 300_000,
+                layers: layer_names.iter().map(|s| s.to_string()).collect(),
+            }],
+            dominant_inner_plane_net: vec![None; 4],
+            ref_pad_pair_clearance_nm: HashMap::new(),
+            stackup: StackupIR::default_fr4(
+                &layer_names
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect::<Vec<_>>(),
+            ),
+            fixed_segments: vec![],
+            fixed_vias: vec![],
+        };
+        let grid = RoutingGrid::build(&board, 125_000);
+        let mut constraints = CompiledConstraints::empty(&board);
+        constraints.active = true;
+        constraints.diff_pairs = vec![CompiledDiffPair {
+            name: "USB".into(),
+            pos_net: 1,
+            neg_net: 2,
+            width_nm: 150_000,
+            gap_nm: 150_000,
+            max_skew_nm: 250_000,
+            allowed_layer_mask: 1u64 << 2, // In2.Cu stripline only
+            preferred_layer_mask: 1u64 << 2,
+        }];
+        let mut drc = DrcEngine::new(&board);
+        let (results, joined) =
+            route_diff_pairs(&board, &grid, &mut drc, &constraints, |_, _, _| false, 100);
+        assert_eq!(results.len(), 1, "results: {:?}", results);
+        let r = &results[0];
+        assert!(r.coupled, "stripline pair must route coupled: {:?}", r);
+        assert!(
+            r.pos_len_mm > 10.0 && r.neg_len_mm > 10.0,
+            "valid lengths expected: {:?}",
+            r
+        );
+        assert!(r.skew_mm <= 0.25, "skew must be within limit: {:?}", r);
+        assert!(
+            r.vias_per_leg >= 2,
+            "boundary via pair at each end expected: {:?}",
+            r
+        );
+        assert_eq!(joined.len(), 2, "both pad edges joined: {:?}", joined);
+        // The bulk of each leg must sit on In2.Cu (layer 2), with only short
+        // F.Cu stubs from the SMD pads to the boundary vias.
+        for net in [1u32, 2u32] {
+            let in2_len: f64 = drc
+                .segs
+                .iter()
+                .flatten()
+                .filter(|s| s.net_id == net && s.layer_idx == 2)
+                .map(seg_len_nm)
+                .sum();
+            assert!(
+                in2_len > 10_000_000.0,
+                "net {} In2.Cu length {} nm too short",
+                net,
+                in2_len
+            );
+        }
+        let viols = drc.check_all();
+        assert!(
+            viols.is_empty(),
+            "stripline routing must be DRC clean: {:?}",
+            viols
+        );
+    }
 }

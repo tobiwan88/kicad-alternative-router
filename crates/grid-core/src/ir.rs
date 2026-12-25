@@ -1,8 +1,8 @@
 use crate::constraints::{compile_constraints, CompiledConstraints, RoutingConstraints};
 use crate::geom::{point_in_polygon, polygon_bbox};
 use crate::impedance::{StackupIR, StackupLayer};
-use dsn_ses_io::dsn::{transform_image_point, DsnDesign, DsnShapeGeom, DsnViaDef};
 use dsn_ses_io::dru::DruRules;
+use dsn_ses_io::dsn::{transform_image_point, DsnDesign, DsnShapeGeom, DsnViaDef};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -281,48 +281,6 @@ fn parse_roundrect_radius_nm(name: &str) -> Option<i64> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use dsn_ses_io::parse_dsn;
-    use std::path::Path;
-
-    #[test]
-    fn roundrect_radius_parses_kicad_names() {
-        assert_eq!(parse_roundrect_radius_nm("RoundRect[T]Pad_600x400_100_um"), Some(100_000));
-        assert_eq!(parse_roundrect_radius_nm("RoundRectPad_1000x1000_250.5_um"), Some(250_500));
-        assert_eq!(
-            parse_roundrect_radius_nm("RoundRect[T]Pad_500.000000x515.000000_75.285000_um_0.000000_0"),
-            Some(75_285)
-        );
-        assert_eq!(parse_roundrect_radius_nm("Rect[T]Pad_600x400_um"), None);
-    }
-
-    #[test]
-    fn dsn_only_filters_copper_pour_keepout_covering_active_pads() {
-        let p = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../benchmarks/local_boards/crabby_face/unrouted.dsn");
-        if !p.exists() {
-            return;
-        }
-        let s = std::fs::read_to_string(p).unwrap();
-        let dsn = parse_dsn(&s).unwrap();
-        let board = BoardIR::from_dsn(&dsn, None, None);
-        let u1_a1 = board
-            .pads
-            .iter()
-            .find(|pad| pad.reference == "U1" && pad.pad_num == "A1")
-            .expect("U1:A1 pad must exist");
-        let f_cu_bit = 1u64 << 0;
-        let blocked = board.keepouts.iter().any(|ko| {
-            ko.block_tracks
-                && (ko.layer_mask & f_cu_bit) != 0
-                && point_in_polygon(u1_a1.x_nm, u1_a1.y_nm, &ko.polygon_nm)
-        });
-        assert!(!blocked, "U1:A1 must not be inside any block_tracks keepout in DSN-only mode");
-    }
-}
-
 fn shoelace_area(poly: &[(i64, i64)]) -> f64 {
     let n = poly.len();
     if n < 3 {
@@ -338,11 +296,7 @@ fn shoelace_area(poly: &[(i64, i64)]) -> f64 {
 }
 
 impl BoardIR {
-    pub fn from_dsn(
-        dsn: &DsnDesign,
-        meta: Option<&BoardMetaJson>,
-        dru: Option<&DruRules>,
-    ) -> Self {
+    pub fn from_dsn(dsn: &DsnDesign, meta: Option<&BoardMetaJson>, dru: Option<&DruRules>) -> Self {
         Self::from_dsn_with_wiring(dsn, meta, dru, false)
     }
 
@@ -519,7 +473,8 @@ impl BoardIR {
         let mut pads = Vec::new();
         if let Some(m) = meta {
             for mp in &m.pads {
-                let nid = get_or_create_net(&mp.net_name, &mut net_name_to_id, &mut nets, &netclasses);
+                let nid =
+                    get_or_create_net(&mp.net_name, &mut net_name_to_id, &mut nets, &netclasses);
                 let mut lmask = 0u64;
                 for ln in &mp.layer_names {
                     if let Some(&li) = layer_idx_map.get(ln.as_str()) {
@@ -578,7 +533,9 @@ impl BoardIR {
                 }
             }
             for pl in &dsn.placements {
-                let Some(img) = dsn.images.get(&pl.component) else { continue };
+                let Some(img) = dsn.images.get(&pl.component) else {
+                    continue;
+                };
                 for pin in &img.pins {
                     let (bx, by) = transform_image_point(pin.x_nm, pin.y_nm, pl);
                     let nid = pin_to_net
@@ -617,7 +574,12 @@ impl BoardIR {
                                     shape = PadShape::Circle;
                                     corner_r = hx;
                                 }
-                                DsnShapeGeom::Rect { x0_nm, y0_nm, x1_nm, y1_nm } => {
+                                DsnShapeGeom::Rect {
+                                    x0_nm,
+                                    y0_nm,
+                                    x1_nm,
+                                    y1_nm,
+                                } => {
                                     hx = (x1_nm - x0_nm) / 2;
                                     hy = (y1_nm - y0_nm) / 2;
                                     shape = PadShape::Obb;
@@ -638,7 +600,10 @@ impl BoardIR {
                                         parsed_rr.unwrap_or(0).min(hx).min(hy)
                                     };
                                 }
-                                DsnShapeGeom::Path { width_nm, points_nm } => {
+                                DsnShapeGeom::Path {
+                                    width_nm,
+                                    points_nm,
+                                } => {
                                     let (x0, y0, x1, y1) = polygon_bbox(points_nm);
                                     hx = (x1 - x0 + width_nm) / 2;
                                     hy = (y1 - y0 + width_nm) / 2;
@@ -675,7 +640,11 @@ impl BoardIR {
                         shape,
                         hx_nm: hx,
                         hy_nm: hy,
-                        corner_r_nm: if shape == PadShape::Circle { hx } else { corner_r },
+                        corner_r_nm: if shape == PadShape::Circle {
+                            hx
+                        } else {
+                            corner_r
+                        },
                         angle_deg,
                         is_through_hole: is_th,
                         drill_nm: drill,
@@ -711,7 +680,9 @@ impl BoardIR {
                     continue;
                 }
                 let poly: Vec<(i64, i64)> = z.outline_nm.iter().map(|p| (p[0], p[1])).collect();
-                let Some(&li) = layer_idx_map.get(z.layer.as_str()) else { continue };
+                let Some(&li) = layer_idx_map.get(z.layer.as_str()) else {
+                    continue;
+                };
                 let bb = polygon_bbox(&poly);
                 if z.is_keepout {
                     if z.do_not_allow_tracks || z.do_not_allow_vias {
@@ -726,7 +697,8 @@ impl BoardIR {
                         });
                     }
                 } else if !z.net_name.is_empty() {
-                    let nid = get_or_create_net(&z.net_name, &mut net_name_to_id, &mut nets, &netclasses);
+                    let nid =
+                        get_or_create_net(&z.net_name, &mut net_name_to_id, &mut nets, &netclasses);
                     let area = shoelace_area(&poly);
                     let is_inner = li > 0 && li + 1 < num_layers;
                     planes.push(PlaneIR {
@@ -742,7 +714,11 @@ impl BoardIR {
                 }
             }
             // Interior board cutouts (Edge.Cuts holes) become all-layer keepouts.
-            let all_mask = if num_layers >= 64 { u64::MAX } else { (1u64 << num_layers) - 1 };
+            let all_mask = if num_layers >= 64 {
+                u64::MAX
+            } else {
+                (1u64 << num_layers) - 1
+            };
             for hole in &m.holes_nm {
                 if hole.len() < 3 {
                     continue;
@@ -761,7 +737,9 @@ impl BoardIR {
             }
         } else {
             for dk in &dsn.keepouts {
-                let Some(&li) = layer_idx_map.get(dk.layer.as_str()) else { continue };
+                let Some(&li) = layer_idx_map.get(dk.layer.as_str()) else {
+                    continue;
+                };
                 let block_tracks = dk.kind == "keepout" || dk.kind == "wire_keepout";
                 let block_vias = dk.kind == "keepout" || dk.kind == "via_keepout";
                 let circle = dk.circle.map(|(cx, cy, d)| (cx, cy, d / 2));
@@ -793,8 +771,11 @@ impl BoardIR {
                 });
             }
             for dp in &dsn.planes {
-                let Some(&li) = layer_idx_map.get(dp.layer.as_str()) else { continue };
-                let nid = get_or_create_net(&dp.net_name, &mut net_name_to_id, &mut nets, &netclasses);
+                let Some(&li) = layer_idx_map.get(dp.layer.as_str()) else {
+                    continue;
+                };
+                let nid =
+                    get_or_create_net(&dp.net_name, &mut net_name_to_id, &mut nets, &netclasses);
                 let area = shoelace_area(&dp.polygon_nm);
                 let bb = polygon_bbox(&dp.polygon_nm);
                 planes.push(PlaneIR {
@@ -812,7 +793,9 @@ impl BoardIR {
 
         // Also transform footprint image-local keepouts (e.g. antenna / mounting-hole keepouts!)
         for pl in &dsn.placements {
-            let Some(img) = dsn.images.get(&pl.component) else { continue };
+            let Some(img) = dsn.images.get(&pl.component) else {
+                continue;
+            };
             for iko in &img.keepouts {
                 let target_layer = if !pl.front {
                     if iko.layer == "F.Cu" {
@@ -825,31 +808,56 @@ impl BoardIR {
                 } else {
                     iko.layer.as_str()
                 };
-                let Some(&li) = layer_idx_map.get(target_layer) else { continue };
+                let Some(&li) = layer_idx_map.get(target_layer) else {
+                    continue;
+                };
                 let (poly, circle) = match &iko.geom {
-                    DsnShapeGeom::Circle { cx_nm, cy_nm, diameter_nm } => {
+                    DsnShapeGeom::Circle {
+                        cx_nm,
+                        cy_nm,
+                        diameter_nm,
+                    } => {
                         let (wx, wy) = transform_image_point(*cx_nm, *cy_nm, pl);
                         let r = *diameter_nm / 2;
                         let mut pts = Vec::with_capacity(16);
                         for k in 0..16 {
                             let a = 2.0 * std::f64::consts::PI * (k as f64) / 16.0;
-                            pts.push((wx + (r as f64 * a.cos()).round() as i64, wy + (r as f64 * a.sin()).round() as i64));
+                            pts.push((
+                                wx + (r as f64 * a.cos()).round() as i64,
+                                wy + (r as f64 * a.sin()).round() as i64,
+                            ));
                         }
                         (pts, Some((wx, wy, r)))
                     }
                     DsnShapeGeom::Polygon { points_nm } => {
-                        let pts = points_nm.iter().map(|&(x, y)| transform_image_point(x, y, pl)).collect();
-                        (pts, None)
-                    }
-                    DsnShapeGeom::Rect { x0_nm, y0_nm, x1_nm, y1_nm } => {
-                        let pts = [(*x0_nm, *y0_nm), (*x1_nm, *y0_nm), (*x1_nm, *y1_nm), (*x0_nm, *y1_nm)]
+                        let pts = points_nm
                             .iter()
                             .map(|&(x, y)| transform_image_point(x, y, pl))
                             .collect();
                         (pts, None)
                     }
+                    DsnShapeGeom::Rect {
+                        x0_nm,
+                        y0_nm,
+                        x1_nm,
+                        y1_nm,
+                    } => {
+                        let pts = [
+                            (*x0_nm, *y0_nm),
+                            (*x1_nm, *y0_nm),
+                            (*x1_nm, *y1_nm),
+                            (*x0_nm, *y1_nm),
+                        ]
+                        .iter()
+                        .map(|&(x, y)| transform_image_point(x, y, pl))
+                        .collect();
+                        (pts, None)
+                    }
                     DsnShapeGeom::Path { points_nm, .. } => {
-                        let pts = points_nm.iter().map(|&(x, y)| transform_image_point(x, y, pl)).collect();
+                        let pts = points_nm
+                            .iter()
+                            .map(|&(x, y)| transform_image_point(x, y, pl))
+                            .collect();
                         (pts, None)
                     }
                 };
@@ -873,7 +881,11 @@ impl BoardIR {
         }
 
         // Determine dominant inner plane net per layer (sorted smallest-area first for lookups).
-        planes.sort_by(|a, b| a.area_nm2.partial_cmp(&b.area_nm2).unwrap_or(std::cmp::Ordering::Equal));
+        planes.sort_by(|a, b| {
+            a.area_nm2
+                .partial_cmp(&b.area_nm2)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         for (i, p) in planes.iter_mut().enumerate() {
             p.id = i;
         }
@@ -918,17 +930,23 @@ impl BoardIR {
         let mut fixed_segments = Vec::new();
         let mut fixed_vias = Vec::new();
         if keep_wiring {
-            let meta_has_fixed = meta.map_or(false, |m| {
-                !m.fixed_tracks.is_empty() || !m.fixed_vias.is_empty()
-            });
+            let meta_has_fixed =
+                meta.is_some_and(|m| !m.fixed_tracks.is_empty() || !m.fixed_vias.is_empty());
             if meta_has_fixed {
                 let m = meta.unwrap();
                 for tr in &m.fixed_tracks {
-                    let Some(&li) = layer_idx_map.get(tr.layer.as_str()) else { continue };
+                    let Some(&li) = layer_idx_map.get(tr.layer.as_str()) else {
+                        continue;
+                    };
                     if tr.ax_nm == tr.bx_nm && tr.ay_nm == tr.by_nm {
                         continue;
                     }
-                    let nid = get_or_create_net(&tr.net_name, &mut net_name_to_id, &mut nets, &netclasses);
+                    let nid = get_or_create_net(
+                        &tr.net_name,
+                        &mut net_name_to_id,
+                        &mut nets,
+                        &netclasses,
+                    );
                     fixed_segments.push(SegmentIR {
                         net_id: nid,
                         layer_idx: li,
@@ -940,7 +958,12 @@ impl BoardIR {
                     });
                 }
                 for mv in &m.fixed_vias {
-                    let nid = get_or_create_net(&mv.net_name, &mut net_name_to_id, &mut nets, &netclasses);
+                    let nid = get_or_create_net(
+                        &mv.net_name,
+                        &mut net_name_to_id,
+                        &mut nets,
+                        &netclasses,
+                    );
                     let vidx = via_defs
                         .iter()
                         .position(|vd| (vd.diameter_nm - mv.diameter_nm).abs() <= 20_000)
@@ -969,8 +992,11 @@ impl BoardIR {
                 }
             } else {
                 for w in &dsn.wires {
-                    let Some(&li) = layer_idx_map.get(w.layer.as_str()) else { continue };
-                    let nid = get_or_create_net(&w.net_name, &mut net_name_to_id, &mut nets, &netclasses);
+                    let Some(&li) = layer_idx_map.get(w.layer.as_str()) else {
+                        continue;
+                    };
+                    let nid =
+                        get_or_create_net(&w.net_name, &mut net_name_to_id, &mut nets, &netclasses);
                     for seg in w.points_nm.windows(2) {
                         if seg[0] == seg[1] {
                             continue;
@@ -987,8 +1013,16 @@ impl BoardIR {
                     }
                 }
                 for pv in &dsn.placed_vias {
-                    let nid = get_or_create_net(&pv.net_name, &mut net_name_to_id, &mut nets, &netclasses);
-                    let vidx = via_name_to_idx.get(pv.padstack.as_str()).copied().unwrap_or(0);
+                    let nid = get_or_create_net(
+                        &pv.net_name,
+                        &mut net_name_to_id,
+                        &mut nets,
+                        &netclasses,
+                    );
+                    let vidx = via_name_to_idx
+                        .get(pv.padstack.as_str())
+                        .copied()
+                        .unwrap_or(0);
                     let vd = &via_defs[vidx.min(via_defs.len() - 1)];
                     fixed_vias.push(ViaIR {
                         net_id: nid,
@@ -1025,7 +1059,10 @@ impl BoardIR {
     }
 
     /// Compile and apply `RoutingConstraints` (updating per-net widths/clearances and layer roles).
-    pub fn apply_constraints(&mut self, c: &RoutingConstraints) -> Result<CompiledConstraints, String> {
+    pub fn apply_constraints(
+        &mut self,
+        c: &RoutingConstraints,
+    ) -> Result<CompiledConstraints, String> {
         if let Some(ref ov) = c.stackup_override {
             if !ov.is_empty() {
                 self.stackup = StackupIR::from_override(ov.clone());
@@ -1091,7 +1128,8 @@ impl BoardIR {
             if p.layer_idx != layer_idx {
                 continue;
             }
-            if x_nm < p.bbox_nm.0 || x_nm > p.bbox_nm.2 || y_nm < p.bbox_nm.1 || y_nm > p.bbox_nm.3 {
+            if x_nm < p.bbox_nm.0 || x_nm > p.bbox_nm.2 || y_nm < p.bbox_nm.1 || y_nm > p.bbox_nm.3
+            {
                 continue;
             }
             if point_in_polygon(x_nm, y_nm, &p.polygon_nm) {
@@ -1126,5 +1164,58 @@ impl BoardIR {
             }
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dsn_ses_io::parse_dsn;
+    use std::path::Path;
+
+    #[test]
+    fn roundrect_radius_parses_kicad_names() {
+        assert_eq!(
+            parse_roundrect_radius_nm("RoundRect[T]Pad_600x400_100_um"),
+            Some(100_000)
+        );
+        assert_eq!(
+            parse_roundrect_radius_nm("RoundRectPad_1000x1000_250.5_um"),
+            Some(250_500)
+        );
+        assert_eq!(
+            parse_roundrect_radius_nm(
+                "RoundRect[T]Pad_500.000000x515.000000_75.285000_um_0.000000_0"
+            ),
+            Some(75_285)
+        );
+        assert_eq!(parse_roundrect_radius_nm("Rect[T]Pad_600x400_um"), None);
+    }
+
+    #[test]
+    fn dsn_only_filters_copper_pour_keepout_covering_active_pads() {
+        let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../benchmarks/local_boards/crabby_face/unrouted.dsn");
+        if !p.exists() {
+            return;
+        }
+        let s = std::fs::read_to_string(p).unwrap();
+        let dsn = parse_dsn(&s).unwrap();
+        let board = BoardIR::from_dsn(&dsn, None, None);
+        let u1_a1 = board
+            .pads
+            .iter()
+            .find(|pad| pad.reference == "U1" && pad.pad_num == "A1")
+            .expect("U1:A1 pad must exist");
+        let f_cu_bit = 1u64 << 0;
+        let blocked = board.keepouts.iter().any(|ko| {
+            ko.block_tracks
+                && (ko.layer_mask & f_cu_bit) != 0
+                && point_in_polygon(u1_a1.x_nm, u1_a1.y_nm, &ko.polygon_nm)
+        });
+        assert!(
+            !blocked,
+            "U1:A1 must not be inside any block_tracks keepout in DSN-only mode"
+        );
     }
 }

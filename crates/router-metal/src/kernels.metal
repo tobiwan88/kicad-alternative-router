@@ -187,7 +187,8 @@ kernel void relax_diag_and_vias(
 
     uint best = orig;
     // Diagonal step scales cell entering cost by diag_cost / ortho_cost (14 / 10).
-    uint diag_enter = (c * dims.diag_cost) / dims.ortho_cost;
+    // 64-bit intermediate, clamped to u32::MAX before the cast (avoids uint overflow wrap).
+    uint diag_enter = uint(min((ulong(c) * ulong(dims.diag_cost)) / ulong(dims.ortho_cost), ulong(0xFFFFFFFFUL)));
 
     if (x > 0u && y > 0u) {
         best = min(best, sat_add(old_dist[gid - dims.w - 1u], diag_enter));

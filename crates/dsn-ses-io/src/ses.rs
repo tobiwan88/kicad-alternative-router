@@ -61,7 +61,10 @@ pub fn write_ses(
     // Group placements by component image name
     let mut by_comp: Vec<(&str, Vec<_>)> = Vec::new();
     for pl in &dsn.placements {
-        if let Some(entry) = by_comp.iter_mut().find(|(k, _)| *k == pl.component.as_str()) {
+        if let Some(entry) = by_comp
+            .iter_mut()
+            .find(|(k, _)| *k == pl.component.as_str())
+        {
             entry.1.push(pl);
         } else {
             by_comp.push((pl.component.as_str(), vec![pl]));
@@ -101,7 +104,10 @@ pub fn write_ses(
         let dia_u = (vd.diameter_nm as f64 / nm_per_unit).round() as i64;
         out.push_str(&format!("      (padstack {}\n", quote_atom(&vd.name)));
         for l in &vd.layers {
-            out.push_str(&format!("        (shape (circle {} {dia_u} 0 0))\n", quote_atom(l)));
+            out.push_str(&format!(
+                "        (shape (circle {} {dia_u} 0 0))\n",
+                quote_atom(l)
+            ));
         }
         out.push_str("        (attach off)\n");
         out.push_str("      )\n");
@@ -120,7 +126,10 @@ pub fn write_ses(
             }
             let width_u = (w.width_nm as f64 / nm_per_unit).round().max(1.0) as i64;
             out.push_str("        (wire\n");
-            out.push_str(&format!("          (path {} {width_u}", quote_atom(&w.layer)));
+            out.push_str(&format!(
+                "          (path {} {width_u}",
+                quote_atom(&w.layer)
+            ));
             for &(x, y) in &w.points_nm {
                 out.push_str(&format!(
                     " {} {}",

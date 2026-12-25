@@ -174,7 +174,10 @@ pub fn quote_atom(s: &str) -> String {
     if s.is_empty()
         || s.bytes().any(|b| {
             b.is_ascii_whitespace()
-                || matches!(b, b'(' | b')' | b'"' | b'/' | b'\\' | b'[' | b']' | b'+' | b'-' | b':' | b';')
+                || matches!(
+                    b,
+                    b'(' | b')' | b'"' | b'/' | b'\\' | b'[' | b']' | b'+' | b'-' | b':' | b';'
+                )
         })
     {
         let escaped = s.replace('\\', "\\\\").replace('"', "\\\"");

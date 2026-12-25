@@ -27,15 +27,29 @@ pub struct PadPairClearanceOverride {
 fn parse_length_nm(token: &str) -> Option<i64> {
     let t = token.trim();
     if let Some(v) = t.strip_suffix("mm") {
-        return v.trim().parse::<f64>().ok().map(|x| (x * 1_000_000.0).round() as i64);
+        return v
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .map(|x| (x * 1_000_000.0).round() as i64);
     }
     if let Some(v) = t.strip_suffix("um") {
-        return v.trim().parse::<f64>().ok().map(|x| (x * 1_000.0).round() as i64);
+        return v
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .map(|x| (x * 1_000.0).round() as i64);
     }
     if let Some(v) = t.strip_suffix("mil") {
-        return v.trim().parse::<f64>().ok().map(|x| (x * 25_400.0).round() as i64);
+        return v
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .map(|x| (x * 25_400.0).round() as i64);
     }
-    t.parse::<f64>().ok().map(|x| (x * 1_000_000.0).round() as i64)
+    t.parse::<f64>()
+        .ok()
+        .map(|x| (x * 1_000_000.0).round() as i64)
 }
 
 fn extract_min_nm(constraint: &[Sexpr]) -> Option<i64> {
@@ -86,7 +100,11 @@ pub fn parse_dru(input: &str) -> Result<DruRules, DruError> {
             continue;
         }
         rules.raw_rule_count += 1;
-        let rule_name = lst.get(1).and_then(|s| s.as_atom()).unwrap_or("").to_string();
+        let rule_name = lst
+            .get(1)
+            .and_then(|s| s.as_atom())
+            .unwrap_or("")
+            .to_string();
         let layer_scope = node
             .child("layer")
             .and_then(|c| c.get(1))
@@ -100,12 +118,16 @@ pub fn parse_dru(input: &str) -> Result<DruRules, DruError> {
 
         for constraint in node.children("constraint") {
             let ctype = constraint.get(1).and_then(|s| s.as_atom()).unwrap_or("");
-            let Some(min_nm) = extract_min_nm(constraint) else { continue };
+            let Some(min_nm) = extract_min_nm(constraint) else {
+                continue;
+            };
             match ctype {
                 "hole_clearance" => {
                     if layer_scope == "inner" || cond.contains("Through-hole") || cond.is_empty() {
                         rules.inner_pth_hole_clearance_nm = Some(
-                            rules.inner_pth_hole_clearance_nm.map_or(min_nm, |v| v.max(min_nm)),
+                            rules
+                                .inner_pth_hole_clearance_nm
+                                .map_or(min_nm, |v| v.max(min_nm)),
                         );
                     }
                 }
@@ -115,8 +137,11 @@ pub fn parse_dru(input: &str) -> Result<DruRules, DruError> {
                 }
                 "clearance" => {
                     if cond.is_empty() {
-                        rules.global_min_clearance_nm =
-                            Some(rules.global_min_clearance_nm.map_or(min_nm, |v| v.max(min_nm)));
+                        rules.global_min_clearance_nm = Some(
+                            rules
+                                .global_min_clearance_nm
+                                .map_or(min_nm, |v| v.max(min_nm)),
+                        );
                     } else if let Some(ref_name) = extract_same_ref(cond) {
                         rules.pad_pair_overrides.push(PadPairClearanceOverride {
                             rule_name: rule_name.clone(),

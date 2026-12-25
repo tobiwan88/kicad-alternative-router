@@ -60,7 +60,8 @@ pub fn choose_grid_pitch_nm(board: &BoardIR, override_um: Option<u32>) -> i64 {
     let w = (board.bbox_nm.2 - board.bbox_nm.0).max(1);
     let h = (board.bbox_nm.3 - board.bbox_nm.1).max(1);
     let l = board.num_layers() as i64;
-    let base = ((board.rules.min_track_width_nm + board.rules.min_clearance_nm) / 2).clamp(125_000, 175_000);
+    let base = ((board.rules.min_track_width_nm + board.rules.min_clearance_nm) / 2)
+        .clamp(125_000, 175_000);
     let mut pitch = base;
     // Cap total 3D cells at ~1.4M for fast single-threaded M1 runs while resolving 0.5mm pins cleanly.
     while ((w / pitch) + 2) * ((h / pitch) + 2) * l > 1_400_000 && pitch < 400_000 {
@@ -92,15 +93,30 @@ impl RoutingGrid {
         let plane_cells = width * height;
         let total_cells = plane_cells * layers;
 
-        let mut static_obs_bits = vec![0u64; (total_cells + 63) / 64];
-        let mut via_block_bits = vec![0u64; (plane_cells + 63) / 64];
+        let mut static_obs_bits = vec![0u64; total_cells.div_ceil(64)];
+        let mut via_block_bits = vec![0u64; plane_cells.div_ceil(64)];
         let mut plane_net = vec![0u32; total_cells];
 
         let min_track_half = board.rules.min_track_width_nm / 2;
         let min_edge_wire = board.rules.min_copper_edge_clearance_nm + min_track_half;
-        let max_via_r = board.via_defs.iter().map(|v| v.diameter_nm / 2).max().unwrap_or(300_000);
-        let min_via_r = board.via_defs.iter().map(|v| v.diameter_nm / 2).min().unwrap_or(250_000);
-        let min_via_drill_r = board.via_defs.iter().map(|v| v.drill_nm / 2).min().unwrap_or(150_000);
+        let max_via_r = board
+            .via_defs
+            .iter()
+            .map(|v| v.diameter_nm / 2)
+            .max()
+            .unwrap_or(300_000);
+        let min_via_r = board
+            .via_defs
+            .iter()
+            .map(|v| v.diameter_nm / 2)
+            .min()
+            .unwrap_or(250_000);
+        let min_via_drill_r = board
+            .via_defs
+            .iter()
+            .map(|v| v.drill_nm / 2)
+            .min()
+            .unwrap_or(150_000);
         let min_edge_via = board.rules.min_copper_edge_clearance_nm + min_via_r;
 
         // 1. Mark outside board outline & edge clearance margin (Rayon-parallel over rows on large grids).
@@ -173,8 +189,10 @@ impl RoutingGrid {
             let pad_max = pad_w.max(pad_v);
             let gx0 = (((ko.bbox_nm.0 - pad_max - origin_x_nm) / pitch_nm).max(0)) as usize;
             let gy0 = (((ko.bbox_nm.1 - pad_max - origin_y_nm) / pitch_nm).max(0)) as usize;
-            let gx1 = (((ko.bbox_nm.2 + pad_max - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
-            let gy1 = (((ko.bbox_nm.3 + pad_max - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
+            let gx1 = (((ko.bbox_nm.2 + pad_max - origin_x_nm) / pitch_nm + 1)
+                .min(width as i64 - 1)) as usize;
+            let gy1 = (((ko.bbox_nm.3 + pad_max - origin_y_nm) / pitch_nm + 1)
+                .min(height as i64 - 1)) as usize;
             if gx0 > gx1 || gy0 > gy1 {
                 continue;
             }
@@ -208,13 +226,21 @@ impl RoutingGrid {
                 continue;
             }
             let clearance_via = min_via_r + board.rules.min_clearance_nm;
-            let clearance_hole = (pad.drill_nm / 2) + min_via_drill_r + board.rules.min_hole_to_hole_nm;
-            let clearance_hole_cu = (pad.drill_nm / 2) + min_via_r + board.rules.inner_pth_hole_clearance_nm;
-            let pad_r = pad.bound_r_nm + clearance_via.max(clearance_hole).max(clearance_hole_cu).max(max_via_r);
+            let clearance_hole =
+                (pad.drill_nm / 2) + min_via_drill_r + board.rules.min_hole_to_hole_nm;
+            let clearance_hole_cu =
+                (pad.drill_nm / 2) + min_via_r + board.rules.inner_pth_hole_clearance_nm;
+            let pad_r = pad.bound_r_nm
+                + clearance_via
+                    .max(clearance_hole)
+                    .max(clearance_hole_cu)
+                    .max(max_via_r);
             let gx0 = (((pad.x_nm - pad_r - origin_x_nm) / pitch_nm).max(0)) as usize;
             let gy0 = (((pad.y_nm - pad_r - origin_y_nm) / pitch_nm).max(0)) as usize;
-            let gx1 = (((pad.x_nm + pad_r - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
-            let gy1 = (((pad.y_nm + pad_r - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
+            let gx1 =
+                (((pad.x_nm + pad_r - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
+            let gy1 =
+                (((pad.y_nm + pad_r - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
             if gx0 > gx1 || gy0 > gy1 {
                 continue;
             }
@@ -224,8 +250,13 @@ impl RoutingGrid {
                     let xn = origin_x_nm + x as i64 * pitch_nm;
                     let d_center = ((xn - pad.x_nm) as f64).hypot((yn - pad.y_nm) as f64);
                     if pad.is_through_hole {
-                        let req_hh = ((pad.drill_nm / 2) + min_via_drill_r + board.rules.min_hole_to_hole_nm) as f64;
-                        let req_hc = ((pad.drill_nm / 2) + min_via_r + board.rules.min_hole_clearance_nm) as f64;
+                        let req_hh = ((pad.drill_nm / 2)
+                            + min_via_drill_r
+                            + board.rules.min_hole_to_hole_nm)
+                            as f64;
+                        let req_hc =
+                            ((pad.drill_nm / 2) + min_via_r + board.rules.min_hole_clearance_nm)
+                                as f64;
                         let req_cu = pad_to_point_dist(pad, xn, yn)
                             < (min_via_r + board.rules.min_clearance_nm) as f64;
                         if d_center < req_hh || d_center < req_hc || req_cu {
@@ -233,7 +264,9 @@ impl RoutingGrid {
                         }
                     } else if pad.net_id == 0 {
                         // Static no-net obstacle pad (e.g., mechanical pad)
-                        if pad_to_point_dist(pad, xn, yn) < (min_track_half + board.rules.min_clearance_nm) as f64 {
+                        if pad_to_point_dist(pad, xn, yn)
+                            < (min_track_half + board.rules.min_clearance_nm) as f64
+                        {
                             for l in 0..layers {
                                 if (pad.layer_mask & (1u64 << l)) != 0 {
                                     set_bit(&mut static_obs_bits, (l * height + y) * width + x);
@@ -251,7 +284,8 @@ impl RoutingGrid {
             let gx0 = (((p.bbox_nm.0 - origin_x_nm) / pitch_nm).max(0)) as usize;
             let gy0 = (((p.bbox_nm.1 - origin_y_nm) / pitch_nm).max(0)) as usize;
             let gx1 = (((p.bbox_nm.2 - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
-            let gy1 = (((p.bbox_nm.3 - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
+            let gy1 =
+                (((p.bbox_nm.3 - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
             if gx0 > gx1 || gy0 > gy1 {
                 continue;
             }
@@ -283,8 +317,10 @@ impl RoutingGrid {
             let reach = pad.bound_r_nm + edge_margin as i64;
             let gx0 = (((pad.x_nm - reach - origin_x_nm) / pitch_nm).max(0)) as usize;
             let gy0 = (((pad.y_nm - reach - origin_y_nm) / pitch_nm).max(0)) as usize;
-            let gx1 = (((pad.x_nm + reach - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
-            let gy1 = (((pad.y_nm + reach - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
+            let gx1 =
+                (((pad.x_nm + reach - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
+            let gy1 =
+                (((pad.y_nm + reach - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
             if gx0 > gx1 || gy0 > gy1 {
                 continue;
             }
@@ -316,7 +352,7 @@ impl RoutingGrid {
                         }
                         let adj_has_plane = l
                             .checked_sub(1)
-                            .map_or(false, |adj| plane_net[(adj * height + y) * width + x] != 0)
+                            .is_some_and(|adj| plane_net[(adj * height + y) * width + x] != 0)
                             || (l + 1 < layers
                                 && plane_net[((l + 1) * height + y) * width + x] != 0);
                         if adj_has_plane {
@@ -386,23 +422,34 @@ impl RoutingGrid {
             for pad in &board.pads {
                 let hole_r = pad.drill_nm / 2;
                 let is_outer_pour_pad = pad.net_id != 0 && board.outer_pour_covers_pad(pad);
-                let prox_extra = if is_outer_pour_pad { 780_000.0 } else { 550_000.0 };
+                let prox_extra = if is_outer_pour_pad {
+                    780_000.0
+                } else {
+                    550_000.0
+                };
                 let reach = pad.bound_r_nm
                     + via_r.max(track_half)
                     + clr.max(inner_hole_clr)
                     + if pi == 0 { prox_extra as i64 } else { 0 };
                 let gx0 = (((pad.x_nm - reach - origin_x_nm) / pitch_nm).max(0)) as usize;
                 let gy0 = (((pad.y_nm - reach - origin_y_nm) / pitch_nm).max(0)) as usize;
-                let gx1 = (((pad.x_nm + reach - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
-                let gy1 = (((pad.y_nm + reach - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
+                let gx1 = (((pad.x_nm + reach - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1))
+                    as usize;
+                let gy1 = (((pad.y_nm + reach - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1))
+                    as usize;
                 if gx0 > gx1 || gy0 > gy1 {
                     continue;
                 }
-                let owner_val = if pad.net_id == 0 { u32::MAX } else { pad.net_id };
+                let owner_val = if pad.net_id == 0 {
+                    u32::MAX
+                } else {
+                    pad.net_id
+                };
                 let t_req = (track_half + clr) as f64;
                 let v_req = (via_r + clr) as f64;
                 let h_req_wire = (hole_r + track_half + inner_hole_clr) as f64;
-                let h_req_via = ((hole_r + via_drill_r + min_hole_to_hole).max(hole_r + via_r + inner_hole_clr)) as f64;
+                let h_req_via = ((hole_r + via_drill_r + min_hole_to_hole)
+                    .max(hole_r + via_r + inner_hole_clr)) as f64;
                 let prox_req = t_req + prox_extra;
 
                 for y in gy0..=gy1 {
@@ -428,25 +475,26 @@ impl RoutingGrid {
                             // KiCad orthogonal thermal spokes are cardinal (+-x / +-y): penalize the
                             // spoke corridors strongly, off-axis approaches only mildly.
                             let spoke_hw = pad.hx_nm.min(pad.hy_nm).max(150_000) + clr;
-                            let in_spoke_corridor =
-                                (xn - pad.x_nm).abs() <= spoke_hw || (yn - pad.y_nm).abs() <= spoke_hw;
+                            let in_spoke_corridor = (xn - pad.x_nm).abs() <= spoke_hw
+                                || (yn - pad.y_nm).abs() <= spoke_hw;
                             for l in 0..layers {
                                 if (pad.layer_mask & (1u64 << l)) != 0 {
                                     let is_outer_layer = l == 0 || l + 1 == layers;
-                                    let (bump, cap): (u16, u16) = if is_outer_pour_pad && is_outer_layer {
-                                        if in_spoke_corridor && d_cu <= 580_000.0 {
-                                            // Cap 54 stays strictly below the +65 plane floor below.
-                                            (24, 54)
-                                        } else if d_cu < 550_000.0 {
-                                            (6, 18)
+                                    let (bump, cap): (u16, u16) =
+                                        if is_outer_pour_pad && is_outer_layer {
+                                            if in_spoke_corridor && d_cu <= 580_000.0 {
+                                                // Cap 54 stays strictly below the +65 plane floor below.
+                                                (24, 54)
+                                            } else if d_cu < 550_000.0 {
+                                                (6, 18)
+                                            } else {
+                                                continue;
+                                            }
+                                        } else if d_cu < t_req + 550_000.0 || is_outer_pour_pad {
+                                            (if is_outer_layer { 10 } else { 6 }, 28)
                                         } else {
                                             continue;
-                                        }
-                                    } else if d_cu < t_req + 550_000.0 || is_outer_pour_pad {
-                                        (if is_outer_layer { 10 } else { 6 }, 28)
-                                    } else {
-                                        continue;
-                                    };
+                                        };
                                     let idx = (l * height + y) * width + x;
                                     let cur = pad_proximity_penalty[idx];
                                     let next = cur.saturating_add(bump).min(cap);
@@ -464,7 +512,9 @@ impl RoutingGrid {
                                 }
                             }
                         }
-                        if d_cu < v_req || (pad.is_through_hole && hole_r > 0 && d_center < h_req_via) {
+                        if d_cu < v_req
+                            || (pad.is_through_hole && hole_r > 0 && d_center < h_req_via)
+                        {
                             let c = y * width + x;
                             if via_owner[c] == 0 {
                                 via_owner[c] = owner_val;
@@ -477,14 +527,23 @@ impl RoutingGrid {
             }
             // Stamp pre-existing fixed/locked copper for incremental routing (foreign nets blocked; same net allowed).
             for seg in &board.fixed_segments {
-                let owner_val = if seg.net_id == 0 { u32::MAX } else { seg.net_id };
+                let owner_val = if seg.net_id == 0 {
+                    u32::MAX
+                } else {
+                    seg.net_id
+                };
                 let r_wire = (seg.width_nm / 2 + track_half + clr).max(0);
-                let r_via = (seg.width_nm / 2 + via_r + clr.max(board.rules.min_hole_clearance_nm)).max(0);
+                let r_via =
+                    (seg.width_nm / 2 + via_r + clr.max(board.rules.min_hole_clearance_nm)).max(0);
                 let r_max = r_wire.max(r_via);
-                let gx0 = (((seg.ax_nm.min(seg.bx_nm) - r_max - origin_x_nm) / pitch_nm).max(0)) as usize;
-                let gy0 = (((seg.ay_nm.min(seg.by_nm) - r_max - origin_y_nm) / pitch_nm).max(0)) as usize;
-                let gx1 = (((seg.ax_nm.max(seg.bx_nm) + r_max - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
-                let gy1 = (((seg.ay_nm.max(seg.by_nm) + r_max - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
+                let gx0 =
+                    (((seg.ax_nm.min(seg.bx_nm) - r_max - origin_x_nm) / pitch_nm).max(0)) as usize;
+                let gy0 =
+                    (((seg.ay_nm.min(seg.by_nm) - r_max - origin_y_nm) / pitch_nm).max(0)) as usize;
+                let gx1 = (((seg.ax_nm.max(seg.bx_nm) + r_max - origin_x_nm) / pitch_nm + 1)
+                    .min(width as i64 - 1)) as usize;
+                let gy1 = (((seg.ay_nm.max(seg.by_nm) + r_max - origin_y_nm) / pitch_nm + 1)
+                    .min(height as i64 - 1)) as usize;
                 if gx0 > gx1 || gy0 > gy1 || seg.layer_idx >= layers {
                     continue;
                 }
@@ -494,7 +553,9 @@ impl RoutingGrid {
                     let yn = origin_y_nm + y as i64 * pitch_nm;
                     for x in gx0..=gx1 {
                         let xn = origin_x_nm + x as i64 * pitch_nm;
-                        let d = crate::geom::dist_pt_seg(xn, yn, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm);
+                        let d = crate::geom::dist_pt_seg(
+                            xn, yn, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm,
+                        );
                         if d <= rw_f {
                             let idx = (seg.layer_idx * height + y) * width + x;
                             if pad_owner[idx] == 0 {
@@ -516,15 +577,19 @@ impl RoutingGrid {
             }
             for v in &board.fixed_vias {
                 let owner_val = if v.net_id == 0 { u32::MAX } else { v.net_id };
-                let r_wire = (v.diameter_nm / 2 + track_half + clr.max(board.rules.min_hole_clearance_nm)).max(0);
+                let r_wire =
+                    (v.diameter_nm / 2 + track_half + clr.max(board.rules.min_hole_clearance_nm))
+                        .max(0);
                 let r_via = (v.diameter_nm / 2 + via_r + clr)
                     .max(v.drill_nm / 2 + via_drill_r + min_hole_to_hole)
                     .max(v.drill_nm / 2 + via_r + board.rules.min_hole_clearance_nm);
                 let r_max = r_wire.max(r_via);
                 let gx0 = (((v.x_nm - r_max - origin_x_nm) / pitch_nm).max(0)) as usize;
                 let gy0 = (((v.y_nm - r_max - origin_y_nm) / pitch_nm).max(0)) as usize;
-                let gx1 = (((v.x_nm + r_max - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
-                let gy1 = (((v.y_nm + r_max - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
+                let gx1 = (((v.x_nm + r_max - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1))
+                    as usize;
+                let gy1 = (((v.y_nm + r_max - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1))
+                    as usize;
                 if gx0 > gx1 || gy0 > gy1 {
                     continue;
                 }
@@ -650,7 +715,14 @@ impl RoutingGrid {
 
     /// Add crosstalk occupancy weight in a circle of `radius_cells` around `(x, y, l)`.
     #[inline]
-    pub fn add_crosstalk_occ(&mut self, x: usize, y: usize, l: usize, radius_cells: i32, weight: u16) {
+    pub fn add_crosstalk_occ(
+        &mut self,
+        x: usize,
+        y: usize,
+        l: usize,
+        radius_cells: i32,
+        weight: u16,
+    ) {
         let r = radius_cells.max(0);
         let r2 = r * r;
         for dy in -r..=r {
@@ -671,7 +743,14 @@ impl RoutingGrid {
 
     /// Remove crosstalk occupancy weight in the same circle `add_crosstalk_occ` stamps.
     #[inline]
-    pub fn remove_crosstalk_occ(&mut self, x: usize, y: usize, l: usize, radius_cells: i32, weight: u16) {
+    pub fn remove_crosstalk_occ(
+        &mut self,
+        x: usize,
+        y: usize,
+        l: usize,
+        radius_cells: i32,
+        weight: u16,
+    ) {
         let r = radius_cells.max(0);
         let r2 = r * r;
         for dy in -r..=r {
@@ -818,7 +897,14 @@ mod tests {
         }
     }
 
-    fn pad(id: usize, x_nm: i64, y_nm: i64, hx_nm: i64, hy_nm: i64, is_through_hole: bool) -> PadIR {
+    fn pad(
+        id: usize,
+        x_nm: i64,
+        y_nm: i64,
+        hx_nm: i64,
+        hy_nm: i64,
+        is_through_hole: bool,
+    ) -> PadIR {
         PadIR {
             id,
             reference: format!("U{}", id),
@@ -1017,7 +1103,12 @@ mod tests {
             id: 0,
             net_id: 1,
             layer_idx: 0,
-            polygon_nm: vec![(0, 0), (10_000_000, 0), (10_000_000, 10_000_000), (0, 10_000_000)],
+            polygon_nm: vec![
+                (0, 0),
+                (10_000_000, 0),
+                (10_000_000, 10_000_000),
+                (0, 10_000_000),
+            ],
             bbox_nm: (0, 0, 10_000_000, 10_000_000),
             area_nm2: 1e14,
             clearance_nm: 250_000,
@@ -1082,13 +1173,22 @@ mod tests {
             vec![outer_plane()],
         );
         let grid = RoutingGrid::build(&board, 100_000);
-        assert_eq!(grid.profile_wire_halo_stamps.len(), grid.profile_pad_owner.len());
-        assert_eq!(grid.profile_via_halo_stamps.len(), grid.profile_via_owner.len());
+        assert_eq!(
+            grid.profile_wire_halo_stamps.len(),
+            grid.profile_pad_owner.len()
+        );
+        assert_eq!(
+            grid.profile_via_halo_stamps.len(),
+            grid.profile_via_owner.len()
+        );
         assert!(!grid.profile_wire_halo_stamps.is_empty());
         assert!(grid.profile_wire_halo_stamps.iter().all(|s| !s.is_empty()));
         assert!(grid.profile_via_halo_stamps.iter().all(|s| !s.is_empty()));
         let clean = grid.clone_clean();
-        assert_eq!(clean.profile_wire_halo_stamps, grid.profile_wire_halo_stamps);
+        assert_eq!(
+            clean.profile_wire_halo_stamps,
+            grid.profile_wire_halo_stamps
+        );
         assert_eq!(clean.profile_via_halo_stamps, grid.profile_via_halo_stamps);
     }
 }

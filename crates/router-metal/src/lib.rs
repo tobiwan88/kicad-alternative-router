@@ -4,7 +4,7 @@
 //! CommandLineTools without requiring full Xcode.app. Buffers use `MTLResourceOptions::StorageModeShared`
 //! for zero-copy access on Apple Silicon Unified Memory.
 
-use grid_core::{BoardIR, RoutingGrid, COST_MAX};
+use grid_core::{BoardIR, NetId, RoutingGrid, COST_MAX};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -34,6 +34,8 @@ pub enum MetalError {
     Json(#[from] serde_json::Error),
     #[error("invalid input: {0}")]
     InvalidInput(String),
+    #[error("Metal backend unavailable on this platform")]
+    Unavailable,
 }
 
 /// Validate packed-field dimensions and buffer lengths with checked arithmetic.
@@ -51,12 +53,18 @@ pub(crate) fn validate_packed_fields(
             "zero dimension in packed fields (w={w}, h={h}, layers={layers}, batch={batch})"
         )));
     }
-    if w > u32::MAX as usize || h > u32::MAX as usize || layers > u32::MAX as usize || batch > u32::MAX as usize {
+    if w > u32::MAX as usize
+        || h > u32::MAX as usize
+        || layers > u32::MAX as usize
+        || batch > u32::MAX as usize
+    {
         return Err(MetalError::InvalidInput(format!(
             "dimension exceeds u32 in packed fields (w={w}, h={h}, layers={layers}, batch={batch})"
         )));
     }
-    let invalid = |what: &str| MetalError::InvalidInput(format!("integer overflow computing {what} for packed fields (w={w}, h={h}, layers={layers}, batch={batch})"));
+    let invalid = |what: &str| {
+        MetalError::InvalidInput(format!("integer overflow computing {what} for packed fields (w={w}, h={h}, layers={layers}, batch={batch})"))
+    };
     let plane = w.checked_mul(h).ok_or_else(|| invalid("plane"))?;
     let n3 = plane.checked_mul(layers).ok_or_else(|| invalid("n3"))?;
     let total = n3.checked_mul(batch).ok_or_else(|| invalid("total"))?;
@@ -86,6 +94,11 @@ pub(crate) fn validate_packed_fields(
 }
 
 pub(crate) fn validate_history_lengths(occ_len: usize, hist_len: usize) -> Result<(), MetalError> {
+    if occ_len > u32::MAX as usize {
+        return Err(MetalError::InvalidInput(format!(
+            "history length {occ_len} exceeds u32::MAX"
+        )));
+    }
     if occ_len != hist_len {
         return Err(MetalError::InvalidInput(format!(
             "occ_count length {occ_len} != hist_cost length {hist_len}"
@@ -93,9 +106,15 @@ pub(crate) fn validate_history_lengths(occ_len: usize, hist_len: usize) -> Resul
     }
     occ_len
         .checked_mul(std::mem::size_of::<u32>())
-        .ok_or_else(|| MetalError::InvalidInput(format!("integer overflow computing history bytes for n={occ_len}")))?;
+        .ok_or_else(|| {
+            MetalError::InvalidInput(format!(
+                "integer overflow computing history bytes for n={occ_len}"
+            ))
+        })?;
     Ok(())
 }
+
+pub type BatchPaths = Vec<Option<Vec<(usize, usize, usize)>>>;
 
 #[derive(Debug, Clone)]
 pub struct BatchFieldTask {
@@ -109,6 +128,236 @@ pub struct BatchFieldTask {
     pub drop_layer: usize,
     /// ROI bounding box in full-grid cell coordinates `(gx0, gy0, gx1, gy1)` inclusive.
     pub roi: (usize, usize, usize, usize),
+}
+
+/// One local-repair window routed by [`MetalBackend::solve_local_window_batch`].
+#[derive(Debug, Clone)]
+pub struct LocalWindowTask {
+    pub window_id: usize,
+    pub net_id: NetId,
+    /// ROI `(gx0, gy0, gx1, gy1)` inclusive, in global grid coordinates.
+    pub roi: (usize, usize, usize, usize),
+    /// Start cells in global grid coordinates `(x, y, l)`.
+    pub starts: Vec<(usize, usize, usize)>,
+    /// Goal cells in global grid coordinates `(x, y, l)` (ignored for plane drops).
+    pub goals: Vec<(usize, usize, usize)>,
+    pub is_plane_drop: bool,
+    pub drop_layer: usize,
+    /// Optional per-layer plane multiplier override; empty (or `0`) = `plane_layer_mult`
+    /// (which itself defaults to `1` when `0`).
+    pub layer_bias_mult: Vec<u32>,
+    /// Extra dynamic blocked global cells `(x, y, l)` for this window only.
+    pub blocked_cells: Vec<(usize, usize, usize)>,
+    /// Extra dynamic blocked global via columns `(x, y)` for this window only.
+    pub blocked_vias: Vec<(usize, usize)>,
+    pub via_cost: u32,
+    pub plane_layer_mult: u32,
+    pub smd_via_pen: u32,
+    /// Additive plane-penalty floor (e.g. `60`/`30`), matching CPU Wave-1 semantics.
+    pub plane_floor: u32,
+    /// If true, a missing solid reference plane on an outer layer adds `40`, else `10`.
+    pub high_speed_ref_pen: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct LocalWindowResult {
+    pub window_id: usize,
+    /// `COST_MAX` if unreachable.
+    pub best_cost: u32,
+    pub converged: bool,
+    pub path: Option<Vec<(usize, usize, usize)>>,
+}
+
+/// Pack one local-repair window into tile cost/dist/via buffers with exact CPU-parity
+/// semantics: per-profile pad/via owners, `pad_proximity_penalty` skipped on the task's
+/// own plane net, plane penalty `(ORTHO_COST * lm).max(plane_floor)` on foreign power-plane
+/// layers, `40`/`10` missing-ref-plane penalty on outer layers, SMD via penalty
+/// (`smd_via_pen` / `smd_via_pen / 2`), dynamic `blocked_cells`/`blocked_vias`, and starts
+/// seeded at distance `0` (and made traversable at at most `ORTHO_COST`, as in `solve_batch_fields`).
+///
+/// `c_tile`/`d_tile` are `[layers][tile_h][tile_w]`, `v_tile` is `[tile_h][tile_w]`;
+/// ROI cells beyond the tile stay `COST_MAX`. Slice contents are fully overwritten.
+#[allow(clippy::too_many_arguments)]
+pub fn pack_window_costs(
+    board: &BoardIR,
+    grid: &RoutingGrid,
+    task: &LocalWindowTask,
+    tile_w: usize,
+    tile_h: usize,
+    c_tile: &mut [u32],
+    d_tile: &mut [u32],
+    v_tile: &mut [u32],
+) {
+    let layers = grid.layers;
+    for v in c_tile.iter_mut() {
+        *v = COST_MAX;
+    }
+    for v in d_tile.iter_mut() {
+        *v = COST_MAX;
+    }
+    for v in v_tile.iter_mut() {
+        *v = COST_MAX;
+    }
+    if tile_w == 0 || tile_h == 0 || layers == 0 {
+        return;
+    }
+    let plane = tile_w * tile_h;
+    if c_tile.len() < plane * layers || d_tile.len() < plane * layers || v_tile.len() < plane {
+        return;
+    }
+    let (gx0, gy0, gx1, gy1) = task.roi;
+    if gx1 < gx0 || gy1 < gy0 {
+        return;
+    }
+    let rw = (gx1 - gx0 + 1)
+        .min(tile_w)
+        .min(grid.width.saturating_sub(gx0));
+    let rh = (gy1 - gy0 + 1)
+        .min(tile_h)
+        .min(grid.height.saturating_sub(gy0));
+    if rw == 0 || rh == 0 {
+        return;
+    }
+
+    let has_inner_planes =
+        layers >= 4 && board.dominant_inner_plane_net.iter().any(|o| o.is_some());
+    let pi = if grid.net_to_profile.is_empty() {
+        0
+    } else {
+        grid.net_to_profile
+            [(task.net_id.saturating_sub(1) as usize).min(grid.net_to_profile.len() - 1)]
+    };
+    let pad_owner: &[u32] = grid
+        .profile_pad_owner
+        .get(pi)
+        .map(|v| v.as_slice())
+        .unwrap_or(&[]);
+    let via_owner: &[u32] = grid
+        .profile_via_owner
+        .get(pi)
+        .map(|v| v.as_slice())
+        .unwrap_or(&[]);
+    let blocked_cells: std::collections::HashSet<(usize, usize, usize)> =
+        task.blocked_cells.iter().copied().collect();
+    let blocked_vias: std::collections::HashSet<(usize, usize)> =
+        task.blocked_vias.iter().copied().collect();
+
+    let layer_mult = |l: usize| -> u32 {
+        match task.layer_bias_mult.get(l) {
+            Some(&v) if v > 0 => v,
+            _ if task.plane_layer_mult > 0 => task.plane_layer_mult,
+            _ => 1,
+        }
+    };
+
+    for l in 0..layers {
+        let is_inner_plane = board
+            .layers
+            .get(l)
+            .map(|lay| lay.is_power_plane)
+            .unwrap_or(false);
+        for ty in 0..rh {
+            let gy = gy0 + ty;
+            for tx in 0..rw {
+                let gx = gx0 + tx;
+                if blocked_cells.contains(&(gx, gy, l)) {
+                    continue;
+                }
+                let gidx = grid.cell_idx(gx, gy, l);
+                if gidx >= pad_owner.len() && !pad_owner.is_empty() {
+                    continue;
+                }
+                let po = if pad_owner.is_empty() {
+                    0
+                } else {
+                    pad_owner[gidx]
+                };
+                if grid.is_blocked(gx, gy, l) || (po != 0 && po != task.net_id) {
+                    continue;
+                }
+                let occ = grid.occ_count.get(gidx).copied().unwrap_or(0) as f32;
+                let hist = grid.hist_cost.get(gidx).copied().unwrap_or(100) as f32 / 100.0;
+                let mut c = (ORTHO_COST as f32 * hist * (1.0 + 0.6 * occ)) as u32;
+                let p_owner = grid.plane_net.get(gidx).copied().unwrap_or(0);
+                if p_owner != task.net_id {
+                    c = c.saturating_add(
+                        grid.pad_proximity_penalty.get(gidx).copied().unwrap_or(0) as u32,
+                    );
+                }
+                if p_owner != 0 && p_owner != task.net_id && is_inner_plane {
+                    let lm = layer_mult(l);
+                    c = c.saturating_add(ORTHO_COST.saturating_mul(lm).max(task.plane_floor));
+                }
+                if (l == 0 || l + 1 == layers)
+                    && has_inner_planes
+                    && !task.is_plane_drop
+                    && !grid.has_solid_ref_plane(gx, gy, l)
+                {
+                    c = c.saturating_add(if task.high_speed_ref_pen { 40 } else { 10 });
+                }
+                let tidx = (l * tile_h + ty) * tile_w + tx;
+                c_tile[tidx] = c.max(1);
+            }
+        }
+    }
+
+    for ty in 0..rh {
+        let gy = gy0 + ty;
+        for tx in 0..rw {
+            let gx = gx0 + tx;
+            if blocked_vias.contains(&(gx, gy)) {
+                continue;
+            }
+            let col = gy * grid.width + gx;
+            let vo = if via_owner.is_empty() {
+                0
+            } else {
+                via_owner.get(col).copied().unwrap_or(0)
+            };
+            if !grid.is_via_blocked(gx, gy) && (vo == 0 || vo == task.net_id) {
+                let v_occ = grid.via_occ_count.get(col).copied().unwrap_or(0) as f32;
+                let v_hist = grid.via_hist_cost.get(col).copied().unwrap_or(100) as f32 / 100.0;
+                let smd_p = grid.is_smd_via_penalized(gx, gy);
+                let smd_add = if smd_p >= 2 {
+                    task.smd_via_pen
+                } else if smd_p == 1 {
+                    task.smd_via_pen / 2
+                } else {
+                    0
+                };
+                v_tile[ty * tile_w + tx] = ((task.via_cost as f32 * v_hist * (1.0 + 0.6 * v_occ))
+                    .max(1.0) as u32)
+                    .saturating_add(smd_add);
+            }
+        }
+    }
+
+    // Seed starts at distance 0 and ensure they are traversable (mirrors solve_batch_fields).
+    for &(sx, sy, sl) in &task.starts {
+        if sx >= gx0 && sx <= gx1 && sy >= gy0 && sy <= gy1 && sl < layers {
+            let tx = sx - gx0;
+            let ty = sy - gy0;
+            if tx < tile_w && ty < tile_h {
+                let tidx = (sl * tile_h + ty) * tile_w + tx;
+                c_tile[tidx] = c_tile[tidx].clamp(1, ORTHO_COST);
+                d_tile[tidx] = 0;
+            }
+        }
+    }
+    if !task.is_plane_drop {
+        for &(gx, gy, gl) in &task.goals {
+            if gx >= gx0 && gx <= gx1 && gy >= gy0 && gy <= gy1 && gl < layers {
+                let tx = gx - gx0;
+                let ty = gy - gy0;
+                if tx < tile_w && ty < tile_h {
+                    let tidx = (gl * tile_h + ty) * tile_w + tx;
+                    if c_tile[tidx] == COST_MAX {
+                        c_tile[tidx] = ORTHO_COST;
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -192,7 +441,7 @@ mod macos {
         };
         if realloc {
             // Round up to 16 KB page boundary for Apple Silicon unified memory efficiency.
-            let cap = ((need + 16383) / 16384) * 16384;
+            let cap = need.div_ceil(16384) * 16384;
             let buf = device.new_buffer(cap as u64, MTLResourceOptions::StorageModeShared);
             *slot = Some((buf, cap));
         }
@@ -245,6 +494,7 @@ mod macos {
         /// Executes separable bidirectional 3D sweeps + diagonal/via relaxation on a packed batch.
         /// `init_dist`, `cell_cost`, `via_cost_grid` are flattened `[batch][layers][h][w]` (and `[batch][h][w]` for vias).
         /// Returns the converged distance field slice directly from unified memory.
+        #[allow(clippy::too_many_arguments)]
         pub fn run_packed_fields(
             &mut self,
             w: usize,
@@ -278,85 +528,111 @@ mod macos {
                 pres_fac_q8: 256,
             };
 
-            let (res_is_a, rounds_done) = autoreleasepool(|| -> Result<(bool, usize), MetalError> {
-                let b_a = ensure_buf(&mut self.buf_dist_a, &self.device, bytes3);
-                let b_b = ensure_buf(&mut self.buf_dist_b, &self.device, bytes3);
-                let b_c = ensure_buf(&mut self.buf_cost, &self.device, bytes3);
-                let b_v = ensure_buf(&mut self.buf_via_cost, &self.device, bytes_v);
+            let (res_is_a, rounds_done) =
+                autoreleasepool(|| -> Result<(bool, usize), MetalError> {
+                    let b_a = ensure_buf(&mut self.buf_dist_a, &self.device, bytes3);
+                    let b_b = ensure_buf(&mut self.buf_dist_b, &self.device, bytes3);
+                    let b_c = ensure_buf(&mut self.buf_cost, &self.device, bytes3);
+                    let b_v = ensure_buf(&mut self.buf_via_cost, &self.device, bytes_v);
 
-                unsafe {
-                    std::ptr::copy_nonoverlapping(init_dist.as_ptr(), b_a.contents() as *mut u32, total);
-                    std::ptr::copy_nonoverlapping(init_dist.as_ptr(), b_b.contents() as *mut u32, total);
-                    std::ptr::copy_nonoverlapping(cell_cost.as_ptr(), b_c.contents() as *mut u32, total);
-                    std::ptr::copy_nonoverlapping(via_cost_grid.as_ptr(), b_v.contents() as *mut u32, total_v);
-                }
-
-                let rows = (batch * layers * h) as u64;
-                let cols = (batch * layers * w) as u64;
-                let total_u64 = total as u64;
-                let tg_1d = 64u64;
-                let tg_dv = 256u64.min(self.pipe_relax_dv.max_total_threads_per_threadgroup());
-                let dims_bytes = std::mem::size_of::<BatchDims>() as u64;
-                let dims_ptr = &dims as *const BatchDims as *const std::ffi::c_void;
-
-                let mut src_is_a = true;
-                let mut done = 0usize;
-                let burst = 4usize;
-
-                while done < max_rounds {
-                    let steps = burst.min(max_rounds - done);
                     unsafe {
-                        *(self.buf_changed.contents() as *mut u32) = 0;
+                        std::ptr::copy_nonoverlapping(
+                            init_dist.as_ptr(),
+                            b_a.contents() as *mut u32,
+                            total,
+                        );
+                        std::ptr::copy_nonoverlapping(
+                            init_dist.as_ptr(),
+                            b_b.contents() as *mut u32,
+                            total,
+                        );
+                        std::ptr::copy_nonoverlapping(
+                            cell_cost.as_ptr(),
+                            b_c.contents() as *mut u32,
+                            total,
+                        );
+                        std::ptr::copy_nonoverlapping(
+                            via_cost_grid.as_ptr(),
+                            b_v.contents() as *mut u32,
+                            total_v,
+                        );
                     }
-                    let cmd = self.queue.new_command_buffer();
-                    for _ in 0..steps {
-                        let (src, dst) = if src_is_a { (b_a, b_b) } else { (b_b, b_a) };
-                        let enc = cmd.new_compute_command_encoder();
 
-                        // 1. Horizontal sweep in-place on `src`
-                        enc.set_compute_pipeline_state(&self.pipe_sweep_x);
-                        enc.set_buffer(0, Some(src), 0);
-                        enc.set_buffer(1, Some(b_c), 0);
-                        enc.set_bytes(2, dims_bytes, dims_ptr);
-                        enc.set_buffer(3, Some(&self.buf_changed), 0);
-                        enc.dispatch_threads(MTLSize::new(rows, 1, 1), MTLSize::new(tg_1d.min(rows.max(1)), 1, 1));
-                        enc.memory_barrier_with_resources(&[src]);
+                    let rows = (batch * layers * h) as u64;
+                    let cols = (batch * layers * w) as u64;
+                    let total_u64 = total as u64;
+                    let tg_1d = 64u64;
+                    let tg_dv = 256u64.min(self.pipe_relax_dv.max_total_threads_per_threadgroup());
+                    let dims_bytes = std::mem::size_of::<BatchDims>() as u64;
+                    let dims_ptr = &dims as *const BatchDims as *const std::ffi::c_void;
 
-                        // 2. Vertical sweep in-place on `src`
-                        enc.set_compute_pipeline_state(&self.pipe_sweep_y);
-                        enc.set_buffer(0, Some(src), 0);
-                        enc.set_buffer(1, Some(b_c), 0);
-                        enc.set_bytes(2, dims_bytes, dims_ptr);
-                        enc.set_buffer(3, Some(&self.buf_changed), 0);
-                        enc.dispatch_threads(MTLSize::new(cols, 1, 1), MTLSize::new(tg_1d.min(cols.max(1)), 1, 1));
-                        enc.memory_barrier_with_resources(&[src]);
+                    let mut src_is_a = true;
+                    let mut done = 0usize;
+                    let burst = 4usize;
 
-                        // 3. Diagonal + via ping-pong relaxation `src -> dst`
-                        enc.set_compute_pipeline_state(&self.pipe_relax_dv);
-                        enc.set_buffer(0, Some(src), 0);
-                        enc.set_buffer(1, Some(dst), 0);
-                        enc.set_buffer(2, Some(b_c), 0);
-                        enc.set_buffer(3, Some(b_v), 0);
-                        enc.set_bytes(4, dims_bytes, dims_ptr);
-                        enc.set_buffer(5, Some(&self.buf_changed), 0);
-                        enc.dispatch_threads(MTLSize::new(total_u64, 1, 1), MTLSize::new(tg_dv.min(total_u64.max(1)), 1, 1));
-                        enc.end_encoding();
+                    while done < max_rounds {
+                        let steps = burst.min(max_rounds - done);
+                        unsafe {
+                            *(self.buf_changed.contents() as *mut u32) = 0;
+                        }
+                        let cmd = self.queue.new_command_buffer();
+                        for _ in 0..steps {
+                            let (src, dst) = if src_is_a { (b_a, b_b) } else { (b_b, b_a) };
+                            let enc = cmd.new_compute_command_encoder();
 
-                        src_is_a = !src_is_a;
-                        done += 1;
+                            // 1. Horizontal sweep in-place on `src`
+                            enc.set_compute_pipeline_state(&self.pipe_sweep_x);
+                            enc.set_buffer(0, Some(src), 0);
+                            enc.set_buffer(1, Some(b_c), 0);
+                            enc.set_bytes(2, dims_bytes, dims_ptr);
+                            enc.set_buffer(3, Some(&self.buf_changed), 0);
+                            enc.dispatch_threads(
+                                MTLSize::new(rows, 1, 1),
+                                MTLSize::new(tg_1d.min(rows.max(1)), 1, 1),
+                            );
+                            enc.memory_barrier_with_resources(&[src]);
+
+                            // 2. Vertical sweep in-place on `src`
+                            enc.set_compute_pipeline_state(&self.pipe_sweep_y);
+                            enc.set_buffer(0, Some(src), 0);
+                            enc.set_buffer(1, Some(b_c), 0);
+                            enc.set_bytes(2, dims_bytes, dims_ptr);
+                            enc.set_buffer(3, Some(&self.buf_changed), 0);
+                            enc.dispatch_threads(
+                                MTLSize::new(cols, 1, 1),
+                                MTLSize::new(tg_1d.min(cols.max(1)), 1, 1),
+                            );
+                            enc.memory_barrier_with_resources(&[src]);
+
+                            // 3. Diagonal + via ping-pong relaxation `src -> dst`
+                            enc.set_compute_pipeline_state(&self.pipe_relax_dv);
+                            enc.set_buffer(0, Some(src), 0);
+                            enc.set_buffer(1, Some(dst), 0);
+                            enc.set_buffer(2, Some(b_c), 0);
+                            enc.set_buffer(3, Some(b_v), 0);
+                            enc.set_bytes(4, dims_bytes, dims_ptr);
+                            enc.set_buffer(5, Some(&self.buf_changed), 0);
+                            enc.dispatch_threads(
+                                MTLSize::new(total_u64, 1, 1),
+                                MTLSize::new(tg_dv.min(total_u64.max(1)), 1, 1),
+                            );
+                            enc.end_encoding();
+
+                            src_is_a = !src_is_a;
+                            done += 1;
+                        }
+                        cmd.commit();
+                        cmd.wait_until_completed();
+                        if cmd.status() != MTLCommandBufferStatus::Completed {
+                            return Err(MetalError::Execution(format!("{:?}", cmd.status())));
+                        }
+                        let changed = unsafe { *(self.buf_changed.contents() as *const u32) };
+                        if changed == 0 {
+                            break;
+                        }
                     }
-                    cmd.commit();
-                    cmd.wait_until_completed();
-                    if cmd.status() != MTLCommandBufferStatus::Completed {
-                        return Err(MetalError::Execution(format!("{:?}", cmd.status())));
-                    }
-                    let changed = unsafe { *(self.buf_changed.contents() as *const u32) };
-                    if changed == 0 {
-                        break;
-                    }
-                }
-                Ok((src_is_a, done))
-            })?;
+                    Ok((src_is_a, done))
+                })?;
             let _ = rounds_done;
 
             let out_buf = if res_is_a {
@@ -366,7 +642,11 @@ mod macos {
             };
             let mut out = vec![0u32; total];
             unsafe {
-                std::ptr::copy_nonoverlapping(out_buf.contents() as *const u32, out.as_mut_ptr(), total);
+                std::ptr::copy_nonoverlapping(
+                    out_buf.contents() as *const u32,
+                    out.as_mut_ptr(),
+                    total,
+                );
             }
             Ok(out)
         }
@@ -380,12 +660,19 @@ mod macos {
         ) -> Result<(), MetalError> {
             validate_history_lengths(occ_count.len(), hist_cost.len())?;
             let n = occ_count.len();
+            if n > u32::MAX as usize {
+                return Err(MetalError::InvalidInput(format!(
+                    "history length {n} exceeds u32::MAX"
+                )));
+            }
             if n == 0 {
                 return Ok(());
             }
-            let bytes = n
-                .checked_mul(std::mem::size_of::<u32>())
-                .ok_or_else(|| MetalError::InvalidInput(format!("integer overflow computing history bytes for n={n}")))?;
+            let bytes = n.checked_mul(std::mem::size_of::<u32>()).ok_or_else(|| {
+                MetalError::InvalidInput(format!(
+                    "integer overflow computing history bytes for n={n}"
+                ))
+            })?;
             autoreleasepool(|| -> Result<(), MetalError> {
                 let b_occ = ensure_buf(&mut self.buf_hist_occ, &self.device, bytes);
                 let b_hist = ensure_buf(&mut self.buf_hist_val, &self.device, bytes);
@@ -394,7 +681,11 @@ mod macos {
                     for (i, &v) in occ_count.iter().enumerate() {
                         *op.add(i) = v as u32;
                     }
-                    std::ptr::copy_nonoverlapping(hist_cost.as_ptr(), b_hist.contents() as *mut u32, n);
+                    std::ptr::copy_nonoverlapping(
+                        hist_cost.as_ptr(),
+                        b_hist.contents() as *mut u32,
+                        n,
+                    );
                 }
                 let count_u32 = n as u32;
                 let cmd = self.queue.new_command_buffer();
@@ -405,7 +696,10 @@ mod macos {
                 enc.set_bytes(2, 4, &count_u32 as *const u32 as *const std::ffi::c_void);
                 enc.set_bytes(3, 4, &increment as *const u32 as *const std::ffi::c_void);
                 let tg = 256u64.min(self.pipe_update_hist.max_total_threads_per_threadgroup());
-                enc.dispatch_threads(MTLSize::new(n as u64, 1, 1), MTLSize::new(tg.min(n as u64), 1, 1));
+                enc.dispatch_threads(
+                    MTLSize::new(n as u64, 1, 1),
+                    MTLSize::new(tg.min(n as u64), 1, 1),
+                );
                 enc.end_encoding();
                 cmd.commit();
                 cmd.wait_until_completed();
@@ -413,7 +707,11 @@ mod macos {
                     return Err(MetalError::Execution(format!("{:?}", cmd.status())));
                 }
                 unsafe {
-                    std::ptr::copy_nonoverlapping(b_hist.contents() as *const u32, hist_cost.as_mut_ptr(), n);
+                    std::ptr::copy_nonoverlapping(
+                        b_hist.contents() as *const u32,
+                        hist_cost.as_mut_ptr(),
+                        n,
+                    );
                 }
                 Ok(())
             })
@@ -429,12 +727,13 @@ mod macos {
             pres_fac: f32,
             via_cost: u32,
             plane_layer_mult: u32,
-        ) -> Result<Vec<Option<Vec<(usize, usize, usize)>>>, MetalError> {
+        ) -> Result<BatchPaths, MetalError> {
             if tasks.is_empty() {
                 return Ok(Vec::new());
             }
             let layers = grid.layers;
-            let has_inner_planes = layers >= 4 && board.dominant_inner_plane_net.iter().any(|o| o.is_some());
+            let has_inner_planes =
+                layers >= 4 && board.dominant_inner_plane_net.iter().any(|o| o.is_some());
             let batch = tasks.len();
             let mut tile_w = 1usize;
             let mut tile_h = 1usize;
@@ -470,13 +769,14 @@ mod macos {
                     let pi = if grid.net_to_profile.is_empty() {
                         0
                     } else {
-                        grid.net_to_profile[(t.net_id.saturating_sub(1) as usize).min(grid.net_to_profile.len() - 1)]
+                        grid.net_to_profile[(t.net_id.saturating_sub(1) as usize)
+                            .min(grid.net_to_profile.len() - 1)]
                     };
                     let pad_owner = &grid.profile_pad_owner[pi];
                     let via_owner = &grid.profile_via_owner[pi];
 
-                    for l in 0..layers {
-                        let is_inner_plane = board.layers[l].is_power_plane;
+                    for (l, layer_ir) in board.layers.iter().enumerate().take(layers) {
+                        let is_inner_plane = layer_ir.is_power_plane;
                         for ty in 0..rh {
                             let gy = gy0 + ty;
                             for tx in 0..rw {
@@ -489,7 +789,8 @@ mod macos {
                                 }
                                 let occ = grid.occ_count[gidx] as f32;
                                 let hist = grid.hist_cost[gidx] as f32 / 100.0;
-                                let mut c = (ORTHO_COST as f32 * hist * (1.0 + pres_fac * occ)) as u32;
+                                let mut c =
+                                    (ORTHO_COST as f32 * hist * (1.0 + pres_fac * occ)) as u32;
                                 let p_owner = grid.plane_net[gidx];
                                 if p_owner != t.net_id {
                                     c = c.saturating_add(grid.pad_proximity_penalty[gidx] as u32);
@@ -502,7 +803,11 @@ mod macos {
                                     c = c.saturating_add(10);
                                 }
                                 if p_owner != 0 && p_owner != t.net_id && is_inner_plane {
-                                    c = c.saturating_add(ORTHO_COST.saturating_mul(plane_layer_mult).saturating_add(65));
+                                    c = c.saturating_add(
+                                        ORTHO_COST
+                                            .saturating_mul(plane_layer_mult)
+                                            .saturating_add(65),
+                                    );
                                 }
                                 c_tile[tidx] = c.max(1);
                             }
@@ -514,13 +819,22 @@ mod macos {
                         for tx in 0..rw {
                             let gx = gx0 + tx;
                             let col = gy * grid.width + gx;
-                            if !grid.is_via_blocked(gx, gy) && (via_owner[col] == 0 || via_owner[col] == t.net_id) {
+                            if !grid.is_via_blocked(gx, gy)
+                                && (via_owner[col] == 0 || via_owner[col] == t.net_id)
+                            {
                                 let v_occ = grid.via_occ_count[col] as f32;
                                 let v_hist = grid.via_hist_cost[col] as f32 / 100.0;
                                 let smd_p = grid.is_smd_via_penalized(gx, gy);
-                                let smd_add = if smd_p >= 2 { 750 } else if smd_p == 1 { 375 } else { 0 };
+                                let smd_add = if smd_p >= 2 {
+                                    750
+                                } else if smd_p == 1 {
+                                    375
+                                } else {
+                                    0
+                                };
                                 v_tile[ty * tile_w + tx] =
-                                    ((via_cost as f32 * v_hist * (1.0 + pres_fac * v_occ)).max(1.0) as u32)
+                                    ((via_cost as f32 * v_hist * (1.0 + pres_fac * v_occ)).max(1.0)
+                                        as u32)
                                         .saturating_add(smd_add);
                             }
                         }
@@ -533,7 +847,7 @@ mod macos {
                             let ty = sy - gy0;
                             if tx < tile_w && ty < tile_h {
                                 let tidx = (sl * tile_h + ty) * tile_w + tx;
-                                c_tile[tidx] = c_tile[tidx].min(ORTHO_COST).max(1);
+                                c_tile[tidx] = c_tile[tidx].clamp(1, ORTHO_COST);
                                 d_tile[tidx] = 0;
                             }
                         }
@@ -589,10 +903,9 @@ mod macos {
                             if dv != COST_MAX
                                 && v_tile[ty * tile_w + tx] != COST_MAX
                                 && grid.plane_at(gx, gy, l) == t.net_id
+                                && best_goal.is_none_or(|bg| dv < bg.3)
                             {
-                                if best_goal.map_or(true, |bg| dv < bg.3) {
-                                    best_goal = Some((tx, ty, l, dv));
-                                }
+                                best_goal = Some((tx, ty, l, dv));
                             }
                         }
                     }
@@ -607,7 +920,7 @@ mod macos {
                             continue;
                         }
                         let dv = d_tile[(gl * tile_h + ty) * tile_w + tx];
-                        if dv != COST_MAX && best_goal.map_or(true, |bg| dv < bg.3) {
+                        if dv != COST_MAX && best_goal.is_none_or(|bg| dv < bg.3) {
                             best_goal = Some((tx, ty, gl, dv));
                         }
                     }
@@ -650,10 +963,12 @@ mod macos {
                         }
                         let (nxu, nyu) = (nx as usize, ny as usize);
                         let nd = d_tile[(cl * tile_h + nyu) * tile_w + nxu];
-                        if nd != COST_MAX && nd < cur_d && nd.saturating_add(enter) <= cur_d.saturating_add(2) {
-                            if best_prev.map_or(true, |bp| nd < bp.3) {
-                                best_prev = Some((nxu, nyu, cl, nd));
-                            }
+                        if nd != COST_MAX
+                            && nd < cur_d
+                            && nd.saturating_add(enter) <= cur_d.saturating_add(2)
+                            && best_prev.is_none_or(|bp| nd < bp.3)
+                        {
+                            best_prev = Some((nxu, nyu, cl, nd));
                         }
                     }
                     let vc = v_tile[cy * tile_w + cx];
@@ -663,10 +978,12 @@ mod macos {
                                 continue;
                             }
                             let nd = d_tile[(ol * tile_h + cy) * tile_w + cx];
-                            if nd != COST_MAX && nd < cur_d && nd.saturating_add(vc) <= cur_d.saturating_add(2) {
-                                if best_prev.map_or(true, |bp| nd < bp.3) {
-                                    best_prev = Some((cx, cy, ol, nd));
-                                }
+                            if nd != COST_MAX
+                                && nd < cur_d
+                                && nd.saturating_add(vc) <= cur_d.saturating_add(2)
+                                && best_prev.is_none_or(|bp| nd < bp.3)
+                            {
+                                best_prev = Some((cx, cy, ol, nd));
                             }
                         }
                     }
@@ -680,7 +997,7 @@ mod macos {
                             }
                             let (nxu, nyu) = (nx as usize, ny as usize);
                             let nd = d_tile[(cl * tile_h + nyu) * tile_w + nxu];
-                            if nd < cur_d && best_prev.map_or(true, |bp| nd < bp.3) {
+                            if nd < cur_d && best_prev.is_none_or(|bp| nd < bp.3) {
                                 best_prev = Some((nxu, nyu, cl, nd));
                             }
                         }
@@ -690,7 +1007,7 @@ mod macos {
                                     continue;
                                 }
                                 let nd = d_tile[(ol * tile_h + cy) * tile_w + cx];
-                                if nd < cur_d && best_prev.map_or(true, |bp| nd < bp.3) {
+                                if nd < cur_d && best_prev.is_none_or(|bp| nd < bp.3) {
                                     best_prev = Some((cx, cy, ol, nd));
                                 }
                             }
@@ -714,6 +1031,231 @@ mod macos {
                 }
             }
 
+            Ok(results)
+        }
+
+        /// Solves 1..=128 local-repair windows per unified-memory dispatch (chunking larger
+        /// inputs), packing each window via [`pack_window_costs`] (CPU-parity costs) and
+        /// reconstructing deterministic steepest-descent paths from the converged fields.
+        pub fn solve_local_window_batch(
+            &mut self,
+            board: &BoardIR,
+            grid: &RoutingGrid,
+            windows: &[LocalWindowTask],
+            max_rounds: usize,
+        ) -> Result<Vec<LocalWindowResult>, MetalError> {
+            if windows.is_empty() {
+                return Ok(Vec::new());
+            }
+            let layers = grid.layers;
+            let rounds = if max_rounds == 0 { 32 } else { max_rounds };
+            let mut results: Vec<LocalWindowResult> = Vec::with_capacity(windows.len());
+
+            for chunk in windows.chunks(128) {
+                let batch = chunk.len();
+                let mut tile_w = 1usize;
+                let mut tile_h = 1usize;
+                for t in chunk {
+                    tile_w = tile_w.max(t.roi.2.saturating_sub(t.roi.0).saturating_add(1));
+                    tile_h = tile_h.max(t.roi.3.saturating_sub(t.roi.1).saturating_add(1));
+                }
+                let tile_w = tile_w.min(grid.width.max(1));
+                let tile_h = tile_h.min(grid.height.max(1));
+                let plane = tile_w * tile_h;
+                let n3 = plane * layers;
+                let max_via = chunk.iter().map(|t| t.via_cost).max().unwrap_or(0);
+
+                let mut init_dist = vec![COST_MAX; n3 * batch];
+                let mut cell_cost = vec![COST_MAX; n3 * batch];
+                let mut via_cost_grid = vec![COST_MAX; plane * batch];
+                for (bi, t) in chunk.iter().enumerate() {
+                    pack_window_costs(
+                        board,
+                        grid,
+                        t,
+                        tile_w,
+                        tile_h,
+                        &mut cell_cost[bi * n3..(bi + 1) * n3],
+                        &mut init_dist[bi * n3..(bi + 1) * n3],
+                        &mut via_cost_grid[bi * plane..(bi + 1) * plane],
+                    );
+                }
+
+                // One unified-memory (MTLResourceStorageModeShared via run_packed_fields) dispatch.
+                let dist = self.run_packed_fields(
+                    tile_w,
+                    tile_h,
+                    layers,
+                    batch,
+                    max_via,
+                    &init_dist,
+                    &cell_cost,
+                    &via_cost_grid,
+                    rounds,
+                )?;
+
+                for (bi, t) in chunk.iter().enumerate() {
+                    let d_tile = &dist[bi * n3..(bi + 1) * n3];
+                    let c_tile = &cell_cost[bi * n3..(bi + 1) * n3];
+                    let v_tile = &via_cost_grid[bi * plane..(bi + 1) * plane];
+                    let (gx0, gy0, gx1, gy1) = t.roi;
+                    let rw = (gx1.saturating_sub(gx0) + 1).min(tile_w);
+                    let rh = (gy1.saturating_sub(gy0) + 1).min(tile_h);
+
+                    let mut best_goal: Option<(usize, usize, usize, u32)> = None;
+                    if t.is_plane_drop {
+                        let l = t.drop_layer;
+                        if l < layers {
+                            for ty in 0..rh {
+                                let gy = gy0 + ty;
+                                for tx in 0..rw {
+                                    let gx = gx0 + tx;
+                                    let dv = d_tile[(l * tile_h + ty) * tile_w + tx];
+                                    if dv != COST_MAX
+                                        && v_tile[ty * tile_w + tx] != COST_MAX
+                                        && grid.plane_at(gx, gy, l) == t.net_id
+                                        && best_goal.is_none_or(|bg| dv < bg.3)
+                                    {
+                                        best_goal = Some((tx, ty, l, dv));
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        for &(gx, gy, gl) in &t.goals {
+                            if gx < gx0 || gx > gx1 || gy < gy0 || gy > gy1 || gl >= layers {
+                                continue;
+                            }
+                            let (tx, ty) = (gx - gx0, gy - gy0);
+                            if tx >= tile_w || ty >= tile_h {
+                                continue;
+                            }
+                            let dv = d_tile[(gl * tile_h + ty) * tile_w + tx];
+                            if dv != COST_MAX && best_goal.is_none_or(|bg| dv < bg.3) {
+                                best_goal = Some((tx, ty, gl, dv));
+                            }
+                        }
+                    }
+
+                    let Some((mut cx, mut cy, mut cl, best_cost)) = best_goal else {
+                        results.push(LocalWindowResult {
+                            window_id: t.window_id,
+                            best_cost: COST_MAX,
+                            converged: false,
+                            path: None,
+                        });
+                        continue;
+                    };
+
+                    // Deterministic steepest-descent backtrack to a zero-distance start.
+                    let mut path = vec![(gx0 + cx, gy0 + cy, cl)];
+                    let max_steps = tile_w + tile_h + 4 * layers * (tile_w + tile_h) + 256;
+                    let mut reached = false;
+                    for _ in 0..max_steps {
+                        let cur_d = d_tile[(cl * tile_h + cy) * tile_w + cx];
+                        if cur_d == 0 {
+                            reached = true;
+                            break;
+                        }
+                        let cur_c = c_tile[(cl * tile_h + cy) * tile_w + cx];
+                        let diag_c = cur_c.saturating_mul(DIAG_COST) / ORTHO_COST;
+                        let mut best_prev: Option<(usize, usize, usize, u32)> = None;
+                        let dirs: [(i32, i32, u32); 8] = [
+                            (-1, 0, cur_c),
+                            (1, 0, cur_c),
+                            (0, -1, cur_c),
+                            (0, 1, cur_c),
+                            (-1, -1, diag_c),
+                            (1, -1, diag_c),
+                            (-1, 1, diag_c),
+                            (1, 1, diag_c),
+                        ];
+                        for (dx, dy, enter) in dirs {
+                            let nx = cx as i32 + dx;
+                            let ny = cy as i32 + dy;
+                            if nx < 0 || nx >= rw as i32 || ny < 0 || ny >= rh as i32 {
+                                continue;
+                            }
+                            let (nxu, nyu) = (nx as usize, ny as usize);
+                            let nd = d_tile[(cl * tile_h + nyu) * tile_w + nxu];
+                            if nd != COST_MAX
+                                && nd < cur_d
+                                && nd.saturating_add(enter) <= cur_d.saturating_add(2)
+                                && best_prev.is_none_or(|bp| nd < bp.3)
+                            {
+                                best_prev = Some((nxu, nyu, cl, nd));
+                            }
+                        }
+                        let vc = v_tile[cy * tile_w + cx];
+                        if vc != COST_MAX {
+                            for ol in 0..layers {
+                                if ol == cl {
+                                    continue;
+                                }
+                                let nd = d_tile[(ol * tile_h + cy) * tile_w + cx];
+                                if nd != COST_MAX
+                                    && nd < cur_d
+                                    && nd.saturating_add(vc) <= cur_d.saturating_add(2)
+                                    && best_prev.is_none_or(|bp| nd < bp.3)
+                                {
+                                    best_prev = Some((cx, cy, ol, nd));
+                                }
+                            }
+                        }
+                        if best_prev.is_none() {
+                            for (dx, dy, _) in dirs {
+                                let nx = cx as i32 + dx;
+                                let ny = cy as i32 + dy;
+                                if nx < 0 || nx >= rw as i32 || ny < 0 || ny >= rh as i32 {
+                                    continue;
+                                }
+                                let (nxu, nyu) = (nx as usize, ny as usize);
+                                let nd = d_tile[(cl * tile_h + nyu) * tile_w + nxu];
+                                if nd != COST_MAX
+                                    && nd < cur_d
+                                    && best_prev.is_none_or(|bp| nd < bp.3)
+                                {
+                                    best_prev = Some((nxu, nyu, cl, nd));
+                                }
+                            }
+                            if vc != COST_MAX {
+                                for ol in 0..layers {
+                                    if ol == cl {
+                                        continue;
+                                    }
+                                    let nd = d_tile[(ol * tile_h + cy) * tile_w + cx];
+                                    if nd != COST_MAX
+                                        && nd < cur_d
+                                        && best_prev.is_none_or(|bp| nd < bp.3)
+                                    {
+                                        best_prev = Some((cx, cy, ol, nd));
+                                    }
+                                }
+                            }
+                        }
+                        if let Some((px, py, pl, _)) = best_prev {
+                            cx = px;
+                            cy = py;
+                            cl = pl;
+                            path.push((gx0 + cx, gy0 + cy, cl));
+                        } else {
+                            break;
+                        }
+                    }
+                    let path = if reached {
+                        path.reverse();
+                        Some(path)
+                    } else {
+                        None
+                    };
+                    results.push(LocalWindowResult {
+                        window_id: t.window_id,
+                        best_cost,
+                        converged: best_cost < COST_MAX,
+                        path,
+                    });
+                }
+            }
             Ok(results)
         }
     }
@@ -744,7 +1286,15 @@ impl MetalBackend {
         via_cost_grid: &[u32],
         _max_rounds: usize,
     ) -> Result<Vec<u32>, MetalError> {
-        validate_packed_fields(w, h, layers, batch, init_dist.len(), cell_cost.len(), via_cost_grid.len())?;
+        validate_packed_fields(
+            w,
+            h,
+            layers,
+            batch,
+            init_dist.len(),
+            cell_cost.len(),
+            via_cost_grid.len(),
+        )?;
         Err(MetalError::UnsupportedPlatform)
     }
     pub fn update_history(
@@ -767,9 +1317,19 @@ impl MetalBackend {
     ) -> Result<Vec<Option<Vec<(usize, usize, usize)>>>, MetalError> {
         Err(MetalError::UnsupportedPlatform)
     }
+    pub fn solve_local_window_batch(
+        &mut self,
+        _board: &BoardIR,
+        _grid: &RoutingGrid,
+        _windows: &[LocalWindowTask],
+        _max_rounds: usize,
+    ) -> Result<Vec<LocalWindowResult>, MetalError> {
+        Err(MetalError::Unavailable)
+    }
 }
 
 /// CPU reference Dijkstra for parity testing and crossover benchmarking.
+#[allow(clippy::too_many_arguments)]
 fn cpu_dijkstra_single(
     w: usize,
     h: usize,
@@ -838,7 +1398,11 @@ fn cpu_dijkstra_single(
             if c == COST_MAX {
                 continue;
             }
-            let step = if is_diag { (c * DIAG_COST) / ORTHO_COST } else { c };
+            let step = if is_diag {
+                (c * DIAG_COST) / ORTHO_COST
+            } else {
+                c
+            };
             let nd = d.saturating_add(step);
             if nd < dist[nidx] {
                 dist[nidx] = nd;
@@ -868,6 +1432,7 @@ fn cpu_dijkstra_single(
 }
 
 /// CPU octilinear A* with early exit for honest crossover comparison against Metal batched fields.
+#[allow(clippy::too_many_arguments)]
 fn cpu_astar_early_exit(
     w: usize,
     h: usize,
@@ -907,7 +1472,11 @@ fn cpu_astar_early_exit(
     let gidx = (goal.2 * h + goal.1) * w + goal.0;
     let mut heap = BinaryHeap::new();
     dist[sidx] = 0;
-    heap.push(Item { f: octile(start.0, start.1), g: 0, idx: sidx });
+    heap.push(Item {
+        f: octile(start.0, start.1),
+        g: 0,
+        idx: sidx,
+    });
 
     let dirs: [(i32, i32, bool); 8] = [
         (1, 0, false),
@@ -942,11 +1511,19 @@ fn cpu_astar_early_exit(
             if c == COST_MAX {
                 continue;
             }
-            let step = if is_diag { (c * DIAG_COST) / ORTHO_COST } else { c };
+            let step = if is_diag {
+                (c * DIAG_COST) / ORTHO_COST
+            } else {
+                c
+            };
             let ng = g.saturating_add(step);
             if ng < dist[nidx] {
                 dist[nidx] = ng;
-                heap.push(Item { f: ng.saturating_add(octile(nxu, nyu)), g: ng, idx: nidx });
+                heap.push(Item {
+                    f: ng.saturating_add(octile(nxu, nyu)),
+                    g: ng,
+                    idx: nidx,
+                });
             }
         }
         let vc = via_cost_grid[rem];
@@ -962,7 +1539,11 @@ fn cpu_astar_early_exit(
                 let ng = g.saturating_add(vc);
                 if ng < dist[nidx] {
                     dist[nidx] = ng;
-                    heap.push(Item { f: ng.saturating_add(octile(x, y)), g: ng, idx: nidx });
+                    heap.push(Item {
+                        f: ng.saturating_add(octile(x, y)),
+                        g: ng,
+                        idx: nidx,
+                    });
                 }
             }
         }
@@ -976,9 +1557,16 @@ fn median(vals: &mut [f64]) -> f64 {
 }
 
 /// Runs the honest empirical Apple M4 CPU↔Metal crossover benchmark across grid sizes & batch sizes.
-pub fn run_crossover_benchmark(out_json_path: Option<&Path>) -> Result<CrossoverReport, MetalError> {
+pub fn run_crossover_benchmark(
+    out_json_path: Option<&Path>,
+) -> Result<CrossoverReport, MetalError> {
     let mut metal = MetalBackend::new()?;
-    let configs = [(64usize, 64usize, 2usize), (128, 128, 4), (256, 256, 4), (512, 512, 4)];
+    let configs = [
+        (64usize, 64usize, 2usize),
+        (128, 128, 4),
+        (256, 256, 4),
+        (512, 512, 4),
+    ];
     let batches = [1usize, 4, 8, 16, 32, 64];
     let via_cost = 65u32;
 
@@ -995,8 +1583,8 @@ pub fn run_crossover_benchmark(out_json_path: Option<&Path>) -> Result<Crossover
         // Deterministic obstacle walls forcing real maze detours & layer changes.
         for y in (h / 5)..(4 * h / 5) {
             if y % 12 < 9 {
-                base_cost[(0 * h + y) * w + w / 2] = COST_MAX;
-                base_cost[(1 * h + y) * w + (w / 3)] = COST_MAX;
+                base_cost[y * w + w / 2] = COST_MAX;
+                base_cost[(h + y) * w + (w / 3)] = COST_MAX;
             }
         }
         for x in (w / 4)..(3 * w / 4) {
@@ -1010,7 +1598,8 @@ pub fn run_crossover_benchmark(out_json_path: Option<&Path>) -> Result<Crossover
                 // Guard unified memory budget for 512x512x4x64 (~268 MB per buffer x 4 > 1 GB).
                 continue;
             }
-            let pairs: Vec<((usize, usize, usize), (usize, usize, usize))> = (0..batch)
+            type StartGoalPair = ((usize, usize, usize), (usize, usize, usize));
+            let pairs: Vec<StartGoalPair> = (0..batch)
                 .map(|b| {
                     let sy = 2 + (b * 7) % (h - 4);
                     let gy = 2 + (h - 5 - ((b * 5) % (h - 4)));
@@ -1028,13 +1617,17 @@ pub fn run_crossover_benchmark(out_json_path: Option<&Path>) -> Result<Crossover
             }
 
             // Warmup GPU
-            let _ = metal.run_packed_fields(w, h, layers, batch, via_cost, &init_dist, &cell_cost, &via_grid, 12)?;
+            let _ = metal.run_packed_fields(
+                w, h, layers, batch, via_cost, &init_dist, &cell_cost, &via_grid, 12,
+            )?;
 
             let reps = if n * batch > 8_000_000 { 3 } else { 5 };
             let mut m_times = Vec::with_capacity(reps);
             for _ in 0..reps {
                 let t0 = Instant::now();
-                let _ = metal.run_packed_fields(w, h, layers, batch, via_cost, &init_dist, &cell_cost, &via_grid, 12)?;
+                let _ = metal.run_packed_fields(
+                    w, h, layers, batch, via_cost, &init_dist, &cell_cost, &via_grid, 12,
+                )?;
                 m_times.push(t0.elapsed().as_secs_f64() * 1000.0);
             }
             let metal_ms = median(&mut m_times);
@@ -1046,7 +1639,9 @@ pub fn run_crossover_benchmark(out_json_path: Option<&Path>) -> Result<Crossover
                 let t0 = Instant::now();
                 let mut acc = 0u64;
                 for &(s, g) in &pairs {
-                    acc = acc.wrapping_add(cpu_astar_early_exit(w, h, layers, via_cost, &base_cost, &base_via, s, g) as u64);
+                    acc = acc.wrapping_add(cpu_astar_early_exit(
+                        w, h, layers, via_cost, &base_cost, &base_via, s, g,
+                    ) as u64);
                 }
                 std::hint::black_box(acc);
                 ast_times.push(t0.elapsed().as_secs_f64() * 1000.0);
@@ -1059,7 +1654,10 @@ pub fn run_crossover_benchmark(out_json_path: Option<&Path>) -> Result<Crossover
                 let t0 = Instant::now();
                 let acc: u64 = pairs
                     .par_iter()
-                    .map(|&(s, g)| cpu_astar_early_exit(w, h, layers, via_cost, &base_cost, &base_via, s, g) as u64)
+                    .map(|&(s, g)| {
+                        cpu_astar_early_exit(w, h, layers, via_cost, &base_cost, &base_via, s, g)
+                            as u64
+                    })
                     .sum();
                 std::hint::black_box(acc);
                 ar_times.push(t0.elapsed().as_secs_f64() * 1000.0);
@@ -1077,11 +1675,13 @@ pub fn run_crossover_benchmark(out_json_path: Option<&Path>) -> Result<Crossover
             let t0 = Instant::now();
             let mut acc_f = 0u64;
             for &(s, g) in pairs.iter().take(f_sample) {
-                let (_, gd) = cpu_dijkstra_single(w, h, layers, via_cost, &base_cost, &base_via, s, g, false);
+                let (_, gd) =
+                    cpu_dijkstra_single(w, h, layers, via_cost, &base_cost, &base_via, s, g, false);
                 acc_f = acc_f.wrapping_add(gd as u64);
             }
             std::hint::black_box(acc_f);
-            let cpu_full_field_ms = (t0.elapsed().as_secs_f64() * 1000.0) * (batch as f64 / f_sample as f64);
+            let cpu_full_field_ms =
+                (t0.elapsed().as_secs_f64() * 1000.0) * (batch as f64 / f_sample as f64);
 
             let vs_field = cpu_full_field_ms / metal_ms.max(0.001);
             let vs_st = cpu_astar_st_ms / metal_ms.max(0.001);
@@ -1154,6 +1754,162 @@ fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
 
+#[cfg(test)]
+fn local_window_fixture() -> (BoardIR, RoutingGrid, Vec<LocalWindowTask>) {
+    use grid_core::{DesignRules, LayerIR, NetClassIR, NetIR, PadIR, PadShape, StackupIR};
+    let layer_names: Vec<String> = ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let mkpad = |id: usize, net_id: u32, x: i64, y: i64| PadIR {
+        id,
+        reference: format!("U{id}"),
+        pad_num: "1".to_string(),
+        net_id,
+        x_nm: x,
+        y_nm: y,
+        layer_mask: 0b0001,
+        shape: PadShape::Circle,
+        hx_nm: 400_000,
+        hy_nm: 400_000,
+        corner_r_nm: 0,
+        angle_deg: 0.0,
+        is_through_hole: false,
+        drill_nm: 0,
+        bound_r_nm: 565_685,
+    };
+    let board = BoardIR {
+        name: "local_window_test".to_string(),
+        layers: (0..4)
+            .map(|i| LayerIR {
+                index: i,
+                name: layer_names[i].clone(),
+                is_power_plane: i == 1,
+            })
+            .collect(),
+        outline_nm: vec![
+            (0, 0),
+            (10_000_000, 0),
+            (10_000_000, 8_000_000),
+            (0, 8_000_000),
+        ],
+        bbox_nm: (0, 0, 10_000_000, 8_000_000),
+        rules: DesignRules::default(),
+        netclasses: vec![NetClassIR {
+            id: 0,
+            name: "Default".to_string(),
+            width_nm: 200_000,
+            clearance_nm: 200_000,
+            via_def_idx: 0,
+        }],
+        nets: vec![
+            NetIR {
+                id: 1,
+                name: "/SIG".to_string(),
+                class_id: 0,
+                width_nm: 200_000,
+                clearance_nm: 200_000,
+                via_def_idx: 0,
+                pad_ids: vec![0],
+            },
+            NetIR {
+                id: 2,
+                name: "/GND".to_string(),
+                class_id: 0,
+                width_nm: 200_000,
+                clearance_nm: 200_000,
+                via_def_idx: 0,
+                pad_ids: vec![1],
+            },
+        ],
+        pads: vec![
+            mkpad(0, 1, 1_000_000, 2_500_000),
+            mkpad(1, 2, 4_000_000, 2_500_000),
+        ],
+        keepouts: Vec::new(),
+        planes: Vec::new(),
+        via_defs: Vec::new(),
+        dominant_inner_plane_net: vec![None, Some(2), None, None],
+        ref_pad_pair_clearance_nm: std::collections::HashMap::new(),
+        stackup: StackupIR::default_fr4(&layer_names),
+        fixed_segments: Vec::new(),
+        fixed_vias: Vec::new(),
+    };
+
+    let (w, h, layers) = (20usize, 16usize, 4usize);
+    let plane = w * h;
+    let total = plane * layers;
+    let mut grid = RoutingGrid {
+        width: w,
+        height: h,
+        layers,
+        pitch_nm: 500_000,
+        origin_x_nm: 0,
+        origin_y_nm: 0,
+        static_obs_bits: vec![0u64; total.div_ceil(64)],
+        via_block_bits: vec![0u64; plane.div_ceil(64)],
+        plane_net: vec![0u32; total],
+        occ_count: vec![0u16; total],
+        via_occ_count: vec![0u16; plane],
+        hist_cost: vec![100u32; total],
+        via_hist_cost: vec![100u32; plane],
+        wire_halo_stamps: vec![Vec::new()],
+        via_halo_stamps: vec![Vec::new()],
+        class_to_profile: vec![0],
+        net_to_profile: vec![0, 0],
+        profile_pad_owner: vec![vec![0u32; total]],
+        profile_via_owner: vec![vec![0u32; plane]],
+        profile_wire_halo_stamps: vec![Vec::new()],
+        profile_via_halo_stamps: vec![Vec::new()],
+        pad_proximity_penalty: vec![0u16; total],
+        smd_via_penalty: vec![0u16; plane],
+        ref_plane_solid: vec![1u8; total],
+        crosstalk_occ: vec![0u16; total],
+    };
+    // Inner GND plane (net 2) on layer 1; own-plane cell for net 1 on layer 0.
+    let cidx = |x: usize, y: usize, l: usize| (l * h + y) * w + x;
+    for y in 0..h {
+        for x in 0..w {
+            grid.plane_net[cidx(x, y, 1)] = 2;
+        }
+    }
+    grid.plane_net[cidx(3, 3, 0)] = 1;
+    grid.pad_proximity_penalty[cidx(3, 3, 0)] = 20;
+    grid.pad_proximity_penalty[cidx(6, 5, 1)] = 7;
+    grid.ref_plane_solid[cidx(4, 5, 0)] = 0;
+    grid.smd_via_penalty[5 * w + 5] = 2;
+    grid.smd_via_penalty[5 * w + 6] = 1;
+
+    let base = |window_id: usize,
+                blocked_cells: Vec<(usize, usize, usize)>,
+                blocked_vias: Vec<(usize, usize)>| LocalWindowTask {
+        window_id,
+        net_id: 1,
+        roi: (2, 2, 11, 10),
+        starts: vec![(2, 5, 0)],
+        goals: vec![(8, 5, 0)],
+        is_plane_drop: false,
+        drop_layer: 1,
+        layer_bias_mult: Vec::new(),
+        blocked_cells,
+        blocked_vias,
+        via_cost: 65,
+        plane_layer_mult: 3,
+        smd_via_pen: 750,
+        plane_floor: 60,
+        high_speed_ref_pen: false,
+    };
+    let tasks = vec![
+        base(10, Vec::new(), Vec::new()),
+        base(
+            11,
+            vec![(5, 3, 0), (5, 4, 0), (5, 5, 0), (5, 6, 0), (5, 7, 0)],
+            vec![(5, 5)],
+        ),
+    ];
+    (board, grid, tasks)
+}
+
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
@@ -1168,10 +1924,10 @@ mod tests {
             let mut vcost = vec![via_cost; plane];
             // Add wall forcing detour + layer hop
             for y in 2..(h - 4) {
-                cost[(0 * h + y) * w + w / 2] = COST_MAX;
+                cost[y * w + w / 2] = COST_MAX;
             }
             vcost[5 * w + 4] = COST_MAX;
-            cost[(0 * h + 8) * w + 6] = 35; // congested cell
+            cost[8 * w + 6] = 35; // congested cell
 
             let start = (2, 10, 0);
             let goal = (w - 3, 6, layers - 1);
@@ -1181,11 +1937,10 @@ mod tests {
             let gpu_dist = metal
                 .run_packed_fields(w, h, layers, 1, via_cost, &init_dist, &cost, &vcost, 32)
                 .unwrap();
-            let (cpu_dist, cpu_goal) = cpu_dijkstra_single(w, h, layers, via_cost, &cost, &vcost, start, goal, false);
+            let (cpu_dist, cpu_goal) =
+                cpu_dijkstra_single(w, h, layers, via_cost, &cost, &vcost, start, goal, false);
             let gpu_goal = gpu_dist[(goal.2 * h + goal.1) * w + goal.0];
-            println!(
-                "[parity {w}x{h}x{layers}] cpu_goal={cpu_goal} gpu_goal={gpu_goal}"
-            );
+            println!("[parity {w}x{h}x{layers}] cpu_goal={cpu_goal} gpu_goal={gpu_goal}");
             assert_eq!(
                 gpu_goal, cpu_goal,
                 "goal cost mismatch on {w}x{h}x{layers}: gpu={gpu_goal} cpu={cpu_goal}"
@@ -1198,8 +1953,94 @@ mod tests {
                 }
             }
             println!("[parity {w}x{h}x{layers}] exact cell mismatches={mismatches}/{n}");
-            assert_eq!(mismatches, 0, "expected 0 distance-field mismatches on {w}x{h}x{layers}");
+            assert_eq!(
+                mismatches, 0,
+                "expected 0 distance-field mismatches on {w}x{h}x{layers}"
+            );
         }
+    }
+
+    #[test]
+    fn local_window_batch_matches_cpu_packed_costs_4l() {
+        let mut metal = MetalBackend::new().expect("Metal device available on Apple Silicon");
+        let (board, grid, tasks) = local_window_fixture();
+        let layers = grid.layers;
+        let (tile_w, tile_h) = (10usize, 9usize);
+        let plane = tile_w * tile_h;
+        let n3 = plane * layers;
+
+        // CPU reference: Dijkstra over the identically packed tile for each window.
+        let mut cpu_goals = Vec::new();
+        for t in &tasks {
+            let mut c = vec![COST_MAX; n3];
+            let mut d = vec![COST_MAX; n3];
+            let mut v = vec![COST_MAX; plane];
+            pack_window_costs(&board, &grid, t, tile_w, tile_h, &mut c, &mut d, &mut v);
+            assert_eq!(d[3 * tile_w], 0, "start must be seeded at 0");
+            let (_, gd) = cpu_dijkstra_single(
+                tile_w,
+                tile_h,
+                layers,
+                t.via_cost,
+                &c,
+                &v,
+                (0, 3, 0),
+                (6, 3, 0),
+                false,
+            );
+            cpu_goals.push(gd);
+        }
+
+        let results = metal
+            .solve_local_window_batch(&board, &grid, &tasks, 64)
+            .expect("local window batch must succeed on Metal");
+        assert_eq!(results.len(), 2);
+        for (i, (res, t)) in results.iter().zip(tasks.iter()).enumerate() {
+            assert_eq!(res.window_id, t.window_id);
+            assert!(res.converged, "window {} must converge", t.window_id);
+            assert_ne!(res.best_cost, COST_MAX);
+            assert_eq!(
+                res.best_cost, cpu_goals[i],
+                "Metal/CPU packed-cost parity window {}",
+                t.window_id
+            );
+            let path = res
+                .path
+                .as_ref()
+                .expect("converged window must have a path");
+            assert!(!path.is_empty());
+            assert_eq!(path[0], (2, 5, 0));
+            assert_eq!(*path.last().unwrap(), (8, 5, 0));
+            for &(x, y, l) in path.iter() {
+                assert!(
+                    (2..=11).contains(&x) && (2..=10).contains(&y) && l < layers,
+                    "path cell in ROI"
+                );
+                assert!(
+                    !t.blocked_cells.contains(&(x, y, l)),
+                    "path avoids blocked cells"
+                );
+            }
+            for win in path.windows(2) {
+                let (a, b) = (win[0], win[1]);
+                let (dx, dy, dl) = (
+                    (a.0 as i32 - b.0 as i32).abs(),
+                    (a.1 as i32 - b.1 as i32).abs(),
+                    (a.2 as i32 - b.2 as i32).abs(),
+                );
+                let is_step = dl == 0 && dx <= 1 && dy <= 1 && (dx + dy) > 0;
+                let is_via = dx == 0 && dy == 0 && dl > 0;
+                assert!(is_step || is_via, "connected step {a:?} -> {b:?}");
+                if is_via {
+                    assert!(
+                        !t.blocked_vias.contains(&(a.0, a.1)),
+                        "path avoids blocked vias"
+                    );
+                }
+            }
+        }
+        // Detour window must cost strictly more than the open window.
+        assert!(results[1].best_cost > results[0].best_cost);
     }
 }
 
@@ -1255,11 +2096,51 @@ mod validation_tests {
         assert!(validate_history_lengths(0, 0).is_ok());
     }
 
+    #[test]
+    fn pack_window_costs_cpu_parity_costs() {
+        let (board, grid, tasks) = local_window_fixture();
+        let (tile_w, tile_h, layers) = (10usize, 9usize, 4usize);
+        let plane = tile_w * tile_h;
+        let idx = |gx: usize, gy: usize, l: usize| (l * tile_h + (gy - 2)) * tile_w + (gx - 2);
+        let vidx = |gx: usize, gy: usize| (gy - 2) * tile_w + (gx - 2);
+
+        let mut c = vec![0u32; plane * layers];
+        let mut d = vec![0u32; plane * layers];
+        let mut v = vec![0u32; plane];
+        pack_window_costs(
+            &board, &grid, &tasks[0], tile_w, tile_h, &mut c, &mut d, &mut v,
+        );
+        assert_eq!(d[idx(2, 5, 0)], 0);
+        assert_eq!(
+            c[idx(3, 3, 0)],
+            10,
+            "own plane net: no pad_proximity penalty"
+        );
+        assert_eq!(c[idx(4, 5, 0)], 20, "outer missing ref plane adds 10");
+        assert_eq!(
+            c[idx(6, 5, 1)],
+            77,
+            "plane: 10 + prox 7 + max(10*3, floor 60)"
+        );
+        assert_eq!(v[vidx(5, 5)], 65 + 750, "SMD via penalty level 2");
+        assert_eq!(v[vidx(6, 5)], 65 + 375, "SMD via penalty level 1 = pen/2");
+
+        let mut c2 = vec![0u32; plane * layers];
+        let mut d2 = vec![0u32; plane * layers];
+        let mut v2 = vec![0u32; plane];
+        pack_window_costs(
+            &board, &grid, &tasks[1], tile_w, tile_h, &mut c2, &mut d2, &mut v2,
+        );
+        assert_eq!(c2[idx(5, 5, 0)], COST_MAX, "dynamic blocked cell");
+        assert_eq!(v2[vidx(5, 5)], COST_MAX, "dynamic blocked via");
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn backend_rejects_invalid_inputs_before_gpu() {
         if let Ok(mut metal) = MetalBackend::new() {
-            let err = metal.run_packed_fields(2, 2, 2, 1, 65, &[0u32; 3], &[10u32; 8], &[65u32; 4], 4);
+            let err =
+                metal.run_packed_fields(2, 2, 2, 1, 65, &[0u32; 3], &[10u32; 8], &[65u32; 4], 4);
             assert!(matches!(err, Err(MetalError::InvalidInput(_))), "{err:?}");
             let err = metal.run_packed_fields(usize::MAX, 2, 2, 1, 65, &[], &[], &[], 4);
             assert!(matches!(err, Err(MetalError::InvalidInput(_))), "{err:?}");

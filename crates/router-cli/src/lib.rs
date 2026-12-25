@@ -1,11 +1,13 @@
 use anyhow::{bail, Context, Result};
 use clap::{Parser, ValueEnum};
-use dsn_ses_io::{parse_dsn, parse_dru, write_ses, SesNetRoute, SesVia, SesViaDef, SesWire};
+use dsn_ses_io::{parse_dru, parse_dsn, write_ses, SesNetRoute, SesVia, SesViaDef, SesWire};
 use grid_core::{
     BoardIR, BoardMetaJson, DiffPairSpec, ImpedanceKind, ImpedanceRule, IncrementalMode, LayerRole,
     LayerRule, LengthMatchGroup, PreferredDir, RoutingConstraints, SignalLayerRule,
 };
-use policy_api::{build_policy_request, HeuristicPolicy, PolicyProvider, PolicyTraceRecord, SidecarPolicy};
+use policy_api::{
+    build_policy_request, HeuristicPolicy, PolicyProvider, PolicyTraceRecord, SidecarPolicy,
+};
 use router_cpu::{route_board_with_constraints, BackendMode, ConstraintReport, RouterConfig};
 use router_metal::run_crossover_benchmark;
 use serde::Serialize;
@@ -310,10 +312,16 @@ fn merge_cli_constraints(args: &Args, c: &mut RoutingConstraints) -> Result<()> 
     for spec in &args.diff_pair {
         let parts: Vec<&str> = spec.split(':').collect();
         let Some((pos, neg)) = parts[0].split_once(',') else {
-            bail!("invalid --diff-pair `{spec}`, expected POS,NEG[:w=..][:g=..][:skew=..][:zdiff=..]");
+            bail!(
+                "invalid --diff-pair `{spec}`, expected POS,NEG[:w=..][:g=..][:skew=..][:zdiff=..]"
+            );
         };
         let mut dp = DiffPairSpec {
-            name: format!("{}_{}", pos.trim_start_matches('/'), neg.trim_start_matches('/')),
+            name: format!(
+                "{}_{}",
+                pos.trim_start_matches('/'),
+                neg.trim_start_matches('/')
+            ),
             pos: pos.to_string(),
             neg: neg.to_string(),
             width_um: None,
@@ -367,8 +375,7 @@ fn merge_cli_constraints(args: &Args, c: &mut RoutingConstraints) -> Result<()> 
     }
     for spec in &args.impedance {
         // Support `tag:clock:50ohm[:layer=F.Cu,B.Cu][:gap=150um]` without splitting inside `tag:<kind>`.
-        let (match_part, rest_str) = if spec.starts_with("tag:") {
-            let after_prefix = &spec[4..];
+        let (match_part, rest_str) = if let Some(after_prefix) = spec.strip_prefix("tag:") {
             let Some((tag_name, rem)) = after_prefix.split_once(':') else {
                 bail!("invalid --impedance `{spec}`, expected tag:KIND:50ohm[:layer=F.Cu][:gap=150um]");
             };
@@ -380,7 +387,10 @@ fn merge_cli_constraints(args: &Args, c: &mut RoutingConstraints) -> Result<()> 
             (m.to_string(), rem)
         };
         let parts: Vec<&str> = rest_str.split(':').collect();
-        let target_ohm: f64 = parts[0].to_ascii_lowercase().trim_end_matches("ohm").parse()?;
+        let target_ohm: f64 = parts[0]
+            .to_ascii_lowercase()
+            .trim_end_matches("ohm")
+            .parse()?;
         let mut pref_layers = Vec::new();
         let mut gap_um = None;
         let mut kind = ImpedanceKind::SingleEnded;
@@ -400,7 +410,10 @@ fn merge_cli_constraints(args: &Args, c: &mut RoutingConstraints) -> Result<()> 
         }
         let nets = if match_part.contains(',') {
             kind = ImpedanceKind::Differential;
-            match_part.split(',').map(|s| s.trim().to_string()).collect()
+            match_part
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .collect()
         } else if match_part.contains('*') || match_part.starts_with("tag:") {
             Vec::new()
         } else {
@@ -474,7 +487,7 @@ fn normalize_freerouting_args(raw: Vec<String>) -> Vec<String> {
     out
 }
 
-fn main() -> Result<()> {
+pub fn run() -> Result<()> {
     let t_all = Instant::now();
     let norm_args = normalize_freerouting_args(std::env::args().collect());
     let args = Args::parse_from(norm_args);
@@ -511,7 +524,15 @@ fn main() -> Result<()> {
         println!("Device: {}", rep.device_name);
         println!(
             "{:>10} {:>5} {:>10} {:>10} {:>10} {:>10} {:>8} {:>8} {:>15}",
-            "grid", "B", "astar_st", "astar_par", "cpu_fld", "metal_ms", "vs_fld", "vs_par", "winner"
+            "grid",
+            "B",
+            "astar_st",
+            "astar_par",
+            "cpu_fld",
+            "metal_ms",
+            "vs_fld",
+            "vs_par",
+            "winner"
         );
         for p in &rep.points {
             let g = format!("{}x{}x{}", p.w, p.h, p.layers);
@@ -535,8 +556,14 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    let dsn_path = args.dsn_path.clone().context("--de <design.dsn> is required")?;
-    let ses_path = args.ses_path.clone().context("--do <output.ses> is required")?;
+    let dsn_path = args
+        .dsn_path
+        .clone()
+        .context("--de <design.dsn> is required")?;
+    let ses_path = args
+        .ses_path
+        .clone()
+        .context("--do <output.ses> is required")?;
 
     let t_parse = Instant::now();
     let dsn_text = fs::read_to_string(&dsn_path)
@@ -544,14 +571,16 @@ fn main() -> Result<()> {
     let dsn = parse_dsn(&dsn_text).context("failed to parse DSN")?;
 
     let meta: Option<BoardMetaJson> = if let Some(ref p) = args.meta {
-        let s = fs::read_to_string(p).with_context(|| format!("failed to read meta {}", p.display()))?;
+        let s = fs::read_to_string(p)
+            .with_context(|| format!("failed to read meta {}", p.display()))?;
         Some(serde_json::from_str(&s).context("failed to parse board_meta.json")?)
     } else {
         None
     };
 
     let dru = if let Some(ref p) = args.dru {
-        let s = fs::read_to_string(p).with_context(|| format!("failed to read DRU {}", p.display()))?;
+        let s =
+            fs::read_to_string(p).with_context(|| format!("failed to read DRU {}", p.display()))?;
         Some(parse_dru(&s).context("failed to parse .kicad_dru")?)
     } else {
         None
@@ -560,7 +589,8 @@ fn main() -> Result<()> {
     let mut constraints = if let Some(ref cp) = args.constraints {
         let s = fs::read_to_string(cp)
             .with_context(|| format!("failed to read constraints {}", cp.display()))?;
-        serde_json::from_str::<RoutingConstraints>(&s).context("failed to parse constraints JSON")?
+        serde_json::from_str::<RoutingConstraints>(&s)
+            .context("failed to parse constraints JSON")?
     } else {
         RoutingConstraints::default()
     };
@@ -638,8 +668,9 @@ fn main() -> Result<()> {
         let dru_text = grid_core::export_constraints_to_dru(&board, &compiled);
         if let Some(parent) = dru_out.parent() {
             if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent)
-                    .with_context(|| format!("failed to create DRU export directory {}", parent.display()))?;
+                fs::create_dir_all(parent).with_context(|| {
+                    format!("failed to create DRU export directory {}", parent.display())
+                })?;
             }
         }
         fs::write(dru_out, dru_text)

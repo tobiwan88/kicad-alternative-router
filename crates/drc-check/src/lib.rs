@@ -105,15 +105,7 @@ impl LayeredGrid {
         }
     }
 
-    fn query_unique(
-        &self,
-        layer: usize,
-        x0: i64,
-        y0: i64,
-        x1: i64,
-        y1: i64,
-        out: &mut Vec<u32>,
-    ) {
+    fn query_unique(&self, layer: usize, x0: i64, y0: i64, x1: i64, y1: i64, out: &mut Vec<u32>) {
         out.clear();
         let (c0, r0, c1, r1) = self.range(x0, y0, x1, y1);
         let base = layer * self.rows * self.cols;
@@ -149,7 +141,8 @@ pub struct DrcEngine<'a> {
 fn dist_seg_pad(ax: i64, ay: i64, bx: i64, by: i64, pad: &PadIR) -> f64 {
     match pad.shape {
         PadShape::Circle => {
-            let d = grid_core::geom::dist_pt_seg(pad.x_nm, pad.y_nm, ax, ay, bx, by) - pad.hx_nm as f64;
+            let d =
+                grid_core::geom::dist_pt_seg(pad.x_nm, pad.y_nm, ax, ay, bx, by) - pad.hx_nm as f64;
             d.max(0.0)
         }
         PadShape::Obb => dist_seg_obb(
@@ -216,15 +209,31 @@ impl<'a> DrcEngine<'a> {
         for pad in &board.pads {
             let r = pad.bound_r_nm;
             for l in 0..layers {
-                if (pad.layer_mask & (1u64 << l)) != 0 || (pad.is_through_hole && l > 0 && l + 1 < layers) {
-                    pad_grid.insert(l, pad.x_nm - r, pad.y_nm - r, pad.x_nm + r, pad.y_nm + r, pad.id as u32);
+                if (pad.layer_mask & (1u64 << l)) != 0
+                    || (pad.is_through_hole && l > 0 && l + 1 < layers)
+                {
+                    pad_grid.insert(
+                        l,
+                        pad.x_nm - r,
+                        pad.y_nm - r,
+                        pad.x_nm + r,
+                        pad.y_nm + r,
+                        pad.id as u32,
+                    );
                 }
             }
         }
         for (kid, ko) in board.keepouts.iter().enumerate() {
             for l in 0..layers {
                 if (ko.layer_mask & (1u64 << l)) != 0 {
-                    keepout_grid.insert(l, ko.bbox_nm.0, ko.bbox_nm.1, ko.bbox_nm.2, ko.bbox_nm.3, kid as u32);
+                    keepout_grid.insert(
+                        l,
+                        ko.bbox_nm.0,
+                        ko.bbox_nm.1,
+                        ko.bbox_nm.2,
+                        ko.bbox_nm.3,
+                        kid as u32,
+                    );
                 }
             }
         }
@@ -263,14 +272,21 @@ impl<'a> DrcEngine<'a> {
                 let y0 = seg.ay_nm.min(seg.by_nm) - hw;
                 let x1 = seg.ax_nm.max(seg.bx_nm) + hw;
                 let y1 = seg.ay_nm.max(seg.by_nm) + hw;
-                self.seg_grid.remove(seg.layer_idx, x0, y0, x1, y1, sid as u32);
+                self.seg_grid
+                    .remove(seg.layer_idx, x0, y0, x1, y1, sid as u32);
             }
         }
         for vid in fvc..self.vias.len() {
             if let Some(via) = self.vias[vid].take() {
                 let r = via.diameter_nm / 2;
-                self.via_grid
-                    .remove(0, via.x_nm - r, via.y_nm - r, via.x_nm + r, via.y_nm + r, vid as u32);
+                self.via_grid.remove(
+                    0,
+                    via.x_nm - r,
+                    via.y_nm - r,
+                    via.x_nm + r,
+                    via.y_nm + r,
+                    vid as u32,
+                );
             }
         }
         self.segs.truncate(fsc);
@@ -284,7 +300,8 @@ impl<'a> DrcEngine<'a> {
         let y0 = seg.ay_nm.min(seg.by_nm) - hw;
         let x1 = seg.ax_nm.max(seg.bx_nm) + hw;
         let y1 = seg.ay_nm.max(seg.by_nm) + hw;
-        self.seg_grid.insert(seg.layer_idx, x0, y0, x1, y1, id as u32);
+        self.seg_grid
+            .insert(seg.layer_idx, x0, y0, x1, y1, id as u32);
         self.segs.push(Some(seg));
         id
     }
@@ -296,15 +313,22 @@ impl<'a> DrcEngine<'a> {
             let y0 = seg.ay_nm.min(seg.by_nm) - hw;
             let x1 = seg.ax_nm.max(seg.bx_nm) + hw;
             let y1 = seg.ay_nm.max(seg.by_nm) + hw;
-            self.seg_grid.remove(seg.layer_idx, x0, y0, x1, y1, id as u32);
+            self.seg_grid
+                .remove(seg.layer_idx, x0, y0, x1, y1, id as u32);
         }
     }
 
     pub fn add_via(&mut self, via: ViaIR) -> usize {
         let id = self.vias.len();
         let r = via.diameter_nm / 2;
-        self.via_grid
-            .insert(0, via.x_nm - r, via.y_nm - r, via.x_nm + r, via.y_nm + r, id as u32);
+        self.via_grid.insert(
+            0,
+            via.x_nm - r,
+            via.y_nm - r,
+            via.x_nm + r,
+            via.y_nm + r,
+            id as u32,
+        );
         self.vias.push(Some(via));
         id
     }
@@ -312,8 +336,14 @@ impl<'a> DrcEngine<'a> {
     pub fn remove_via(&mut self, id: usize) {
         if let Some(via) = self.vias.get_mut(id).and_then(|v| v.take()) {
             let r = via.diameter_nm / 2;
-            self.via_grid
-                .remove(0, via.x_nm - r, via.y_nm - r, via.x_nm + r, via.y_nm + r, id as u32);
+            self.via_grid.remove(
+                0,
+                via.x_nm - r,
+                via.y_nm - r,
+                via.x_nm + r,
+                via.y_nm + r,
+                id as u32,
+            );
         }
     }
 
@@ -333,13 +363,19 @@ impl<'a> DrcEngine<'a> {
             for i in 0..n {
                 let p0 = outline[i];
                 let p1 = outline[(i + 1) % n];
-                let d = dist_seg_seg(seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm, p0.0, p0.1, p1.0, p1.1);
+                let d = dist_seg_seg(
+                    seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm, p0.0, p0.1, p1.0, p1.1,
+                );
                 if d < best {
                     best = d;
                 }
             }
         }
-        let gap_nm = if best.is_finite() { best as i64 - hw } else { -hw };
+        let gap_nm = if best.is_finite() {
+            best as i64 - hw
+        } else {
+            -hw
+        };
         for &(x, y) in &[(seg.ax_nm, seg.ay_nm), (seg.bx_nm, seg.by_nm), mid] {
             if !point_in_polygon(x, y, outline) {
                 return Some((x, y, gap_nm));
@@ -377,14 +413,17 @@ impl<'a> DrcEngine<'a> {
 
         // Keepouts
         let mut scratch = std::mem::take(&mut self.scratch);
-        self.keepout_grid.query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
+        self.keepout_grid
+            .query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
         for &kid in &scratch {
             let ko = &self.board.keepouts[kid as usize];
             if !ko.block_tracks {
                 continue;
             }
             let d = if let Some((cx, cy, r)) = ko.circle {
-                (grid_core::geom::dist_pt_seg(cx, cy, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm) - r as f64).max(0.0)
+                (grid_core::geom::dist_pt_seg(cx, cy, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm)
+                    - r as f64)
+                    .max(0.0)
             } else {
                 dist_seg_polygon(seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm, &ko.polygon_nm)
             };
@@ -400,7 +439,8 @@ impl<'a> DrcEngine<'a> {
         }
 
         // Foreign pads
-        self.pad_grid.query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
+        self.pad_grid
+            .query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
         for &pid in &scratch {
             let pad = &self.board.pads[pid as usize];
             if pad.net_id == seg.net_id && seg.net_id != 0 {
@@ -421,7 +461,9 @@ impl<'a> DrcEngine<'a> {
                 } else {
                     self.board.rules.min_hole_clearance_nm
                 };
-                let d_h = grid_core::geom::dist_pt_seg(pad.x_nm, pad.y_nm, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm);
+                let d_h = grid_core::geom::dist_pt_seg(
+                    pad.x_nm, pad.y_nm, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm,
+                );
                 if d_h < (pad.drill_nm / 2 + hw + hclr) as f64 - 0.5 {
                     self.scratch = scratch;
                     return Some((None, None, ViolationKind::SegmentHoleClearance));
@@ -430,9 +472,12 @@ impl<'a> DrcEngine<'a> {
         }
 
         // Foreign vias
-        self.via_grid.query_unique(0, qx0, qy0, qx1, qy1, &mut scratch);
+        self.via_grid
+            .query_unique(0, qx0, qy0, qx1, qy1, &mut scratch);
         for &vid in &scratch {
-            let Some(ref v) = self.vias[vid as usize] else { continue };
+            let Some(ref v) = self.vias[vid as usize] else {
+                continue;
+            };
             if v.net_id == seg.net_id {
                 continue;
             }
@@ -440,7 +485,9 @@ impl<'a> DrcEngine<'a> {
                 continue;
             }
             let clr = self.board.pair_clearance_nm(seg.net_id, v.net_id);
-            let d = grid_core::geom::dist_pt_seg(v.x_nm, v.y_nm, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm);
+            let d = grid_core::geom::dist_pt_seg(
+                v.x_nm, v.y_nm, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm,
+            );
             if d < (hw + v.diameter_nm / 2 + clr) as f64 - 0.5 {
                 self.scratch = scratch;
                 return Some((None, Some(vid as usize), ViolationKind::SegmentViaClearance));
@@ -448,17 +495,24 @@ impl<'a> DrcEngine<'a> {
             let hclr = self.board.rules.min_hole_clearance_nm;
             if v.drill_nm > 0 && d < (hw + v.drill_nm / 2 + hclr) as f64 - 0.5 {
                 self.scratch = scratch;
-                return Some((None, Some(vid as usize), ViolationKind::SegmentHoleClearance));
+                return Some((
+                    None,
+                    Some(vid as usize),
+                    ViolationKind::SegmentHoleClearance,
+                ));
             }
         }
 
         // Foreign segments on same layer
-        self.seg_grid.query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
+        self.seg_grid
+            .query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
         for &sid in &scratch {
             if skip_seg == Some(sid as usize) {
                 continue;
             }
-            let Some(ref o) = self.segs[sid as usize] else { continue };
+            let Some(ref o) = self.segs[sid as usize] else {
+                continue;
+            };
             if o.net_id == seg.net_id {
                 continue;
             }
@@ -468,7 +522,11 @@ impl<'a> DrcEngine<'a> {
             );
             if d < (hw + o.width_nm / 2 + clr) as f64 - 0.5 {
                 self.scratch = scratch;
-                return Some((Some(sid as usize), None, ViolationKind::SegmentSegmentClearance));
+                return Some((
+                    Some(sid as usize),
+                    None,
+                    ViolationKind::SegmentSegmentClearance,
+                ));
             }
         }
 
@@ -489,18 +547,25 @@ impl<'a> DrcEngine<'a> {
         let dr = via.drill_nm / 2;
         let edge_req = self.board.rules.min_copper_edge_clearance_nm + vr;
         if !point_in_polygon(via.x_nm, via.y_nm, &self.board.outline_nm)
-            || dist_pt_polygon_boundary(via.x_nm, via.y_nm, &self.board.outline_nm) < edge_req as f64 - 0.5
+            || dist_pt_polygon_boundary(via.x_nm, via.y_nm, &self.board.outline_nm)
+                < edge_req as f64 - 0.5
         {
             return Some((None, None, ViolationKind::CopperEdgeClearance));
         }
 
         let margin = vr + self.max_clr + 50_000;
-        let (qx0, qy0, qx1, qy1) = (via.x_nm - margin, via.y_nm - margin, via.x_nm + margin, via.y_nm + margin);
+        let (qx0, qy0, qx1, qy1) = (
+            via.x_nm - margin,
+            via.y_nm - margin,
+            via.x_nm + margin,
+            via.y_nm + margin,
+        );
         let mut scratch = std::mem::take(&mut self.scratch);
 
         // Keepouts across all layers (honor via keepouts; respect layer mask)
         for l in 0..self.board.num_layers() {
-            self.keepout_grid.query_unique(l, qx0, qy0, qx1, qy1, &mut scratch);
+            self.keepout_grid
+                .query_unique(l, qx0, qy0, qx1, qy1, &mut scratch);
             for &kid in &scratch {
                 let ko = &self.board.keepouts[kid as usize];
                 if !ko.block_vias {
@@ -526,7 +591,8 @@ impl<'a> DrcEngine<'a> {
         // Pads across all layers (drill hole-to-hole applies regardless of net identity!)
         for l in 0..self.board.num_layers() {
             let is_inner = l > 0 && l + 1 < self.board.num_layers();
-            self.pad_grid.query_unique(l, qx0, qy0, qx1, qy1, &mut scratch);
+            self.pad_grid
+                .query_unique(l, qx0, qy0, qx1, qy1, &mut scratch);
             for &pid in &scratch {
                 let pad = &self.board.pads[pid as usize];
                 let same_net = pad.net_id == via.net_id && via.net_id != 0;
@@ -556,7 +622,13 @@ impl<'a> DrcEngine<'a> {
                 }
                 if pad.is_through_hole && pad.drill_nm > 0 {
                     let dc = ((via.x_nm - pad.x_nm) as f64).hypot((via.y_nm - pad.y_nm) as f64);
-                    let hc_inner = (vr + pad.drill_nm / 2 + if is_inner { self.board.rules.inner_pth_hole_clearance_nm } else { self.board.rules.min_hole_clearance_nm }) as f64;
+                    let hc_inner = (vr
+                        + pad.drill_nm / 2
+                        + if is_inner {
+                            self.board.rules.inner_pth_hole_clearance_nm
+                        } else {
+                            self.board.rules.min_hole_clearance_nm
+                        }) as f64;
                     if dc < hc_inner - 0.5 {
                         self.scratch = scratch;
                         return Some((None, None, ViolationKind::ViaHoleClearance));
@@ -566,12 +638,15 @@ impl<'a> DrcEngine<'a> {
         }
 
         // Vias (drill hole-to-hole applies regardless of net identity; allow exact coincident same-net reuse <= 1 um)
-        self.via_grid.query_unique(0, qx0, qy0, qx1, qy1, &mut scratch);
+        self.via_grid
+            .query_unique(0, qx0, qy0, qx1, qy1, &mut scratch);
         for &vid in &scratch {
             if skip_via == Some(vid as usize) {
                 continue;
             }
-            let Some(ref o) = self.vias[vid as usize] else { continue };
+            let Some(ref o) = self.vias[vid as usize] else {
+                continue;
+            };
             let dc = ((via.x_nm - o.x_nm) as f64).hypot((via.y_nm - o.y_nm) as f64);
             let same_net = o.net_id == via.net_id && via.net_id != 0;
             if same_net && dc <= 1_000.0 {
@@ -592,7 +667,9 @@ impl<'a> DrcEngine<'a> {
                 self.scratch = scratch;
                 return Some((None, Some(vid as usize), ViolationKind::ViaViaClearance));
             }
-            let hc = (dr.max(o.drill_nm / 2) + vr.max(o.diameter_nm / 2) + self.board.rules.min_hole_clearance_nm) as f64;
+            let hc = (dr.max(o.drill_nm / 2)
+                + vr.max(o.diameter_nm / 2)
+                + self.board.rules.min_hole_clearance_nm) as f64;
             if dc < hc - 0.5 {
                 self.scratch = scratch;
                 return Some((None, Some(vid as usize), ViolationKind::ViaHoleClearance));
@@ -601,9 +678,12 @@ impl<'a> DrcEngine<'a> {
 
         // Foreign segments across all layers
         for l in 0..self.board.num_layers() {
-            self.seg_grid.query_unique(l, qx0, qy0, qx1, qy1, &mut scratch);
+            self.seg_grid
+                .query_unique(l, qx0, qy0, qx1, qy1, &mut scratch);
             for &sid in &scratch {
-                let Some(ref s) = self.segs[sid as usize] else { continue };
+                let Some(ref s) = self.segs[sid as usize] else {
+                    continue;
+                };
                 if s.net_id == via.net_id {
                     continue;
                 }
@@ -611,12 +691,17 @@ impl<'a> DrcEngine<'a> {
                     continue;
                 }
                 let clr = self.board.pair_clearance_nm(via.net_id, s.net_id);
-                let d = grid_core::geom::dist_pt_seg(via.x_nm, via.y_nm, s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm);
+                let d = grid_core::geom::dist_pt_seg(
+                    via.x_nm, via.y_nm, s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm,
+                );
                 if d < (vr + s.width_nm / 2 + clr) as f64 - 0.5 {
                     self.scratch = scratch;
                     return Some((Some(sid as usize), None, ViolationKind::SegmentViaClearance));
                 }
-                if dr > 0 && d < (dr + s.width_nm / 2 + self.board.rules.min_hole_clearance_nm) as f64 - 0.5 {
+                if dr > 0
+                    && d < (dr + s.width_nm / 2 + self.board.rules.min_hole_clearance_nm) as f64
+                        - 0.5
+                {
                     self.scratch = scratch;
                     return Some((Some(sid as usize), None, ViolationKind::ViaHoleClearance));
                 }
@@ -654,14 +739,17 @@ impl<'a> DrcEngine<'a> {
         let qy1 = seg.ay_nm.max(seg.by_nm) + pad_margin;
         let mut scratch = std::mem::take(&mut self.scratch);
 
-        self.keepout_grid.query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
+        self.keepout_grid
+            .query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
         for &kid in &scratch {
             let ko = &self.board.keepouts[kid as usize];
             if !ko.block_tracks {
                 continue;
             }
             let d = if let Some((cx, cy, r)) = ko.circle {
-                (grid_core::geom::dist_pt_seg(cx, cy, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm) - r as f64).max(0.0)
+                (grid_core::geom::dist_pt_seg(cx, cy, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm)
+                    - r as f64)
+                    .max(0.0)
             } else {
                 dist_seg_polygon(seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm, &ko.polygon_nm)
             };
@@ -675,7 +763,8 @@ impl<'a> DrcEngine<'a> {
             }
         }
 
-        self.pad_grid.query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
+        self.pad_grid
+            .query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
         for &pid in &scratch {
             let pad = &self.board.pads[pid as usize];
             if pad.net_id == seg.net_id && seg.net_id != 0 {
@@ -694,16 +783,21 @@ impl<'a> DrcEngine<'a> {
                 } else {
                     self.board.rules.min_hole_clearance_nm
                 };
-                let d_h = grid_core::geom::dist_pt_seg(pad.x_nm, pad.y_nm, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm);
+                let d_h = grid_core::geom::dist_pt_seg(
+                    pad.x_nm, pad.y_nm, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm,
+                );
                 if d_h < (pad.drill_nm / 2 + hw + hclr) as f64 - 0.5 {
                     push_unique(&mut out, (None, None, ViolationKind::SegmentHoleClearance));
                 }
             }
         }
 
-        self.via_grid.query_unique(0, qx0, qy0, qx1, qy1, &mut scratch);
+        self.via_grid
+            .query_unique(0, qx0, qy0, qx1, qy1, &mut scratch);
         for &vid in &scratch {
-            let Some(ref v) = self.vias[vid as usize] else { continue };
+            let Some(ref v) = self.vias[vid as usize] else {
+                continue;
+            };
             if v.net_id == seg.net_id {
                 continue;
             }
@@ -711,28 +805,54 @@ impl<'a> DrcEngine<'a> {
                 continue;
             }
             let clr = self.board.pair_clearance_nm(seg.net_id, v.net_id);
-            let d = grid_core::geom::dist_pt_seg(v.x_nm, v.y_nm, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm);
+            let d = grid_core::geom::dist_pt_seg(
+                v.x_nm, v.y_nm, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm,
+            );
             if d < (hw + v.diameter_nm / 2 + clr) as f64 - 0.5 {
-                push_unique(&mut out, (None, Some(vid as usize), ViolationKind::SegmentViaClearance));
+                push_unique(
+                    &mut out,
+                    (None, Some(vid as usize), ViolationKind::SegmentViaClearance),
+                );
             }
-            if v.drill_nm > 0 && d < (hw + v.drill_nm / 2 + self.board.rules.min_hole_clearance_nm) as f64 - 0.5 {
-                push_unique(&mut out, (None, Some(vid as usize), ViolationKind::SegmentHoleClearance));
+            if v.drill_nm > 0
+                && d < (hw + v.drill_nm / 2 + self.board.rules.min_hole_clearance_nm) as f64 - 0.5
+            {
+                push_unique(
+                    &mut out,
+                    (
+                        None,
+                        Some(vid as usize),
+                        ViolationKind::SegmentHoleClearance,
+                    ),
+                );
             }
         }
 
-        self.seg_grid.query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
+        self.seg_grid
+            .query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
         for &sid in &scratch {
             if skip_seg == Some(sid as usize) {
                 continue;
             }
-            let Some(ref o) = self.segs[sid as usize] else { continue };
+            let Some(ref o) = self.segs[sid as usize] else {
+                continue;
+            };
             if o.net_id == seg.net_id {
                 continue;
             }
             let clr = self.board.pair_clearance_nm(seg.net_id, o.net_id);
-            let d = dist_seg_seg(seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm, o.ax_nm, o.ay_nm, o.bx_nm, o.by_nm);
+            let d = dist_seg_seg(
+                seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm, o.ax_nm, o.ay_nm, o.bx_nm, o.by_nm,
+            );
             if d < (hw + o.width_nm / 2 + clr) as f64 - 0.5 {
-                push_unique(&mut out, (Some(sid as usize), None, ViolationKind::SegmentSegmentClearance));
+                push_unique(
+                    &mut out,
+                    (
+                        Some(sid as usize),
+                        None,
+                        ViolationKind::SegmentSegmentClearance,
+                    ),
+                );
             }
         }
 
@@ -759,16 +879,23 @@ impl<'a> DrcEngine<'a> {
         let dr = via.drill_nm / 2;
         let edge_req = self.board.rules.min_copper_edge_clearance_nm + vr;
         if !point_in_polygon(via.x_nm, via.y_nm, &self.board.outline_nm)
-            || dist_pt_polygon_boundary(via.x_nm, via.y_nm, &self.board.outline_nm) < edge_req as f64 - 0.5
+            || dist_pt_polygon_boundary(via.x_nm, via.y_nm, &self.board.outline_nm)
+                < edge_req as f64 - 0.5
         {
             push_unique(&mut out, (None, None, ViolationKind::CopperEdgeClearance));
         }
         let margin = vr + self.max_clr + 50_000;
-        let (qx0, qy0, qx1, qy1) = (via.x_nm - margin, via.y_nm - margin, via.x_nm + margin, via.y_nm + margin);
+        let (qx0, qy0, qx1, qy1) = (
+            via.x_nm - margin,
+            via.y_nm - margin,
+            via.x_nm + margin,
+            via.y_nm + margin,
+        );
         let mut scratch = std::mem::take(&mut self.scratch);
 
         for l in 0..self.board.num_layers() {
-            self.keepout_grid.query_unique(l, qx0, qy0, qx1, qy1, &mut scratch);
+            self.keepout_grid
+                .query_unique(l, qx0, qy0, qx1, qy1, &mut scratch);
             for &kid in &scratch {
                 let ko = &self.board.keepouts[kid as usize];
                 if !ko.block_vias {
@@ -792,7 +919,8 @@ impl<'a> DrcEngine<'a> {
 
         for l in 0..self.board.num_layers() {
             let is_inner = l > 0 && l + 1 < self.board.num_layers();
-            self.pad_grid.query_unique(l, qx0, qy0, qx1, qy1, &mut scratch);
+            self.pad_grid
+                .query_unique(l, qx0, qy0, qx1, qy1, &mut scratch);
             for &pid in &scratch {
                 let pad = &self.board.pads[pid as usize];
                 let same_net = pad.net_id == via.net_id && via.net_id != 0;
@@ -830,12 +958,15 @@ impl<'a> DrcEngine<'a> {
             }
         }
 
-        self.via_grid.query_unique(0, qx0, qy0, qx1, qy1, &mut scratch);
+        self.via_grid
+            .query_unique(0, qx0, qy0, qx1, qy1, &mut scratch);
         for &vid in &scratch {
             if skip_via == Some(vid as usize) {
                 continue;
             }
-            let Some(ref o) = self.vias[vid as usize] else { continue };
+            let Some(ref o) = self.vias[vid as usize] else {
+                continue;
+            };
             let dc = ((via.x_nm - o.x_nm) as f64).hypot((via.y_nm - o.y_nm) as f64);
             let same_net = o.net_id == via.net_id && via.net_id != 0;
             if same_net && dc <= 1_000.0 {
@@ -844,7 +975,10 @@ impl<'a> DrcEngine<'a> {
             if dr > 0 && o.drill_nm > 0 {
                 let hh = (dr + o.drill_nm / 2 + self.board.rules.min_hole_to_hole_nm) as f64;
                 if dc < hh - 0.5 {
-                    push_unique(&mut out, (None, Some(vid as usize), ViolationKind::ViaHoleToHole));
+                    push_unique(
+                        &mut out,
+                        (None, Some(vid as usize), ViolationKind::ViaHoleToHole),
+                    );
                 }
             }
             if same_net {
@@ -852,18 +986,29 @@ impl<'a> DrcEngine<'a> {
             }
             let clr = self.board.pair_clearance_nm(via.net_id, o.net_id);
             if dc < (vr + o.diameter_nm / 2 + clr) as f64 - 0.5 {
-                push_unique(&mut out, (None, Some(vid as usize), ViolationKind::ViaViaClearance));
+                push_unique(
+                    &mut out,
+                    (None, Some(vid as usize), ViolationKind::ViaViaClearance),
+                );
             }
-            let hc = (dr.max(o.drill_nm / 2) + vr.max(o.diameter_nm / 2) + self.board.rules.min_hole_clearance_nm) as f64;
+            let hc = (dr.max(o.drill_nm / 2)
+                + vr.max(o.diameter_nm / 2)
+                + self.board.rules.min_hole_clearance_nm) as f64;
             if dc < hc - 0.5 {
-                push_unique(&mut out, (None, Some(vid as usize), ViolationKind::ViaHoleClearance));
+                push_unique(
+                    &mut out,
+                    (None, Some(vid as usize), ViolationKind::ViaHoleClearance),
+                );
             }
         }
 
         for l in 0..self.board.num_layers() {
-            self.seg_grid.query_unique(l, qx0, qy0, qx1, qy1, &mut scratch);
+            self.seg_grid
+                .query_unique(l, qx0, qy0, qx1, qy1, &mut scratch);
             for &sid in &scratch {
-                let Some(ref s) = self.segs[sid as usize] else { continue };
+                let Some(ref s) = self.segs[sid as usize] else {
+                    continue;
+                };
                 if s.net_id == via.net_id {
                     continue;
                 }
@@ -871,12 +1016,23 @@ impl<'a> DrcEngine<'a> {
                     continue;
                 }
                 let clr = self.board.pair_clearance_nm(via.net_id, s.net_id);
-                let d = grid_core::geom::dist_pt_seg(via.x_nm, via.y_nm, s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm);
+                let d = grid_core::geom::dist_pt_seg(
+                    via.x_nm, via.y_nm, s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm,
+                );
                 if d < (vr + s.width_nm / 2 + clr) as f64 - 0.5 {
-                    push_unique(&mut out, (Some(sid as usize), None, ViolationKind::SegmentViaClearance));
+                    push_unique(
+                        &mut out,
+                        (Some(sid as usize), None, ViolationKind::SegmentViaClearance),
+                    );
                 }
-                if dr > 0 && d < (dr + s.width_nm / 2 + self.board.rules.min_hole_clearance_nm) as f64 - 0.5 {
-                    push_unique(&mut out, (Some(sid as usize), None, ViolationKind::ViaHoleClearance));
+                if dr > 0
+                    && d < (dr + s.width_nm / 2 + self.board.rules.min_hole_clearance_nm) as f64
+                        - 0.5
+                {
+                    push_unique(
+                        &mut out,
+                        (Some(sid as usize), None, ViolationKind::ViaHoleClearance),
+                    );
                 }
             }
         }
@@ -893,7 +1049,9 @@ impl<'a> DrcEngine<'a> {
         let mut scratch = Vec::with_capacity(64);
 
         for sid in 0..segs_len {
-            let Some(seg) = self.segs[sid].clone() else { continue };
+            let Some(seg) = self.segs[sid].clone() else {
+                continue;
+            };
             let is_fixed_seg = sid < self.fixed_seg_count;
             let hw = seg.width_nm / 2;
             let is_inner = seg.layer_idx > 0 && seg.layer_idx + 1 < self.board.num_layers();
@@ -924,106 +1082,116 @@ impl<'a> DrcEngine<'a> {
 
             // Keepouts & Pads (only for newly routed segments)
             if !is_fixed_seg {
-            self.keepout_grid.query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
-            for &kid in &scratch {
-                let ko = &self.board.keepouts[kid as usize];
-                if !ko.block_tracks {
-                    continue;
-                }
-                let d = if let Some((cx, cy, r)) = ko.circle {
-                    (grid_core::geom::dist_pt_seg(cx, cy, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm) - r as f64).max(0.0)
-                } else {
-                    dist_seg_polygon(seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm, &ko.polygon_nm)
-                };
-                let req = if ko.is_board_cutout {
-                    hw + self.board.rules.min_copper_edge_clearance_nm
-                } else {
-                    hw
-                };
-                if d < req as f64 - 0.5 {
-                    out.push(DrcViolation {
-                        kind: ViolationKind::KeepoutViolation,
-                        layer_idx: Some(seg.layer_idx),
-                        net_a: seg.net_id,
-                        net_b: 0,
-                        seg_a: Some(sid),
-                        seg_b: None,
-                        via_a: None,
-                        via_b: None,
-                        x_nm: (seg.ax_nm + seg.bx_nm) / 2,
-                        y_nm: (seg.ay_nm + seg.by_nm) / 2,
-                        gap_nm: (d - req as f64) as i64,
-                        required_nm: if ko.is_board_cutout {
-                            self.board.rules.min_copper_edge_clearance_nm
-                        } else {
-                            0
-                        },
-                    });
-                }
-            }
-
-            // Pads
-            self.pad_grid.query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
-            for &pid in &scratch {
-                let pad = &self.board.pads[pid as usize];
-                if pad.net_id == seg.net_id && seg.net_id != 0 {
-                    continue;
-                }
-                if (pad.layer_mask & (1u64 << seg.layer_idx)) != 0 {
-                    let clr = self.board.pair_clearance_nm(seg.net_id, pad.net_id);
-                    let d = dist_seg_pad(seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm, pad);
-                    if d < (hw + clr) as f64 - 0.5 {
-                        out.push(DrcViolation {
-                            kind: ViolationKind::SegmentPadClearance,
-                            layer_idx: Some(seg.layer_idx),
-                            net_a: seg.net_id,
-                            net_b: pad.net_id,
-                            seg_a: Some(sid),
-                            seg_b: None,
-                            via_a: None,
-                            via_b: None,
-                            x_nm: (seg.ax_nm + seg.bx_nm) / 2,
-                            y_nm: (seg.ay_nm + seg.by_nm) / 2,
-                            gap_nm: (d as i64) - hw,
-                            required_nm: clr,
-                        });
+                self.keepout_grid
+                    .query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
+                for &kid in &scratch {
+                    let ko = &self.board.keepouts[kid as usize];
+                    if !ko.block_tracks {
+                        continue;
                     }
-                }
-                if pad.is_through_hole && pad.drill_nm > 0 {
-                    let hclr = if is_inner {
-                        self.board.rules.inner_pth_hole_clearance_nm
+                    let d = if let Some((cx, cy, r)) = ko.circle {
+                        (grid_core::geom::dist_pt_seg(
+                            cx, cy, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm,
+                        ) - r as f64)
+                            .max(0.0)
                     } else {
-                        self.board.rules.min_hole_clearance_nm
+                        dist_seg_polygon(seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm, &ko.polygon_nm)
                     };
-                    let d = grid_core::geom::dist_pt_seg(pad.x_nm, pad.y_nm, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm);
-                    if d < (pad.drill_nm / 2 + hw + hclr) as f64 - 0.5 {
+                    let req = if ko.is_board_cutout {
+                        hw + self.board.rules.min_copper_edge_clearance_nm
+                    } else {
+                        hw
+                    };
+                    if d < req as f64 - 0.5 {
                         out.push(DrcViolation {
-                            kind: ViolationKind::SegmentHoleClearance,
+                            kind: ViolationKind::KeepoutViolation,
                             layer_idx: Some(seg.layer_idx),
                             net_a: seg.net_id,
-                            net_b: pad.net_id,
+                            net_b: 0,
                             seg_a: Some(sid),
                             seg_b: None,
                             via_a: None,
                             via_b: None,
                             x_nm: (seg.ax_nm + seg.bx_nm) / 2,
                             y_nm: (seg.ay_nm + seg.by_nm) / 2,
-                            gap_nm: (d as i64) - hw - pad.drill_nm / 2,
-                            required_nm: hclr,
+                            gap_nm: (d - req as f64) as i64,
+                            required_nm: if ko.is_board_cutout {
+                                self.board.rules.min_copper_edge_clearance_nm
+                            } else {
+                                0
+                            },
                         });
                     }
                 }
-            }
+
+                // Pads
+                self.pad_grid
+                    .query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
+                for &pid in &scratch {
+                    let pad = &self.board.pads[pid as usize];
+                    if pad.net_id == seg.net_id && seg.net_id != 0 {
+                        continue;
+                    }
+                    if (pad.layer_mask & (1u64 << seg.layer_idx)) != 0 {
+                        let clr = self.board.pair_clearance_nm(seg.net_id, pad.net_id);
+                        let d = dist_seg_pad(seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm, pad);
+                        if d < (hw + clr) as f64 - 0.5 {
+                            out.push(DrcViolation {
+                                kind: ViolationKind::SegmentPadClearance,
+                                layer_idx: Some(seg.layer_idx),
+                                net_a: seg.net_id,
+                                net_b: pad.net_id,
+                                seg_a: Some(sid),
+                                seg_b: None,
+                                via_a: None,
+                                via_b: None,
+                                x_nm: (seg.ax_nm + seg.bx_nm) / 2,
+                                y_nm: (seg.ay_nm + seg.by_nm) / 2,
+                                gap_nm: (d as i64) - hw,
+                                required_nm: clr,
+                            });
+                        }
+                    }
+                    if pad.is_through_hole && pad.drill_nm > 0 {
+                        let hclr = if is_inner {
+                            self.board.rules.inner_pth_hole_clearance_nm
+                        } else {
+                            self.board.rules.min_hole_clearance_nm
+                        };
+                        let d = grid_core::geom::dist_pt_seg(
+                            pad.x_nm, pad.y_nm, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm,
+                        );
+                        if d < (pad.drill_nm / 2 + hw + hclr) as f64 - 0.5 {
+                            out.push(DrcViolation {
+                                kind: ViolationKind::SegmentHoleClearance,
+                                layer_idx: Some(seg.layer_idx),
+                                net_a: seg.net_id,
+                                net_b: pad.net_id,
+                                seg_a: Some(sid),
+                                seg_b: None,
+                                via_a: None,
+                                via_b: None,
+                                x_nm: (seg.ax_nm + seg.bx_nm) / 2,
+                                y_nm: (seg.ay_nm + seg.by_nm) / 2,
+                                gap_nm: (d as i64) - hw - pad.drill_nm / 2,
+                                required_nm: hclr,
+                            });
+                        }
+                    }
+                }
             } // end !is_fixed_seg
 
             // Segments (sid2 > sid to report once; skip fixed-vs-fixed pairs)
-            self.seg_grid.query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
+            self.seg_grid
+                .query_unique(seg.layer_idx, qx0, qy0, qx1, qy1, &mut scratch);
             for &sid2_u in &scratch {
                 let sid2 = sid2_u as usize;
                 if sid2 <= sid || (sid < self.fixed_seg_count && sid2 < self.fixed_seg_count) {
                     continue;
                 }
-                let Some(ref o) = self.segs[sid2] else { continue };
+                let Some(ref o) = self.segs[sid2] else {
+                    continue;
+                };
                 if o.net_id == seg.net_id {
                     continue;
                 }
@@ -1050,13 +1218,16 @@ impl<'a> DrcEngine<'a> {
             }
 
             // Vias
-            self.via_grid.query_unique(0, qx0, qy0, qx1, qy1, &mut scratch);
+            self.via_grid
+                .query_unique(0, qx0, qy0, qx1, qy1, &mut scratch);
             for &vid_u in &scratch {
                 let vid = vid_u as usize;
                 if sid < self.fixed_seg_count && vid < self.fixed_via_count {
                     continue;
                 }
-                let Some(ref v) = self.vias[vid] else { continue };
+                let Some(ref v) = self.vias[vid] else {
+                    continue;
+                };
                 if v.net_id == seg.net_id {
                     continue;
                 }
@@ -1064,9 +1235,12 @@ impl<'a> DrcEngine<'a> {
                     continue;
                 }
                 let clr = self.board.pair_clearance_nm(seg.net_id, v.net_id);
-                let d = grid_core::geom::dist_pt_seg(v.x_nm, v.y_nm, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm);
+                let d = grid_core::geom::dist_pt_seg(
+                    v.x_nm, v.y_nm, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm,
+                );
                 if v.drill_nm > 0
-                    && d < (hw + v.drill_nm / 2 + self.board.rules.min_hole_clearance_nm) as f64 - 0.5
+                    && d < (hw + v.drill_nm / 2 + self.board.rules.min_hole_clearance_nm) as f64
+                        - 0.5
                 {
                     out.push(DrcViolation {
                         kind: ViolationKind::SegmentHoleClearance,
@@ -1104,7 +1278,9 @@ impl<'a> DrcEngine<'a> {
 
         // Via-only checks (edge, keepout, pads, via-via; skip fixed-only violations)
         for vid in 0..vias_len {
-            let Some(v) = self.vias[vid].clone() else { continue };
+            let Some(v) = self.vias[vid].clone() else {
+                continue;
+            };
             let vr = v.diameter_nm / 2;
             let dr = v.drill_nm / 2;
             let is_fixed_via = vid < self.fixed_via_count;
@@ -1129,7 +1305,12 @@ impl<'a> DrcEngine<'a> {
                 });
             }
             let margin = vr + self.max_clr + 50_000;
-            let (qx0, qy0, qx1, qy1) = (v.x_nm - margin, v.y_nm - margin, v.x_nm + margin, v.y_nm + margin);
+            let (qx0, qy0, qx1, qy1) = (
+                v.x_nm - margin,
+                v.y_nm - margin,
+                v.x_nm + margin,
+                v.y_nm + margin,
+            );
 
             // Via vs keepouts (for newly routed vias)
             if !is_fixed_via {
@@ -1138,7 +1319,8 @@ impl<'a> DrcEngine<'a> {
                     if ko_hit {
                         break;
                     }
-                    self.keepout_grid.query_unique(l, qx0, qy0, qx1, qy1, &mut scratch);
+                    self.keepout_grid
+                        .query_unique(l, qx0, qy0, qx1, qy1, &mut scratch);
                     for &kid in &scratch {
                         let ko = &self.board.keepouts[kid as usize];
                         if !ko.block_vias {
@@ -1180,13 +1362,16 @@ impl<'a> DrcEngine<'a> {
                 }
             }
 
-            self.via_grid.query_unique(0, qx0, qy0, qx1, qy1, &mut scratch);
+            self.via_grid
+                .query_unique(0, qx0, qy0, qx1, qy1, &mut scratch);
             for &vid2_u in &scratch {
                 let vid2 = vid2_u as usize;
                 if vid2 <= vid || (is_fixed_via && vid2 < self.fixed_via_count) {
                     continue;
                 }
-                let Some(ref o) = self.vias[vid2] else { continue };
+                let Some(ref o) = self.vias[vid2] else {
+                    continue;
+                };
                 let dc = ((v.x_nm - o.x_nm) as f64).hypot((v.y_nm - o.y_nm) as f64);
                 let same_net = o.net_id == v.net_id && v.net_id != 0;
                 if same_net && dc <= 1_000.0 {
@@ -1261,13 +1446,16 @@ impl<'a> DrcEngine<'a> {
             // suppress an inner-layer ViaHoleClearance for the same pad.
             let mut reported_pads: Vec<(u32, ViolationKind)> = Vec::new();
             for l in 0..self.board.num_layers() {
-                self.pad_grid.query_unique(l, qx0, qy0, qx1, qy1, &mut scratch);
+                self.pad_grid
+                    .query_unique(l, qx0, qy0, qx1, qy1, &mut scratch);
                 for &pid in &scratch {
                     let pad = &self.board.pads[pid as usize];
                     let same_net = pad.net_id == v.net_id && v.net_id != 0;
                     if pad.is_through_hole && pad.drill_nm > 0 && dr > 0 {
                         let dc = ((v.x_nm - pad.x_nm) as f64).hypot((v.y_nm - pad.y_nm) as f64);
-                        if dc < (dr + pad.drill_nm / 2 + self.board.rules.min_hole_to_hole_nm) as f64 - 0.5
+                        if dc
+                            < (dr + pad.drill_nm / 2 + self.board.rules.min_hole_to_hole_nm) as f64
+                                - 0.5
                             && !reported_pads.contains(&(pid, ViolationKind::ViaHoleToHole))
                         {
                             reported_pads.push((pid, ViolationKind::ViaHoleToHole));
@@ -1382,11 +1570,28 @@ mod tests {
         BoardIR {
             name: "test".into(),
             layers: vec![
-                LayerIR { index: 0, name: "F.Cu".into(), is_power_plane: false },
-                LayerIR { index: 1, name: "In1.Cu".into(), is_power_plane: false },
-                LayerIR { index: 2, name: "B.Cu".into(), is_power_plane: false },
+                LayerIR {
+                    index: 0,
+                    name: "F.Cu".into(),
+                    is_power_plane: false,
+                },
+                LayerIR {
+                    index: 1,
+                    name: "In1.Cu".into(),
+                    is_power_plane: false,
+                },
+                LayerIR {
+                    index: 2,
+                    name: "B.Cu".into(),
+                    is_power_plane: false,
+                },
             ],
-            outline_nm: vec![(0, 0), (10_000_000, 0), (10_000_000, 10_000_000), (0, 10_000_000)],
+            outline_nm: vec![
+                (0, 0),
+                (10_000_000, 0),
+                (10_000_000, 10_000_000),
+                (0, 10_000_000),
+            ],
             bbox_nm: (0, 0, 10_000_000, 10_000_000),
             rules: DesignRules::default(),
             netclasses: vec![NetClassIR {
@@ -1397,8 +1602,24 @@ mod tests {
                 via_def_idx: 0,
             }],
             nets: vec![
-                NetIR { id: 1, name: "A".into(), class_id: 0, width_nm: 200_000, clearance_nm: 200_000, via_def_idx: 0, pad_ids: vec![] },
-                NetIR { id: 2, name: "B".into(), class_id: 0, width_nm: 200_000, clearance_nm: 200_000, via_def_idx: 0, pad_ids: vec![] },
+                NetIR {
+                    id: 1,
+                    name: "A".into(),
+                    class_id: 0,
+                    width_nm: 200_000,
+                    clearance_nm: 200_000,
+                    via_def_idx: 0,
+                    pad_ids: vec![],
+                },
+                NetIR {
+                    id: 2,
+                    name: "B".into(),
+                    class_id: 0,
+                    width_nm: 200_000,
+                    clearance_nm: 200_000,
+                    via_def_idx: 0,
+                    pad_ids: vec![],
+                },
             ],
             pads: vec![PadIR {
                 id: 0,
@@ -1427,7 +1648,11 @@ mod tests {
             }],
             dominant_inner_plane_net: vec![None; 3],
             ref_pad_pair_clearance_nm: Default::default(),
-            stackup: grid_core::StackupIR::default_fr4(&["F.Cu".into(), "In1.Cu".into(), "B.Cu".into()]),
+            stackup: grid_core::StackupIR::default_fr4(&[
+                "F.Cu".into(),
+                "In1.Cu".into(),
+                "B.Cu".into(),
+            ]),
             fixed_segments: vec![],
             fixed_vias: vec![],
         }
@@ -1496,11 +1721,24 @@ mod tests {
             by_nm: 2_350_000,
         };
         assert!(!drc.is_segment_legal(&bad, None));
-        let ok = SegmentIR { ay_nm: 2_450_000, by_nm: 2_450_000, ..bad };
+        let ok = SegmentIR {
+            ay_nm: 2_450_000,
+            by_nm: 2_450_000,
+            ..bad
+        };
         assert!(drc.is_segment_legal(&ok, None));
 
         // Via too close to PTH hole (hole_to_hole = 300 um + 150 + 200 = 650 um)
-        let bad_via = ViaIR { net_id: 1, x_nm: 5_600_000, y_nm: 5_000_000, diameter_nm: 600_000, drill_nm: 300_000, via_def_idx: 0, top_layer: 0, bottom_layer: 2 };
+        let bad_via = ViaIR {
+            net_id: 1,
+            x_nm: 5_600_000,
+            y_nm: 5_000_000,
+            diameter_nm: 600_000,
+            drill_nm: 300_000,
+            via_def_idx: 0,
+            top_layer: 0,
+            bottom_layer: 2,
+        };
         assert!(!drc.is_via_legal(&bad_via, None));
     }
 
@@ -1530,7 +1768,10 @@ mod tests {
         };
         assert!(!drc.is_via_legal(&overlap_via, None));
         drc.add_via(overlap_via);
-        assert!(drc.check_all().iter().any(|v| v.kind == ViolationKind::ViaHoleToHole));
+        assert!(drc
+            .check_all()
+            .iter()
+            .any(|v| v.kind == ViolationKind::ViaHoleToHole));
         drc.clear_routes();
 
         let reuse_via = ViaIR {
@@ -1616,7 +1857,10 @@ mod tests {
         };
         assert!(drc.segment_violates_outline(&seg).is_some());
         let conflict = drc.find_segment_conflict(&seg, None);
-        assert_eq!(conflict.map(|c| c.2), Some(ViolationKind::CopperEdgeClearance));
+        assert_eq!(
+            conflict.map(|c| c.2),
+            Some(ViolationKind::CopperEdgeClearance)
+        );
         drc.add_segment(seg);
         assert!(drc
             .check_all()
@@ -1664,11 +1908,15 @@ mod tests {
         });
         let violations = drc.check_all();
         assert!(
-            violations.iter().any(|v| v.kind == ViolationKind::SegmentHoleClearance),
+            violations
+                .iter()
+                .any(|v| v.kind == ViolationKind::SegmentHoleClearance),
             "{violations:?}"
         );
         assert!(
-            violations.iter().any(|v| v.kind == ViolationKind::ViaHoleClearance),
+            violations
+                .iter()
+                .any(|v| v.kind == ViolationKind::ViaHoleClearance),
             "{violations:?}"
         );
     }
@@ -1700,7 +1948,8 @@ mod tests {
             by_nm: 5_000_000,
         };
         let all = drc.find_all_segment_conflicts(&candidate, None);
-        let seg_blockers: Vec<Option<usize>> = all.iter().filter(|e| e.0.is_some()).map(|e| e.0).collect();
+        let seg_blockers: Vec<Option<usize>> =
+            all.iter().filter(|e| e.0.is_some()).map(|e| e.0).collect();
         assert!(seg_blockers.len() >= 2, "{all:?}");
         let mut uniq = seg_blockers.clone();
         uniq.sort_unstable();
@@ -1804,7 +2053,9 @@ mod tests {
         });
         let violations = drc.check_all();
         assert!(
-            violations.iter().any(|v| v.kind == ViolationKind::ViaHoleClearance),
+            violations
+                .iter()
+                .any(|v| v.kind == ViolationKind::ViaHoleClearance),
             "{violations:?}"
         );
     }

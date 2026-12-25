@@ -1,0 +1,281 @@
+use crate::types::HaloStampScratch;
+use grid_core::RoutingGrid;
+use grid_core::SegmentIR;
+use grid_core::ViaIR;
+#[inline]
+pub(crate) fn add_path_crosstalk(grid: &mut RoutingGrid, path: &[(usize, usize, usize)], w: u16) {
+    if w == 0 {
+        return;
+    }
+    for &(x, y, l) in path {
+        grid.add_crosstalk_occ(x, y, l, 2, w);
+    }
+}
+
+#[inline]
+pub(crate) fn remove_path_crosstalk(
+    grid: &mut RoutingGrid,
+    path: &[(usize, usize, usize)],
+    w: u16,
+) {
+    if w == 0 {
+        return;
+    }
+    for &(x, y, l) in path {
+        grid.remove_crosstalk_occ(x, y, l, 2, w);
+    }
+}
+
+#[inline]
+pub(crate) fn path_is_overused_halo(
+    grid: &RoutingGrid,
+    halo: &mut HaloStampScratch,
+    pi: usize,
+    path: &[(usize, usize, usize)],
+    is_plane_drop: bool,
+) -> bool {
+    if path.is_empty() {
+        return false;
+    }
+    let gen = halo.next_gen();
+    let wire_stamp: &[(i32, i32)] = match grid.profile_wire_halo_stamps.get(pi) {
+        Some(v) => v.as_slice(),
+        None => &[],
+    };
+    let via_stamp: &[(i32, i32)] = match grid.profile_via_halo_stamps.get(pi) {
+        Some(v) => v.as_slice(),
+        None => &[],
+    };
+    let last_idx = path.len() - 1;
+    let mut prev_layer: Option<usize> = None;
+    for (i, &(x, y, l)) in path.iter().enumerate() {
+        let is_term_plane = is_plane_drop && i == last_idx;
+        if let Some(pl) = prev_layer {
+            if pl != l {
+                for &(dx, dy) in via_stamp {
+                    let nx = x as i32 + dx;
+                    let ny = y as i32 + dy;
+                    if nx < 0 || ny < 0 || nx >= grid.width as i32 || ny >= grid.height as i32 {
+                        continue;
+                    }
+                    let (nxu, nyu) = (nx as usize, ny as usize);
+                    let c = grid.col_idx(nxu, nyu);
+                    if halo.via_seen[c] != gen {
+                        halo.via_seen[c] = gen;
+                        if grid.via_occ_count[c] > 1 {
+                            return true;
+                        }
+                        if !is_term_plane {
+                            for ll in 0..grid.layers {
+                                let idx = grid.cell_idx(nxu, nyu, ll);
+                                if halo.wire_seen[idx] != gen {
+                                    halo.wire_seen[idx] = gen;
+                                    if grid.occ_count[idx] > 1 {
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !is_term_plane {
+            for &(dx, dy) in wire_stamp {
+                let nx = x as i32 + dx;
+                let ny = y as i32 + dy;
+                if nx < 0 || ny < 0 || nx >= grid.width as i32 || ny >= grid.height as i32 {
+                    continue;
+                }
+                let idx = grid.cell_idx(nx as usize, ny as usize, l);
+                if halo.wire_seen[idx] != gen {
+                    halo.wire_seen[idx] = gen;
+                    if grid.occ_count[idx] > 1 {
+                        return true;
+                    }
+                }
+            }
+        }
+        prev_layer = Some(l);
+    }
+    false
+}
+
+#[inline]
+pub(crate) fn apply_path_occ_halo(
+    grid: &mut RoutingGrid,
+    halo: &mut HaloStampScratch,
+    pi: usize,
+    path: &[(usize, usize, usize)],
+    add: bool,
+) {
+    let gen = halo.next_gen();
+    // Clone stamp offsets (small) so we can mutate grid fields freely.
+    let wire_stamp: Vec<(i32, i32)> = grid
+        .profile_wire_halo_stamps
+        .get(pi)
+        .cloned()
+        .unwrap_or_default();
+    let via_stamp: Vec<(i32, i32)> = grid
+        .profile_via_halo_stamps
+        .get(pi)
+        .cloned()
+        .unwrap_or_default();
+    let bump = |v: u16| -> u16 {
+        if add {
+            v.saturating_add(1)
+        } else {
+            v.saturating_sub(1)
+        }
+    };
+    let mut prev_layer: Option<usize> = None;
+    for &(x, y, l) in path {
+        if let Some(pl) = prev_layer {
+            if pl != l {
+                for &(dx, dy) in &via_stamp {
+                    let nx = x as i32 + dx;
+                    let ny = y as i32 + dy;
+                    if nx < 0 || ny < 0 || nx >= grid.width as i32 || ny >= grid.height as i32 {
+                        continue;
+                    }
+                    let (nxu, nyu) = (nx as usize, ny as usize);
+                    let c = grid.col_idx(nxu, nyu);
+                    if halo.via_seen[c] != gen {
+                        halo.via_seen[c] = gen;
+                        grid.via_occ_count[c] = bump(grid.via_occ_count[c]);
+                        for ll in 0..grid.layers {
+                            let idx = grid.cell_idx(nxu, nyu, ll);
+                            if halo.wire_seen[idx] != gen {
+                                halo.wire_seen[idx] = gen;
+                                grid.occ_count[idx] = bump(grid.occ_count[idx]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for &(dx, dy) in &wire_stamp {
+            let nx = x as i32 + dx;
+            let ny = y as i32 + dy;
+            if nx < 0 || ny < 0 || nx >= grid.width as i32 || ny >= grid.height as i32 {
+                continue;
+            }
+            let idx = grid.cell_idx(nx as usize, ny as usize, l);
+            if halo.wire_seen[idx] != gen {
+                halo.wire_seen[idx] = gen;
+                grid.occ_count[idx] = bump(grid.occ_count[idx]);
+            }
+        }
+        prev_layer = Some(l);
+    }
+}
+
+#[inline]
+pub(crate) fn add_path_occ_halo(
+    grid: &mut RoutingGrid,
+    halo: &mut HaloStampScratch,
+    pi: usize,
+    path: &[(usize, usize, usize)],
+) {
+    apply_path_occ_halo(grid, halo, pi, path, true);
+}
+
+#[inline]
+pub(crate) fn remove_path_occ_halo(
+    grid: &mut RoutingGrid,
+    halo: &mut HaloStampScratch,
+    pi: usize,
+    path: &[(usize, usize, usize)],
+) {
+    apply_path_occ_halo(grid, halo, pi, path, false);
+}
+
+/// Stamp one committed segment's clearance halo into grid occupancy (Phase A.5).
+pub(crate) fn stamp_segment_halo(
+    grid: &mut RoutingGrid,
+    halo: &mut HaloStampScratch,
+    pi: usize,
+    s: &SegmentIR,
+) {
+    let gen = halo.next_gen();
+    let wire_stamp: Vec<(i32, i32)> = grid
+        .profile_wire_halo_stamps
+        .get(pi)
+        .cloned()
+        .unwrap_or_default();
+    let (ax, ay) = grid.nm_to_cell_clamped(s.ax_nm, s.ay_nm);
+    let (bx, by) = grid.nm_to_cell_clamped(s.bx_nm, s.by_nm);
+    let steps = ax.abs_diff(bx).max(ay.abs_diff(by)).max(1);
+    for k in 0..=steps {
+        let x = (ax as f64 + (bx as f64 - ax as f64) * (k as f64 / steps as f64)).round() as usize;
+        let y = (ay as f64 + (by as f64 - ay as f64) * (k as f64 / steps as f64)).round() as usize;
+        let (x, y) = (x.min(grid.width - 1), y.min(grid.height - 1));
+        for &(dx, dy) in &wire_stamp {
+            let nx = x as i32 + dx;
+            let ny = y as i32 + dy;
+            if nx < 0 || ny < 0 || nx >= grid.width as i32 || ny >= grid.height as i32 {
+                continue;
+            }
+            let idx = grid.cell_idx(nx as usize, ny as usize, s.layer_idx);
+            if halo.wire_seen[idx] != gen {
+                halo.wire_seen[idx] = gen;
+                grid.occ_count[idx] = grid.occ_count[idx].saturating_add(1);
+            }
+        }
+    }
+}
+
+/// Stamp one committed via's clearance halo into grid occupancy (Phase A.5).
+pub(crate) fn stamp_via_halo(
+    grid: &mut RoutingGrid,
+    halo: &mut HaloStampScratch,
+    pi: usize,
+    v: &ViaIR,
+) {
+    let gen = halo.next_gen();
+    let via_stamp: Vec<(i32, i32)> = grid
+        .profile_via_halo_stamps
+        .get(pi)
+        .cloned()
+        .unwrap_or_default();
+    let (x, y) = grid.nm_to_cell_clamped(v.x_nm, v.y_nm);
+    for &(dx, dy) in &via_stamp {
+        let nx = x as i32 + dx;
+        let ny = y as i32 + dy;
+        if nx < 0 || ny < 0 || nx >= grid.width as i32 || ny >= grid.height as i32 {
+            continue;
+        }
+        let (nxu, nyu) = (nx as usize, ny as usize);
+        let c = grid.col_idx(nxu, nyu);
+        if halo.via_seen[c] != gen {
+            halo.via_seen[c] = gen;
+            grid.via_occ_count[c] = grid.via_occ_count[c].saturating_add(1);
+            for ll in 0..grid.layers {
+                let idx = grid.cell_idx(nxu, nyu, ll);
+                if halo.wire_seen[idx] != gen {
+                    halo.wire_seen[idx] = gen;
+                    grid.occ_count[idx] = grid.occ_count[idx].saturating_add(1);
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn update_history(grid: &mut RoutingGrid) {
+    for i in 0..grid.occ_count.len() {
+        let occ = grid.occ_count[i];
+        if occ > 1 {
+            grid.hist_cost[i] = grid.hist_cost[i]
+                .saturating_add(((occ - 1) as u32) * 40)
+                .min(50_000);
+        }
+    }
+    for i in 0..grid.via_occ_count.len() {
+        let occ = grid.via_occ_count[i];
+        if occ > 1 {
+            grid.via_hist_cost[i] = grid.via_hist_cost[i]
+                .saturating_add(((occ - 1) as u32) * 90)
+                .min(50_000);
+        }
+    }
+}

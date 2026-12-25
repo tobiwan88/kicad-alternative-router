@@ -10,33 +10,23 @@ use std::collections::{BTreeMap, HashSet};
 
 pub const CONSTRAINTS_SCHEMA_VERSION: &str = "1.0";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LayerRole {
+    #[default]
     Signal,
     GroundPlane,
     PowerPlane,
     Mixed,
 }
 
-impl Default for LayerRole {
-    fn default() -> Self {
-        Self::Signal
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PreferredDir {
+    #[default]
     Any,
     Horizontal,
     Vertical,
-}
-
-impl Default for PreferredDir {
-    fn default() -> Self {
-        Self::Any
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -132,18 +122,13 @@ pub struct LengthMatchGroup {
     pub max_skew_mm: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IncrementalMode {
+    #[default]
     FullReroute,
     KeepLocked,
     KeepExisting,
-}
-
-impl Default for IncrementalMode {
-    fn default() -> Self {
-        Self::FullReroute
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -239,7 +224,11 @@ pub struct CompiledConstraints {
 impl CompiledConstraints {
     pub fn empty(board: &BoardIR) -> Self {
         let n_l = board.num_layers();
-        let all_mask = if n_l >= 64 { u64::MAX } else { (1u64 << n_l) - 1 };
+        let all_mask = if n_l >= 64 {
+            u64::MAX
+        } else {
+            (1u64 << n_l) - 1
+        };
         let nc = NetConstraint {
             allowed_layer_mask: all_mask,
             preferred_layer_mask: all_mask,
@@ -428,7 +417,12 @@ pub fn detect_auto_diff_pairs(board: &BoardIR) -> Vec<DiffPairSpec> {
                     continue;
                 }
                 // Single-char P/N match requires trailing digit or separator before it (e.g. L_P/L_N).
-                if sp == "P" && !stem.chars().last().map_or(false, |c| c.is_ascii_digit() || c == '_') {
+                if sp == "P"
+                    && !stem
+                        .chars()
+                        .last()
+                        .is_some_and(|c| c.is_ascii_digit() || c == '_')
+                {
                     continue;
                 }
                 let mate = format!("{stem}{sn}");
@@ -500,8 +494,10 @@ pub fn compile_constraints(
             match net_id_by_name(board, rn) {
                 Some(id) => Some(id),
                 None => {
-                    comp.warnings
-                        .push(format!("layer_rules `{}`: unknown ref_net `{rn}`", lr.layer));
+                    comp.warnings.push(format!(
+                        "layer_rules `{}`: unknown ref_net `{rn}`",
+                        lr.layer
+                    ));
                     None
                 }
             }
@@ -680,10 +676,12 @@ pub fn compile_constraints(
 
     // 3. Impedance rules
     if stackup.source == "default_fr4"
-        && (!c.impedance_rules.is_empty() || c.diff_pairs.iter().any(|d| d.target_zdiff_ohm.is_some()))
+        && (!c.impedance_rules.is_empty()
+            || c.diff_pairs.iter().any(|d| d.target_zdiff_ohm.is_some()))
     {
         comp.warnings.push(
-            "impedance solved using default_fr4 fallback stackup (board has no parsed stackup)".to_string(),
+            "impedance solved using default_fr4 fallback stackup (board has no parsed stackup)"
+                .to_string(),
         );
     }
     let min_w = board.rules.min_track_width_nm.max(100_000);
@@ -722,14 +720,22 @@ pub fn compile_constraints(
         };
         let mut eff_min_gap = min_gap;
         if ir.kind == ImpedanceKind::Differential && ir.nets.len() >= 2 {
-            if let (Some(pn), Some(nn)) = (net_id_by_name(board, &ir.nets[0]), net_id_by_name(board, &ir.nets[1])) {
+            if let (Some(pn), Some(nn)) = (
+                net_id_by_name(board, &ir.nets[0]),
+                net_id_by_name(board, &ir.nets[1]),
+            ) {
                 eff_min_gap = eff_min_gap.max(board.pair_clearance_nm(pn, nn));
             }
         }
         let mut sol = match ir.kind {
-            ImpedanceKind::SingleEnded => {
-                solve_single_ended_width_nm(&ir.name, &target_layer, &geom, ir.target_ohm, min_w, 1_500_000)
-            }
+            ImpedanceKind::SingleEnded => solve_single_ended_width_nm(
+                &ir.name,
+                &target_layer,
+                &geom,
+                ir.target_ohm,
+                min_w,
+                1_500_000,
+            ),
             ImpedanceKind::Differential => solve_diff_pair_nm(
                 &ir.name,
                 &target_layer,
@@ -753,7 +759,7 @@ pub fn compile_constraints(
         let pref_mask = if !ir.preferred_layers.is_empty() {
             names_to_mask(&ir.preferred_layers, board)
         } else {
-            names_to_mask(&[target_layer.clone()], board)
+            names_to_mask(&[target_layer], board)
         };
         let mut matched_any = false;
         let mut covered_net_ids: Vec<NetId> = Vec::new();
@@ -762,7 +768,7 @@ pub fn compile_constraints(
             let pat = ir
                 .net_match
                 .as_deref()
-                .map_or(false, |p| matches_pattern(&net.name, p));
+                .is_some_and(|p| matches_pattern(&net.name, p));
             if explicit || pat {
                 matched_any = true;
                 covered_net_ids.push(net.id);
@@ -781,9 +787,10 @@ pub fn compile_constraints(
                 .push(format!("impedance rule `{}` matched 0 nets", ir.name));
         } else if ir.kind == ImpedanceKind::Differential && !c.auto_diff_pairs {
             let covered = ir.nets.len() >= 2
-                && c.diff_pairs
-                    .iter()
-                    .any(|d| d.pos == ir.nets[0] && d.neg == ir.nets[1] || d.pos == ir.nets[1] && d.neg == ir.nets[0]);
+                && c.diff_pairs.iter().any(|d| {
+                    d.pos == ir.nets[0] && d.neg == ir.nets[1]
+                        || d.pos == ir.nets[1] && d.neg == ir.nets[0]
+                });
             if !covered {
                 comp.warnings.push(format!(
                     "impedance rule `{}` is differential but has no matching diff_pairs entry; routing may not stay coupled",
@@ -807,8 +814,10 @@ pub fn compile_constraints(
         }
     }
     for sp in specs {
-        let (Some(pn), Some(nn)) = (net_id_by_name(board, &sp.pos), net_id_by_name(board, &sp.neg))
-        else {
+        let (Some(pn), Some(nn)) = (
+            net_id_by_name(board, &sp.pos),
+            net_id_by_name(board, &sp.neg),
+        ) else {
             comp.warnings.push(format!(
                 "diff_pair `{}`: net `{}` or `{}` not found",
                 sp.name, sp.pos, sp.neg
@@ -964,7 +973,11 @@ fn format_mm(nm: i64) -> String {
 }
 
 fn net_name_by_id(board: &BoardIR, net_id: NetId) -> Option<&str> {
-    board.nets.iter().find(|n| n.id == net_id).map(|n| n.name.as_str())
+    board
+        .nets
+        .iter()
+        .find(|n| n.id == net_id)
+        .map(|n| n.name.as_str())
 }
 
 /// Emit KiCad 10 compatible `(version 1)` `.kicad_dru` custom-rules text for the
@@ -1019,10 +1032,7 @@ pub fn export_constraints_to_dru(board: &BoardIR, comp: &CompiledConstraints) ->
             ));
         }
         if let Some(c) = nc.clearance_nm_override {
-            out.push_str(&format!(
-                "\n(rule \"clearance {}\"\n",
-                escape_dq(&net.name)
-            ));
+            out.push_str(&format!("\n(rule \"clearance {}\"\n", escape_dq(&net.name)));
             let condition = format!("A.NetName == '{}'", escape_sq(&net.name));
             out.push_str(&format!(
                 "    (condition \"{}\")\n",
@@ -1114,7 +1124,11 @@ mod tests {
     fn compiles_layer_rules_glob_adjacent_ref_and_impedance() {
         let board = sample_4l_board();
         let stack = StackupIR::default_fr4(
-            &board.layers.iter().map(|l| l.name.clone()).collect::<Vec<_>>(),
+            &board
+                .layers
+                .iter()
+                .map(|l| l.name.clone())
+                .collect::<Vec<_>>(),
         );
         let c = RoutingConstraints {
             layer_rules: vec![LayerRule {
@@ -1155,7 +1169,10 @@ mod tests {
         let scl_id = board.nets.iter().find(|n| n.name == "/SCL").unwrap().id;
         assert!(!comp.is_layer_allowed(scl_id, 1));
         assert!(comp.is_layer_allowed(scl_id, 0));
-        assert_eq!(comp.for_net(scl_id).unwrap().preferred_layer_mask, 1u64 << 0);
+        assert_eq!(
+            comp.for_net(scl_id).unwrap().preferred_layer_mask,
+            1u64 << 0
+        );
         assert!(comp.for_net(scl_id).unwrap().width_nm_override.unwrap() >= 320_000);
         assert_eq!(comp.impedance_solutions.len(), 1);
         assert_eq!(comp.impedance_solutions[0].net_ids, vec![scl_id]);
@@ -1174,11 +1191,7 @@ mod tests {
         // Exercise the escapers: quote/backslash in layer and rule names,
         // single-quote/backslash in net names inside `(condition "...")`.
         board.layers[1].name = "In\"1.Cu\\x".to_string();
-        board.nets
-            .iter_mut()
-            .find(|n| n.id == gnd_id)
-            .unwrap()
-            .name = "/G'ND\\x".to_string();
+        board.nets.iter_mut().find(|n| n.id == gnd_id).unwrap().name = "/G'ND\\x".to_string();
         board.nets[scl_idx].name = "/S'CL\\x".to_string();
 
         let mut comp = CompiledConstraints::empty(&board);
@@ -1203,8 +1216,14 @@ mod tests {
         assert!(dru.contains("track_width"), "missing track_width:\n{dru}");
         assert!(dru.contains("(min 0.2500mm)"), "bad width format:\n{dru}");
         assert!(dru.contains("clearance"), "missing clearance:\n{dru}");
-        assert!(dru.contains("(min 0.1800mm)"), "bad clearance format:\n{dru}");
-        assert!(dru.contains("diff_pair_gap"), "missing diff_pair_gap:\n{dru}");
+        assert!(
+            dru.contains("(min 0.1800mm)"),
+            "bad clearance format:\n{dru}"
+        );
+        assert!(
+            dru.contains("diff_pair_gap"),
+            "missing diff_pair_gap:\n{dru}"
+        );
         assert!(dru.contains("(opt 0.1500mm)"), "bad gap format:\n{dru}");
         // Two-level escaping: inner single-quoted literal (\ -> \\, ' -> \'),
         // then the whole condition escaped for the enclosing double quotes

@@ -6,11 +6,11 @@ license.workspace = true
 
 [[bin]]
 name = "router-cli"
-path = "src/main.rs"
+path = "src/bin/router-cli.rs"
 
 [[bin]]
 name = "kicad-router"
-path = "src/main.rs"
+path = "src/bin/kicad-router.rs"
 
 [dependencies]
 dsn-ses-io = { workspace = true }

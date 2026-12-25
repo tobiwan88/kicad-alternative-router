@@ -227,7 +227,10 @@ fn unit_to_nm(unit: &str) -> f64 {
 }
 
 /// Parses `(polygon|path|rect|circle <layer> ...)` into `(layer, DsnShapeGeom)` in KiCad y-down nm.
-fn parse_shape_expr(expr: &[Sexpr], res: &DsnResolution) -> Result<Option<(String, DsnShapeGeom)>, DsnError> {
+fn parse_shape_expr(
+    expr: &[Sexpr],
+    res: &DsnResolution,
+) -> Result<Option<(String, DsnShapeGeom)>, DsnError> {
     let Some(kind) = expr.first().and_then(|s| s.as_atom()) else {
         return Ok(None);
     };
@@ -241,7 +244,10 @@ fn parse_shape_expr(expr: &[Sexpr], res: &DsnResolution) -> Result<Option<(Strin
             }
             let dia = res.to_nm(parse_f64(&expr[2])?).abs();
             let (cx, cy) = if expr.len() >= 5 {
-                (res.to_nm(parse_f64(&expr[3])?), -res.to_nm(parse_f64(&expr[4])?))
+                (
+                    res.to_nm(parse_f64(&expr[3])?),
+                    -res.to_nm(parse_f64(&expr[4])?),
+                )
             } else {
                 (0, 0)
             };
@@ -323,7 +329,11 @@ fn parse_via_drill_from_name(name: &str) -> Option<(i64, i64)> {
     Some(((dia * unit).round() as i64, (drill * unit).round() as i64))
 }
 
-fn parse_points_pairs(expr: &[Sexpr], start_idx: usize, res: &DsnResolution) -> Result<Vec<(i64, i64)>, DsnError> {
+fn parse_points_pairs(
+    expr: &[Sexpr],
+    start_idx: usize,
+    res: &DsnResolution,
+) -> Result<Vec<(i64, i64)>, DsnError> {
     let mut pts = Vec::new();
     let mut idx = start_idx;
     while idx + 1 < expr.len() {
@@ -335,8 +345,14 @@ fn parse_points_pairs(expr: &[Sexpr], start_idx: usize, res: &DsnResolution) -> 
     Ok(pts)
 }
 
-fn parse_keepout_entry(k_list: &[Sexpr], res: &DsnResolution) -> Result<Option<(String, String, DsnShapeGeom)>, DsnError> {
-    let kind = k_list.first().and_then(|s| s.as_atom()).unwrap_or("keepout");
+fn parse_keepout_entry(
+    k_list: &[Sexpr],
+    res: &DsnResolution,
+) -> Result<Option<(String, String, DsnShapeGeom)>, DsnError> {
+    let kind = k_list
+        .first()
+        .and_then(|s| s.as_atom())
+        .unwrap_or("keepout");
     // Find first list child representing polygon/rect/circle/path
     for item in k_list.iter().skip(1) {
         if let Some(sub) = item.as_list() {
@@ -348,15 +364,31 @@ fn parse_keepout_entry(k_list: &[Sexpr], res: &DsnResolution) -> Result<Option<(
     Ok(None)
 }
 
-fn geom_to_polygon_and_circle(geom: &DsnShapeGeom) -> (Vec<(i64, i64)>, Option<(i64, i64, i64)>) {
+type PolygonAndCircle = (Vec<(i64, i64)>, Option<(i64, i64, i64)>);
+
+fn geom_to_polygon_and_circle(geom: &DsnShapeGeom) -> PolygonAndCircle {
     match geom {
         DsnShapeGeom::Polygon { points_nm } => (points_nm.clone(), None),
         DsnShapeGeom::Path { points_nm, .. } => (points_nm.clone(), None),
-        DsnShapeGeom::Rect { x0_nm, y0_nm, x1_nm, y1_nm } => (
-            vec![(*x0_nm, *y0_nm), (*x1_nm, *y0_nm), (*x1_nm, *y1_nm), (*x0_nm, *y1_nm)],
+        DsnShapeGeom::Rect {
+            x0_nm,
+            y0_nm,
+            x1_nm,
+            y1_nm,
+        } => (
+            vec![
+                (*x0_nm, *y0_nm),
+                (*x1_nm, *y0_nm),
+                (*x1_nm, *y1_nm),
+                (*x0_nm, *y1_nm),
+            ],
             None,
         ),
-        DsnShapeGeom::Circle { cx_nm, cy_nm, diameter_nm } => {
+        DsnShapeGeom::Circle {
+            cx_nm,
+            cy_nm,
+            diameter_nm,
+        } => {
             let r = (*diameter_nm / 2) as f64;
             let n = 16;
             let mut pts = Vec::with_capacity(n);
@@ -383,7 +415,11 @@ pub fn parse_dsn(input: &str) -> Result<DsnDesign, DsnError> {
 
     // Resolution
     let res = if let Some(res_expr) = root.child("resolution") {
-        let unit = res_expr.get(1).and_then(|s| s.as_atom()).unwrap_or("um").to_string();
+        let unit = res_expr
+            .get(1)
+            .and_then(|s| s.as_atom())
+            .unwrap_or("um")
+            .to_string();
         let mult = res_expr
             .get(2)
             .and_then(|s| s.as_atom())
@@ -418,7 +454,11 @@ pub fn parse_dsn(input: &str) -> Result<DsnDesign, DsnError> {
             let Some(lst) = item.as_list() else { continue };
             match lst.first().and_then(|s| s.as_atom()) {
                 Some("layer") => {
-                    let lname = lst.get(1).and_then(|s| s.as_atom()).unwrap_or("").to_string();
+                    let lname = lst
+                        .get(1)
+                        .and_then(|s| s.as_atom())
+                        .unwrap_or("")
+                        .to_string();
                     let ltype = item
                         .child("type")
                         .and_then(|c| c.get(1))
@@ -427,7 +467,13 @@ pub fn parse_dsn(input: &str) -> Result<DsnDesign, DsnError> {
                         .to_string();
                     let idx = item
                         .child("property")
-                        .and_then(|p| p.iter().find_map(|c| c.as_list().filter(|l| l.first().and_then(|a| a.as_atom()) == Some("index"))))
+                        .and_then(|p| {
+                            p.iter().find_map(|c| {
+                                c.as_list().filter(|l| {
+                                    l.first().and_then(|a| a.as_atom()) == Some("index")
+                                })
+                            })
+                        })
                         .and_then(|c| c.get(1))
                         .and_then(|s| s.as_atom())
                         .and_then(|s| s.parse::<usize>().ok())
@@ -473,7 +519,11 @@ pub fn parse_dsn(input: &str) -> Result<DsnDesign, DsnError> {
                     parse_rule_block(lst, &res, &mut rules)?;
                 }
                 Some("plane") => {
-                    let net_name = lst.get(1).and_then(|s| s.as_atom()).unwrap_or("").to_string();
+                    let net_name = lst
+                        .get(1)
+                        .and_then(|s| s.as_atom())
+                        .unwrap_or("")
+                        .to_string();
                     for sub in lst.iter().skip(2) {
                         if let Some(sl) = sub.as_list() {
                             if let Some((layer, geom)) = parse_shape_expr(sl, &res)? {
@@ -508,13 +558,21 @@ pub fn parse_dsn(input: &str) -> Result<DsnDesign, DsnError> {
     let mut placements = Vec::new();
     if let Some(pl) = root.child("placement") {
         for item in pl.iter().skip(1) {
-            let Some(comp_lst) = item.as_list() else { continue };
+            let Some(comp_lst) = item.as_list() else {
+                continue;
+            };
             if comp_lst.first().and_then(|s| s.as_atom()) != Some("component") {
                 continue;
             }
-            let comp_name = comp_lst.get(1).and_then(|s| s.as_atom()).unwrap_or("").to_string();
+            let comp_name = comp_lst
+                .get(1)
+                .and_then(|s| s.as_atom())
+                .unwrap_or("")
+                .to_string();
             for p_item in comp_lst.iter().skip(2) {
-                let Some(p_lst) = p_item.as_list() else { continue };
+                let Some(p_lst) = p_item.as_list() else {
+                    continue;
+                };
                 if p_lst.first().and_then(|s| s.as_atom()) != Some("place") || p_lst.len() < 6 {
                     continue;
                 }
@@ -543,14 +601,22 @@ pub fn parse_dsn(input: &str) -> Result<DsnDesign, DsnError> {
             let Some(lst) = item.as_list() else { continue };
             match lst.first().and_then(|s| s.as_atom()) {
                 Some("image") => {
-                    let iname = lst.get(1).and_then(|s| s.as_atom()).unwrap_or("").to_string();
+                    let iname = lst
+                        .get(1)
+                        .and_then(|s| s.as_atom())
+                        .unwrap_or("")
+                        .to_string();
                     let mut pins = Vec::new();
                     let mut iko = Vec::new();
                     for sub in lst.iter().skip(2) {
                         let Some(sl) = sub.as_list() else { continue };
                         match sl.first().and_then(|s| s.as_atom()) {
                             Some("pin") => {
-                                let padstack = sl.get(1).and_then(|s| s.as_atom()).unwrap_or("").to_string();
+                                let padstack = sl
+                                    .get(1)
+                                    .and_then(|s| s.as_atom())
+                                    .unwrap_or("")
+                                    .to_string();
                                 let mut idx = 2;
                                 let mut rotate_deg = 0.0;
                                 if let Some(rot_lst) = sl.get(idx).and_then(|s| s.as_list()) {
@@ -592,7 +658,11 @@ pub fn parse_dsn(input: &str) -> Result<DsnDesign, DsnError> {
                     );
                 }
                 Some("padstack") => {
-                    let pname = lst.get(1).and_then(|s| s.as_atom()).unwrap_or("").to_string();
+                    let pname = lst
+                        .get(1)
+                        .and_then(|s| s.as_atom())
+                        .unwrap_or("")
+                        .to_string();
                     let mut shapes = Vec::new();
                     for sub in lst.iter().skip(2) {
                         let Some(sl) = sub.as_list() else { continue };
@@ -622,7 +692,9 @@ pub fn parse_dsn(input: &str) -> Result<DsnDesign, DsnError> {
     // Build typed via definitions
     let mut via_defs = Vec::new();
     for vn in &via_names {
-        let Some(ps) = padstacks.get(vn) else { continue };
+        let Some(ps) = padstacks.get(vn) else {
+            continue;
+        };
         let parsed = parse_via_drill_from_name(vn);
         let mut dia = parsed.map(|(d, _)| d).unwrap_or(600_000);
         let drill = parsed.map(|(_, dr)| dr).unwrap_or(dia / 2);
@@ -652,7 +724,11 @@ pub fn parse_dsn(input: &str) -> Result<DsnDesign, DsnError> {
             let Some(lst) = item.as_list() else { continue };
             match lst.first().and_then(|s| s.as_atom()) {
                 Some("net") => {
-                    let nname = lst.get(1).and_then(|s| s.as_atom()).unwrap_or("").to_string();
+                    let nname = lst
+                        .get(1)
+                        .and_then(|s| s.as_atom())
+                        .unwrap_or("")
+                        .to_string();
                     let mut npins = Vec::new();
                     if let Some(pins_lst) = item.child("pins") {
                         for p in pins_lst.iter().skip(1) {
@@ -669,7 +745,11 @@ pub fn parse_dsn(input: &str) -> Result<DsnDesign, DsnError> {
                     });
                 }
                 Some("class") => {
-                    let cname = lst.get(1).and_then(|s| s.as_atom()).unwrap_or("default").to_string();
+                    let cname = lst
+                        .get(1)
+                        .and_then(|s| s.as_atom())
+                        .unwrap_or("default")
+                        .to_string();
                     let mut cnets = Vec::new();
                     let mut width_nm = rules.width_nm;
                     let mut clearance_nm = rules.clearance_nm;
@@ -691,7 +771,9 @@ pub fn parse_dsn(input: &str) -> Result<DsnDesign, DsnError> {
                                 Some("circuit") => {
                                     for c_sub in sl.iter().skip(1) {
                                         if let Some(cl) = c_sub.as_list() {
-                                            if cl.first().and_then(|s| s.as_atom()) == Some("use_via") {
+                                            if cl.first().and_then(|s| s.as_atom())
+                                                == Some("use_via")
+                                            {
                                                 for v in cl.iter().skip(1) {
                                                     if let Some(vn) = v.as_atom() {
                                                         use_vias.push(vn.to_string());
@@ -733,8 +815,13 @@ pub fn parse_dsn(input: &str) -> Result<DsnDesign, DsnError> {
                         .unwrap_or("")
                         .to_string();
                     if let Some(path_lst) = item.child("path") {
-                        if let Some((layer, DsnShapeGeom::Path { width_nm, points_nm })) =
-                            parse_shape_expr(path_lst, &res)?
+                        if let Some((
+                            layer,
+                            DsnShapeGeom::Path {
+                                width_nm,
+                                points_nm,
+                            },
+                        )) = parse_shape_expr(path_lst, &res)?
                         {
                             if points_nm.len() >= 2 {
                                 wires.push(DsnWire {
@@ -795,7 +882,11 @@ fn split_ref_pin(tok: &str) -> Option<(&str, &str)> {
     Some((&tok[..idx], &tok[idx + 1..]))
 }
 
-fn parse_rule_block(lst: &[Sexpr], res: &DsnResolution, rules: &mut DsnRules) -> Result<(), DsnError> {
+fn parse_rule_block(
+    lst: &[Sexpr],
+    res: &DsnResolution,
+    rules: &mut DsnRules,
+) -> Result<(), DsnError> {
     for sub in lst.iter().skip(1) {
         let Some(sl) = sub.as_list() else { continue };
         match sl.first().and_then(|s| s.as_atom()) {
@@ -824,11 +915,7 @@ fn parse_rule_block(lst: &[Sexpr], res: &DsnResolution, rules: &mut DsnRules) ->
 /// Transform a point `(px_nm, py_nm)` in image-local KiCad y-down coords into board KiCad y-down coords.
 /// In Specctra DSN (y-up space): `back` flips across the Y axis (`x -> -x`), then CCW rotate by `rotation_deg`,
 /// then translate to placement origin, then flip Y back to KiCad y-down.
-pub fn transform_image_point(
-    px_nm: i64,
-    py_nm: i64,
-    pl: &DsnPlacement,
-) -> (i64, i64) {
+pub fn transform_image_point(px_nm: i64, py_nm: i64, pl: &DsnPlacement) -> (i64, i64) {
     let mut x = px_nm as f64;
     let y = -(py_nm as f64);
     if !pl.front {
@@ -885,7 +972,14 @@ mod tests {
         assert_eq!(d.wires.len(), 1);
         assert_eq!(d.wires[0].net_name, "SIG");
         assert_eq!(d.wires[0].width_nm, 250_000);
-        assert_eq!(d.wires[0].points_nm, vec![(1_000_000, 2_000_000), (3_000_000, 2_000_000), (3_000_000, 4_000_000)]);
+        assert_eq!(
+            d.wires[0].points_nm,
+            vec![
+                (1_000_000, 2_000_000),
+                (3_000_000, 2_000_000),
+                (3_000_000, 4_000_000)
+            ]
+        );
         assert_eq!(d.placed_vias.len(), 1);
         assert_eq!(d.placed_vias[0].x_nm, 3_000_000);
         assert_eq!(d.placed_vias[0].y_nm, 4_000_000);

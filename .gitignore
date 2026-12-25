@@ -4,3 +4,5 @@
 /benchmarks/runs
 *.prof*
 .DS_Store
+__pycache__/
+*.pyc

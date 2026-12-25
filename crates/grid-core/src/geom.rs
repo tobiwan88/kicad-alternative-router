@@ -42,6 +42,7 @@ fn on_segment(ax: i64, ay: i64, bx: i64, by: i64, px: i64, py: i64) -> bool {
 }
 
 /// Returns true if closed segments AB and CD intersect.
+#[allow(clippy::too_many_arguments)]
 pub fn segments_intersect(
     ax: i64,
     ay: i64,
@@ -76,16 +77,8 @@ pub fn segments_intersect(
 }
 
 /// Minimum Euclidean distance (nm) between closed segments AB and CD.
-pub fn dist_seg_seg(
-    ax: i64,
-    ay: i64,
-    bx: i64,
-    by: i64,
-    cx: i64,
-    cy: i64,
-    dx: i64,
-    dy: i64,
-) -> f64 {
+#[allow(clippy::too_many_arguments)]
+pub fn dist_seg_seg(ax: i64, ay: i64, bx: i64, by: i64, cx: i64, cy: i64, dx: i64, dy: i64) -> f64 {
     if segments_intersect(ax, ay, bx, by, cx, cy, dx, dy) {
         return 0.0;
     }
@@ -109,8 +102,8 @@ pub fn point_in_polygon(px: i64, py: i64, poly: &[(i64, i64)]) -> bool {
     for i in 0..n {
         let (xi, yi) = (poly[i].0 as f64, poly[i].1 as f64);
         let (xj, yj) = (poly[j].0 as f64, poly[j].1 as f64);
-        let intersects = ((yi > pyf) != (yj > pyf))
-            && (pxf < (xj - xi) * (pyf - yi) / (yj - yi) + xi);
+        let intersects =
+            ((yi > pyf) != (yj > pyf)) && (pxf < (xj - xi) * (pyf - yi) / (yj - yi) + xi);
         if intersects {
             inside = !inside;
         }
@@ -144,6 +137,7 @@ pub fn dist_pt_polygon(px: i64, py: i64, poly: &[(i64, i64)]) -> f64 {
 
 /// Minimum distance from segment AB to an axis-aligned-then-rotated rectangle (OBB).
 /// Center `(cx, cy)`, half-extents `(hx, hy)`, rotation `angle_rad` (CCW in standard math, i.e., x-right y-down screen angle).
+#[allow(clippy::too_many_arguments)]
 pub fn dist_seg_obb(
     ax: i64,
     ay: i64,
@@ -177,6 +171,7 @@ pub fn dist_seg_obb(
     (d_inner - r).max(0.0)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn dist_pt_obb(
     px: i64,
     py: i64,
@@ -191,6 +186,7 @@ pub fn dist_pt_obb(
 }
 
 /// Minimum distance between segment AB and AABB `[x0,x1] x [y0,y1]` in f64.
+#[allow(clippy::too_many_arguments)]
 fn dist_seg_aabb_f64(
     ax: f64,
     ay: f64,
@@ -267,6 +263,7 @@ fn dist_pt_seg_f64(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 
     (dx * dx + dy * dy).sqrt()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn dist_seg_seg_f64(ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64, dx: f64, dy: f64) -> f64 {
     let orient = |p1x: f64, p1y: f64, p2x: f64, p2y: f64, p3x: f64, p3y: f64| -> f64 {
         (p2x - p1x) * (p3y - p1y) - (p2y - p1y) * (p3x - p1x)

@@ -142,6 +142,178 @@ pub struct PolicyTraceRecord {
     pub metrics_json: serde_json::Value,
 }
 
+/// One local-repair window candidate for ranking (`kind`: `"open" | "starved_thermal" |
+/// "plane_cut" | "crosstalk_3w" | "acute_angle" | "smd_vip"`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WindowFeature {
+    pub window_id: usize,
+    pub kind: String,
+    pub open_count: usize,
+    pub thermal_risk: usize,
+    pub plane_cut_mm: f64,
+    pub crosstalk_3w_mm: f64,
+    pub cell_count: usize,
+    pub priority_hint: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WindowRankRequest {
+    pub schema_version: String,
+    pub board_name: String,
+    pub windows: Vec<WindowFeature>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WindowRankResponse {
+    pub provider: String,
+    pub ordered_window_ids: Vec<usize>,
+    pub scores: Vec<f64>,
+}
+
+/// JSONL trace record for a ranked/repaired window attempt (ML fine-tuning).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WindowTraceRecord {
+    pub board_name: String,
+    pub feature: WindowFeature,
+    pub accepted: bool,
+    pub delta_drc: i32,
+    pub delta_unconn: i32,
+    pub delta_score: f64,
+    pub elapsed_ms: f64,
+}
+
+pub trait WindowRanker: Send + Sync {
+    fn rank(&self, req: &WindowRankRequest) -> WindowRankResponse;
+}
+
+fn window_kind_rank(kind: &str) -> u32 {
+    match kind {
+        "open" => 0,
+        "starved_thermal" => 1,
+        "plane_cut" => 2,
+        "crosstalk_3w" => 3,
+        "smd_vip" => 4,
+        "acute_angle" => 5,
+        _ => 6,
+    }
+}
+
+fn window_kind_base(kind: &str) -> f64 {
+    match kind {
+        "open" => 1000.0,
+        "starved_thermal" => 800.0,
+        "plane_cut" => 600.0,
+        "crosstalk_3w" => 400.0,
+        "smd_vip" => 200.0,
+        "acute_angle" => 0.0,
+        _ => -100.0,
+    }
+}
+
+/// Deterministic window score: kind base dominates (feature contribution clamped well
+/// below the 200-point kind gap); mirrored by `scripts/mlx_policy_sidecar.py`.
+pub fn window_score(w: &WindowFeature) -> f64 {
+    window_kind_base(&w.kind)
+        + w.priority_hint
+        + (w.open_count.min(50) as f64) * 0.1
+        + (w.thermal_risk.min(50) as f64) * 0.1
+        + w.plane_cut_mm.min(50.0) * 0.01
+        + w.crosstalk_3w_mm.min(50.0) * 0.01
+        + (w.cell_count.min(1000) as f64) * 0.001
+}
+
+/// Deterministic baseline ranker: kind priority
+/// `open > starved_thermal > plane_cut > crosstalk_3w > smd_vip > acute_angle`,
+/// then score descending, then `window_id` ascending.
+#[derive(Debug, Default, Clone)]
+pub struct HeuristicWindowRanker;
+
+impl WindowRanker for HeuristicWindowRanker {
+    fn rank(&self, req: &WindowRankRequest) -> WindowRankResponse {
+        let mut scored: Vec<(usize, f64)> = req
+            .windows
+            .iter()
+            .map(|w| (w.window_id, window_score(w)))
+            .collect();
+        let kind_of: HashMap<usize, &str> = req
+            .windows
+            .iter()
+            .map(|w| (w.window_id, w.kind.as_str()))
+            .collect();
+        scored.sort_by(|a, b| {
+            window_kind_rank(kind_of[&a.0])
+                .cmp(&window_kind_rank(kind_of[&b.0]))
+                .then_with(|| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal))
+                .then_with(|| a.0.cmp(&b.0))
+        });
+        WindowRankResponse {
+            provider: "heuristic".to_string(),
+            ordered_window_ids: scored.iter().map(|s| s.0).collect(),
+            scores: scored.iter().map(|s| s.1).collect(),
+        }
+    }
+}
+
+/// HTTP sidecar ranker calling `POST <base_url>/rank-windows`; atomically falls back to
+/// [`HeuristicWindowRanker`] on any HTTP/timeout/schema error or invalid permutation.
+#[derive(Debug, Clone)]
+pub struct SidecarWindowRanker {
+    pub base_url: String,
+    pub timeout_ms: u64,
+    pub fallback: HeuristicWindowRanker,
+}
+
+impl SidecarWindowRanker {
+    pub fn new(base_url: String, timeout_ms: u64) -> Self {
+        Self {
+            base_url,
+            timeout_ms: timeout_ms.max(100),
+            fallback: HeuristicWindowRanker,
+        }
+    }
+
+    fn endpoint(&self) -> String {
+        let base = self.base_url.trim_end_matches('/');
+        if base.ends_with("/rank-windows") {
+            base.to_string()
+        } else {
+            format!("{base}/rank-windows")
+        }
+    }
+
+    fn query_once(&self, req: &WindowRankRequest) -> Result<WindowRankResponse, String> {
+        let body = serde_json::to_string(req).map_err(|e| e.to_string())?;
+        let raw = http_post_json(&self.endpoint(), self.timeout_ms, &body)?;
+        let resp: WindowRankResponse =
+            serde_json::from_str(&raw).map_err(|e| format!("parse WindowRankResponse: {e}"))?;
+        if resp.scores.len() != req.windows.len() || resp.scores.iter().any(|s| !s.is_finite()) {
+            return Err("rank response scores length/finiteness mismatch".to_string());
+        }
+        let mut got = resp.ordered_window_ids.clone();
+        let mut want: Vec<usize> = req.windows.iter().map(|w| w.window_id).collect();
+        got.sort_unstable();
+        want.sort_unstable();
+        if got != want {
+            return Err(format!(
+                "rank response ordered_window_ids {got:?} is not a permutation of input {want:?}"
+            ));
+        }
+        Ok(resp)
+    }
+}
+
+impl WindowRanker for SidecarWindowRanker {
+    fn rank(&self, req: &WindowRankRequest) -> WindowRankResponse {
+        if req.windows.is_empty() {
+            return self.fallback.rank(req);
+        }
+        match self.query_once(req) {
+            Ok(resp) => resp,
+            Err(_) => self.fallback.rank(req),
+        }
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum PolicyValidationError {
     #[error("unsupported schema_version `{0}` (expected `{POLICY_SCHEMA_VERSION}`)")]
@@ -193,10 +365,7 @@ pub fn build_policy_request(
     }
 
     let inner_plane_layers = inner_plane_nets.len();
-    let split_inner_plane_layers = inner_plane_nets
-        .values()
-        .filter(|s| s.len() >= 2)
-        .count();
+    let split_inner_plane_layers = inner_plane_nets.values().filter(|s| s.len() >= 2).count();
 
     let mut nets = Vec::with_capacity(board.nets.len());
     for net in &board.nets {
@@ -635,6 +804,53 @@ pub struct SidecarPolicy {
     pub fallback: HeuristicPolicy,
 }
 
+/// Minimal HTTP/1.1 POST of a JSON body to an `http://` URL; returns the response body.
+pub(crate) fn http_post_json(url: &str, timeout_ms: u64, body: &str) -> Result<String, String> {
+    let trimmed = url
+        .strip_prefix("http://")
+        .ok_or_else(|| format!("only http:// sidecar URLs supported, got {url}"))?;
+    let (host_port, path) = match trimmed.find('/') {
+        Some(pos) => (&trimmed[..pos], &trimmed[pos..]),
+        None => (trimmed, "/policy"),
+    };
+    let addrs: Vec<_> = host_port
+        .to_socket_addrs()
+        .map_err(|e| format!("resolve {host_port}: {e}"))?
+        .collect();
+    let addr = addrs
+        .first()
+        .copied()
+        .ok_or_else(|| format!("no address for {host_port}"))?;
+    let dur = Duration::from_millis(timeout_ms.max(100));
+    let mut stream =
+        TcpStream::connect_timeout(&addr, dur).map_err(|e| format!("connect {addr}: {e}"))?;
+    stream.set_read_timeout(Some(dur)).ok();
+    stream.set_write_timeout(Some(dur)).ok();
+
+    let http_req = format!(
+        "POST {path} HTTP/1.1\r\nHost: {host_port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream
+        .write_all(http_req.as_bytes())
+        .map_err(|e| format!("write request: {e}"))?;
+
+    let mut raw = Vec::new();
+    stream
+        .read_to_end(&mut raw)
+        .map_err(|e| format!("read response: {e}"))?;
+    let text = String::from_utf8(raw).map_err(|e| format!("utf8 response: {e}"))?;
+    let (header, resp_body) = text
+        .split_once("\r\n\r\n")
+        .or_else(|| text.split_once("\n\n"))
+        .ok_or_else(|| "malformed HTTP response (no header separator)".to_string())?;
+    let status_line = header.lines().next().unwrap_or("");
+    if !status_line.contains(" 200") && !status_line.contains(" 201") {
+        return Err(format!("non-200 HTTP status: {status_line}"));
+    }
+    Ok(resp_body.to_string())
+}
+
 impl SidecarPolicy {
     pub fn new(url: String, model: Option<String>, timeout_ms: u64) -> Self {
         Self {
@@ -646,50 +862,7 @@ impl SidecarPolicy {
     }
 
     fn post_json(&self, body: &str) -> Result<String, String> {
-        let trimmed = self
-            .url
-            .strip_prefix("http://")
-            .ok_or_else(|| format!("only http:// sidecar URLs supported, got {}", self.url))?;
-        let (host_port, path) = match trimmed.find('/') {
-            Some(pos) => (&trimmed[..pos], &trimmed[pos..]),
-            None => (trimmed, "/policy"),
-        };
-        let addrs: Vec<_> = host_port
-            .to_socket_addrs()
-            .map_err(|e| format!("resolve {host_port}: {e}"))?
-            .collect();
-        let addr = addrs
-            .first()
-            .copied()
-            .ok_or_else(|| format!("no address for {host_port}"))?;
-        let dur = Duration::from_millis(self.timeout_ms);
-        let mut stream = TcpStream::connect_timeout(&addr, dur)
-            .map_err(|e| format!("connect {addr}: {e}"))?;
-        stream.set_read_timeout(Some(dur)).ok();
-        stream.set_write_timeout(Some(dur)).ok();
-
-        let http_req = format!(
-            "POST {path} HTTP/1.1\r\nHost: {host_port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        );
-        stream
-            .write_all(http_req.as_bytes())
-            .map_err(|e| format!("write request: {e}"))?;
-
-        let mut raw = Vec::new();
-        stream
-            .read_to_end(&mut raw)
-            .map_err(|e| format!("read response: {e}"))?;
-        let text = String::from_utf8(raw).map_err(|e| format!("utf8 response: {e}"))?;
-        let (header, resp_body) = text
-            .split_once("\r\n\r\n")
-            .or_else(|| text.split_once("\n\n"))
-            .ok_or_else(|| "malformed HTTP response (no header separator)".to_string())?;
-        let status_line = header.lines().next().unwrap_or("");
-        if !status_line.contains(" 200") && !status_line.contains(" 201") {
-            return Err(format!("non-200 HTTP status: {status_line}"));
-        }
-        Ok(resp_body.to_string())
+        http_post_json(&self.url, self.timeout_ms, body)
     }
 
     fn query_once(&self, req: &PolicyRequest, board: &BoardIR) -> Result<PolicyResponse, String> {
@@ -718,7 +891,8 @@ impl SidecarPolicy {
                 .pointer("/choices/0/message/content")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| "missing choices[0].message.content".to_string())?;
-            extract_json_object(content).ok_or_else(|| "no JSON object in assistant content".to_string())?
+            extract_json_object(content)
+                .ok_or_else(|| "no JSON object in assistant content".to_string())?
         } else {
             self.post_json(&req_json)?
         };
@@ -877,5 +1051,89 @@ mod tests {
         let fb2 = dead.decide(&req, &board);
         assert!(fb2.fallback_reason.is_some());
         assert_eq!(fb2.response.provider, "heuristic");
+    }
+
+    fn window_feature(window_id: usize, kind: &str) -> WindowFeature {
+        WindowFeature {
+            window_id,
+            kind: kind.to_string(),
+            open_count: 0,
+            thermal_risk: 0,
+            plane_cut_mm: 0.0,
+            crosstalk_3w_mm: 0.0,
+            cell_count: 100,
+            priority_hint: 0.0,
+        }
+    }
+
+    #[test]
+    fn heuristic_window_ranker_orders_by_kind_then_id() {
+        let req = WindowRankRequest {
+            schema_version: POLICY_SCHEMA_VERSION.to_string(),
+            board_name: "test".to_string(),
+            windows: vec![
+                window_feature(5, "acute_angle"),
+                window_feature(3, "open"),
+                window_feature(1, "plane_cut"),
+                window_feature(4, "smd_vip"),
+                window_feature(2, "starved_thermal"),
+                window_feature(0, "crosstalk_3w"),
+                window_feature(7, "open"),
+            ],
+        };
+        let resp = HeuristicWindowRanker.rank(&req);
+        assert_eq!(resp.provider, "heuristic");
+        // open (3,7 tie by id) > starved_thermal (2) > plane_cut (1) > crosstalk_3w (0)
+        // > smd_vip (4) > acute_angle (5).
+        assert_eq!(resp.ordered_window_ids, vec![3, 7, 2, 1, 0, 4, 5]);
+        assert_eq!(resp.scores.len(), req.windows.len());
+        assert!(resp.scores.iter().all(|s| s.is_finite()));
+    }
+
+    #[test]
+    fn sidecar_window_ranker_falls_back_on_unreachable_and_bad_permutation() {
+        let req = WindowRankRequest {
+            schema_version: POLICY_SCHEMA_VERSION.to_string(),
+            board_name: "test".to_string(),
+            windows: vec![window_feature(1, "plane_cut"), window_feature(2, "open")],
+        };
+        let heuristic_ids = HeuristicWindowRanker.rank(&req).ordered_window_ids;
+        assert_eq!(heuristic_ids, vec![2, 1]);
+
+        // Unreachable endpoint falls back atomically.
+        let dead = SidecarWindowRanker::new("http://127.0.0.1:1".to_string(), 300);
+        let fb = dead.rank(&req);
+        assert_eq!(fb.provider, "heuristic");
+        assert_eq!(fb.ordered_window_ids, heuristic_ids);
+
+        // Server: first an invalid permutation (duplicate id), then a valid reversed order.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let bad = r#"{"provider":"sidecar_test","ordered_window_ids":[2,2],"scores":[1.0,0.0]}"#;
+        let good = r#"{"provider":"sidecar_test","ordered_window_ids":[1,2],"scores":[5.0,4.0]}"#;
+        let server = thread::spawn(move || {
+            for body in [bad, good] {
+                if let Ok((mut sock, _)) = listener.accept() {
+                    let mut buf = [0u8; 8192];
+                    let _ = sock.read(&mut buf);
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes());
+                }
+            }
+        });
+        let client = SidecarWindowRanker::new(format!("http://{addr}"), 1000);
+        let fb2 = client.rank(&req);
+        assert_eq!(
+            fb2.provider, "heuristic",
+            "invalid permutation must fall back"
+        );
+        assert_eq!(fb2.ordered_window_ids, heuristic_ids);
+        let ok = client.rank(&req);
+        assert_eq!(ok.provider, "sidecar_test");
+        assert_eq!(ok.ordered_window_ids, vec![1, 2]);
+        server.join().unwrap();
     }
 }
