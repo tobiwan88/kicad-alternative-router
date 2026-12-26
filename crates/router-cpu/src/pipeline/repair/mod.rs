@@ -3,6 +3,7 @@ pub(crate) mod fallback;
 pub(crate) mod pass1;
 pub(crate) mod pass2;
 pub(crate) mod probe;
+mod schedule;
 
 use crate::config::RouterConfig;
 use crate::escape::SiteShield;
@@ -113,6 +114,8 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
         } else {
             (10, 8, f64::INFINITY, 12)
         };
+    let fair = cfg.phase6.fair_pass2;
+    let min_budget_round = if fair { 0 } else { min_budget_round };
     ctx.grid.crosstalk_occ.fill(0);
     ctx.grid.crosstalk.clear();
     let xtalk = ctx.xtalk();
@@ -130,8 +133,13 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
         seg_to_task: Vec::new(),
         via_owners: Vec::new(),
     };
+    let initial_start = fair.then(Instant::now);
     let mut pending = pass1::initial_commit(&mut ctx, &mut state, pf_paths);
 
+    if let Some(start) = initial_start {
+        ctx.p6_stats.pass1_ms += ctx.clock(start) * 1000.0;
+    }
+    let mut schedule = fair.then(|| schedule::Schedule::new(ctx.tasks.len()));
     let mut shield = SiteShield::for_pending(
         ctx.board,
         ctx.grid,
@@ -143,7 +151,7 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
 
     let max_rounds = cfg.phase6.fixed_rounds.unwrap_or(cfg.max_repair_rounds);
     let mut repair_rounds_used = 0usize;
-    let mut memo = evict_memo::EvictMemo::default();
+    let mut memo = evict_memo::EvictMemo::new(fair);
     for round in 0..max_rounds {
         if pending.is_empty() {
             break;
@@ -162,11 +170,12 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
         };
         let cur_smd_pen = smd_pen_for_round(cfg.allow_via_in_pad, round);
         let margin_shrink_nm = if round >= 4 { ctx.grid.pitch_nm / 3 } else { 0 };
-        let attempted = if cfg.phase6.access_evict {
+        let attempted = if fair || cfg.phase6.access_evict {
             current_pending.clone()
         } else {
             Vec::new()
         };
+        let pass1_start = fair.then(Instant::now);
         let (mut next_pending, mut made_progress) = pass1::attempt_round(
             &mut ctx,
             &mut state,
@@ -180,6 +189,9 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
             repair_budget_s,
             t_rep_start,
         );
+        if let Some(start) = pass1_start {
+            ctx.p6_stats.pass1_ms += ctx.clock(start) * 1000.0;
+        }
         for tid in attempted {
             let areas = evict_memo::copper_areas(ctx.drc, &state, tid);
             if !areas.is_empty() {
@@ -214,6 +226,7 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
                 &mut memo,
                 &mut shield,
                 taken,
+                schedule.as_mut(),
                 &pass2::Pass2Params {
                     round,
                     plane_mult: cur_plane_mult,

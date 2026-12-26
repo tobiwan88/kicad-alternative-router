@@ -5,6 +5,7 @@ use super::probe::find_blocking_tasks;
 use super::probe::BlockerProbe;
 use super::probe::ProbeParams;
 use super::route_attempt;
+use super::schedule::Schedule;
 use super::Ctx;
 use crate::escape::SiteShield;
 use crate::phase6::AccessMode;
@@ -90,9 +91,27 @@ struct Pass2<'c, 'a, 'd> {
     shield: &'c mut SiteShield,
     params: &'c Pass2Params,
     shrink_nm: i64,
+    start: Instant,
 }
 
 impl Pass2<'_, '_, '_> {
+    fn spent(&self) -> bool {
+        let p = self.params;
+        (p.round >= p.min_budget_round && self.ctx.clock(p.t_rep_start) > p.repair_budget_s)
+            || self.ctx.clock(self.start) > p.pass2_cap_s
+    }
+
+    fn fair_timeout(&self) -> bool {
+        self.ctx.cfg.phase6.fair_pass2 && self.spent()
+    }
+
+    fn regions(&self, tid: usize, blockers: &[usize]) -> Vec<Bbox> {
+        std::iter::once(&tid)
+            .chain(blockers)
+            .map(|&id| self.ctx.tasks[id].bbox_nm)
+            .collect()
+    }
+
     /// Replaces the copper of `remove` with routes for `tid` and then `reroute`,
     /// or leaves everything untouched. `freed_ports` marks an access eviction,
     /// which stays fast and within a finite A* window.
@@ -113,7 +132,8 @@ impl Pass2<'_, '_, '_> {
             usize::MAX
         };
         let mut areas: Vec<Bbox> = Vec::new();
-        if cfg.phase6.access_evict {
+        let track = cfg.phase6.access_evict || cfg.phase6.fair_pass2;
+        if track {
             areas.extend(
                 remove
                     .iter()
@@ -171,7 +191,7 @@ impl Pass2<'_, '_, '_> {
         if ok {
             self.shield.release_task(&ctx.tasks[tid]);
         }
-        if ok && cfg.phase6.access_evict {
+        if ok && track {
             for &id in std::iter::once(&tid).chain(reroute) {
                 areas.extend(copper_areas(ctx.drc, self.state, id));
             }
@@ -187,13 +207,11 @@ impl Pass2<'_, '_, '_> {
         let EvictPlan::Blocked(blockers) = plan else {
             return false;
         };
-        let regions: Vec<Bbox> = std::iter::once(&tid)
-            .chain(&blockers)
-            .map(|&id| ctx.tasks[id].bbox_nm)
-            .collect();
+        let regions = self.regions(tid, &blockers);
         if self.memo.has_failed(tid, &blockers, &regions) {
             return false;
         }
+        let ctx = &mut *self.ctx;
         ctx.p6_stats.evict_tried += 1;
         budget.attempts += 1;
         let task = &ctx.tasks[tid];
@@ -236,6 +254,18 @@ impl Pass2<'_, '_, '_> {
             BlockerProbe::Blockers(b) => b,
         };
 
+        let regions = self
+            .ctx
+            .cfg
+            .phase6
+            .fair_pass2
+            .then(|| self.regions(tid, &blockers));
+        if let Some(areas) = &regions {
+            if self.memo.failed_ripup(tid, &blockers, areas) {
+                return false;
+            }
+        }
+
         let mut reversed = blockers.clone();
         reversed.reverse();
         let mut candidates = vec![blockers.clone(), reversed];
@@ -250,9 +280,18 @@ impl Pass2<'_, '_, '_> {
                 orderings.push(o);
             }
         }
-        orderings
-            .iter()
-            .any(|ordering| self.try_txn(tid, &blockers, ordering, None))
+        for ordering in orderings {
+            if self.fair_timeout() {
+                return false;
+            }
+            if self.try_txn(tid, &blockers, &ordering, None) {
+                return true;
+            }
+        }
+        if let Some(areas) = regions {
+            self.memo.record_ripup_failure(tid, &blockers, &areas);
+        }
+        false
     }
 }
 
@@ -267,12 +306,13 @@ pub(crate) struct Pass2Params {
     pub(crate) max_blockers: usize,
 }
 
-pub(crate) fn run_pass2(
+pub(super) fn run_pass2(
     ctx: &mut Ctx<'_, '_>,
     state: &mut CopperState,
     memo: &mut EvictMemo,
     shield: &mut SiteShield,
-    next_pending: Vec<usize>,
+    mut next_pending: Vec<usize>,
+    mut schedule: Option<&mut Schedule>,
     params: &Pass2Params,
 ) -> (Vec<usize>, bool) {
     let shrink_nm = ctx.grid.pitch_nm / 3;
@@ -295,18 +335,22 @@ pub(crate) fn run_pass2(
         shield,
         params,
         shrink_nm,
+        start: Instant::now(),
     };
+    let is_plane = |goal: &TaskGoal| matches!(goal, TaskGoal::PlaneDrop { .. });
+    if let Some(queue) = &schedule {
+        queue.order(&mut next_pending, |id| is_plane(&pass.ctx.tasks[id].goal));
+    }
     let mut still_pending = Vec::new();
     let mut made_progress = false;
-    let t_p2 = Instant::now();
-    for tid in next_pending {
-        if (params.round >= params.min_budget_round
-            && pass.ctx.clock(params.t_rep_start) > params.repair_budget_s)
-            || pass.ctx.clock(t_p2) > params.pass2_cap_s
-        {
+    for (slot, tid) in next_pending.into_iter().enumerate() {
+        if pass.spent() {
             pass.ctx.p6_stats.p2_budget_skipped += 1;
             still_pending.push(tid);
             continue;
+        }
+        if let Some(queue) = &mut schedule {
+            queue.tried(tid, slot, is_plane(&pass.ctx.tasks[tid].goal));
         }
         let mut routed = false;
         if evict_enabled && !budget.is_spent() {
@@ -314,13 +358,13 @@ pub(crate) fn run_pass2(
             routed = either_pad_bare(pass.ctx, tid) && pass.try_evict(tid, &mut budget);
             budget.spent_s += pass.ctx.clock(t_evict);
         }
-        if routed || pass.try_ripup(tid, &probe) {
+        if routed || (!pass.fair_timeout() && pass.try_ripup(tid, &probe)) {
             made_progress = true;
         } else {
             still_pending.push(tid);
         }
     }
-    pass.ctx.p6_stats.pass2_ms += pass.ctx.clock(t_p2) * 1000.0;
+    pass.ctx.p6_stats.pass2_ms += pass.ctx.clock(pass.start) * 1000.0;
     pass.ctx.p6_stats.evict_ms += budget.spent_s * 1000.0;
     (still_pending, made_progress)
 }

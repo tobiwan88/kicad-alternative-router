@@ -8,23 +8,39 @@ pub(crate) type Bbox = (i64, i64, i64, i64);
 const LOCAL_MARGIN_NM: i64 = 1_000_000;
 const MAX_TOUCHED: usize = 4096;
 
-/// Eviction plans that failed, valid until copper near their tasks changes.
+type Plan = (usize, Vec<usize>, u64);
+
+/// Eviction and rip-up plans that failed, valid until copper near their tasks changes.
 #[derive(Debug, Default)]
 pub(crate) struct EvictMemo {
-    failed: HashSet<(usize, Vec<usize>, u64)>,
+    failed: HashSet<Plan>,
+    ripups: HashSet<Plan>,
+    fair: bool,
     touched: Vec<(Bbox, u64)>,
     epoch: u64,
     floor_epoch: u64,
 }
 
 impl EvictMemo {
+    pub(super) fn new(fair: bool) -> Self {
+        Self {
+            fair,
+            ..Self::default()
+        }
+    }
+
     /// Starts a new epoch for the areas in which copper was added or removed.
     pub(crate) fn touch(&mut self, areas: impl IntoIterator<Item = Bbox>) {
         self.epoch += 1;
         let epoch = self.epoch;
         self.touched.extend(areas.into_iter().map(|b| (b, epoch)));
         if self.touched.len() > MAX_TOUCHED {
-            let drop_n = self.touched.len() / 2;
+            let len = self.touched.len();
+            let drop_n = if self.fair {
+                (len / 2).max(len - MAX_TOUCHED)
+            } else {
+                len / 2
+            };
             let dropped: Vec<(Bbox, u64)> = self.touched.drain(0..drop_n).collect();
             if let Some(m) = dropped.iter().map(|&(_, e)| e).max() {
                 self.floor_epoch = self.floor_epoch.max(m);
@@ -48,7 +64,7 @@ impl EvictMemo {
             .map_or(self.floor_epoch, |&(_, epoch)| epoch.max(self.floor_epoch))
     }
 
-    fn key(&self, tid: usize, blockers: &[usize], regions: &[Bbox]) -> (usize, Vec<usize>, u64) {
+    fn key(&self, tid: usize, blockers: &[usize], regions: &[Bbox]) -> Plan {
         let mut sorted = blockers.to_vec();
         sorted.sort_unstable();
         (tid, sorted, self.local_epoch(regions))
@@ -60,12 +76,33 @@ impl EvictMemo {
 
     pub(crate) fn record_failure(&mut self, tid: usize, blockers: &[usize], regions: &[Bbox]) {
         let key = self.key(tid, blockers, regions);
+        if self.fair && self.failed.len() >= MAX_TOUCHED {
+            self.failed.clear();
+        }
         self.failed.insert(key);
+    }
+
+    pub(super) fn failed_ripup(&self, tid: usize, blockers: &[usize], regions: &[Bbox]) -> bool {
+        self.ripups.contains(&self.key(tid, blockers, regions))
+    }
+
+    pub(super) fn record_ripup_failure(
+        &mut self,
+        tid: usize,
+        blockers: &[usize],
+        regions: &[Bbox],
+    ) {
+        let key = self.key(tid, blockers, regions);
+        if self.ripups.len() >= MAX_TOUCHED {
+            self.ripups.clear();
+        }
+        self.ripups.insert(key);
     }
 
     /// Drops all plans, e.g. after task goals were rewritten.
     pub(crate) fn forget_plans(&mut self) {
         self.failed.clear();
+        self.ripups.clear();
     }
 }
 
@@ -122,6 +159,23 @@ mod tests {
         assert!(memo.has_failed(7, &[1, 3], &here));
         memo.forget_plans();
         assert!(!memo.has_failed(7, &[1, 3], &here));
+    }
+
+    #[test]
+    fn t38_failed_ripup_waits_for_local_copper_change() {
+        let mut memo = EvictMemo::new(true);
+        let regions = [(0, 0, MM, MM), (10 * MM, 0, 11 * MM, MM)];
+        memo.record_failure(7, &[1, 3], &regions);
+        assert!(!memo.failed_ripup(7, &[1, 3], &regions));
+        memo.record_ripup_failure(7, &[1, 3], &regions);
+        assert!(memo.failed_ripup(7, &[3, 1], &regions));
+        assert!(!memo.failed_ripup(7, &[1], &regions));
+        memo.touch([(20 * MM, 0, 21 * MM, MM)]);
+        assert!(memo.failed_ripup(7, &[1, 3], &regions));
+        memo.touch([(12 * MM, 0, 13 * MM, MM)]);
+        assert!(!memo.failed_ripup(7, &[1, 3], &regions));
+        memo.touch(std::iter::repeat_n(regions[0], MAX_TOUCHED * 3));
+        assert!(memo.touched.len() <= MAX_TOUCHED);
     }
 
     #[test]
