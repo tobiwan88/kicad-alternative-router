@@ -19,3 +19,17 @@ Start with one DDR byte group between two escape boundaries. Enumerate a bounded
 ## Evaluation
 
 Use identical prepared inputs and three interleaved runs per arm. Report each board, median time, timeout count and strict clean passes. Use KiCad refill and physical drill audit for acceptance. Keep the high-speed switches opt-in until actual rule errors improve. For the speed target compare completed pairs with equivalent quality and separately report all timeouts. [PCBWorld](https://arxiv.org/abs/2607.05915) motivates DRC feedback after a candidate edit. Its [benchmark protocol and licensing](https://github.com/LGAI-Research/PCBWorld/blob/main/README.md) differ from this single-run KiCad CLI comparison. Do not mix its multi-attempt scores with these results.
+
+## Paired controls
+
+The 16-board campaign is exploratory. Its Freerouting timeout covers the router process while the candidate timeout covers the wrapper. It also provides metadata to the candidate. Keep these questions separate.
+
+- For the effect of defaults, alternate the same binary with and without `--p6-off` using the same KiCad workflow. Include a small control, the local board with thermal failures, and the DDR5 testbed with zero DRC errors but open connections.
+- For process speed, give both executables the same frozen DSN, identical process timeout, and the same SES import, project rules and KiCad evaluation. This tests the exchange format and excludes the richer metadata path. Compare wall times on complete pairs only. Report incomplete or failed pairs separately.
+
+```sh
+python3 benchmarks/paired_controls.py --mode defaults --run-id paired-defaults --router-bin target/release/kicad-router --repeat 3 benchmarks/corpus/tier1_2layer benchmarks/local_boards/crabby_1s benchmarks/external_corpus/antmicro_ddr5_testbed
+python3 benchmarks/paired_controls.py --mode dsn --run-id paired-dsn --router-bin target/release/kicad-router --repeat 3 benchmarks/corpus/tier1_2layer benchmarks/local_boards/crabby_face
+```
+
+Evaluate strict clean pass first, then drill overlaps, KiCad errors, opens and time. Flag a board-level regression even when aggregate counts improve. Record median and range, and keep every raw run. These small controls cannot establish a corpus-wide speedup.

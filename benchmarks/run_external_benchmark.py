@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import math
 import os
 import shutil
 import signal
@@ -379,7 +380,8 @@ def run_kicad_drc_types(pcb_path: Path, out_json: Path) -> dict[str, Any]:
         str(out_json),
         str(pcb_path),
     ]
-    subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
+    out_json.unlink(missing_ok=True)
+    subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=True)
     if not out_json.exists():
         return {"error": "drc_json_missing"}
     raw = json.loads(out_json.read_text(encoding="utf-8"))
@@ -535,24 +537,31 @@ def _run_with_pgroup_timeout(cmd: list[str], timeout_s: int) -> tuple[int | None
 
 
 def run_freerouting(entry: dict[str, Any], max_passes: int, timeout_s: int) -> dict[str, Any]:
+    result = run_dsn(entry, FREEROUTING_BIN, ("-mp", str(max_passes)), timeout_s, "freerouting_v2_6")
+    result["max_passes"] = max_passes
+    return result
+
+
+def run_dsn(entry: dict[str, Any], binary: Path, router_args: tuple[str, ...],
+            timeout_s: int, label: str) -> dict[str, Any]:
     bdir: Path = entry.get("out_bdir", entry["bdir"])
     bdir.mkdir(parents=True, exist_ok=True)
-    ses_out = bdir / "freerouting.ses"
-    fr_pcb = bdir / "out_freerouting.kicad_pcb"
-    fr_pro = bdir / "out_freerouting.kicad_pro"
-    fr_dru = bdir / "out_freerouting.kicad_dru"
-    for p in (ses_out, fr_pcb, fr_pro, fr_dru):
+    stem = "freerouting" if label == "freerouting_v2_6" else "router"
+    ses_out = bdir / f"{stem}.ses"
+    pcb = bdir / f"out_{stem}.kicad_pcb"
+    pro = bdir / f"out_{stem}.kicad_pro"
+    dru = bdir / f"out_{stem}.kicad_dru"
+    for p in (ses_out, pcb, pro, dru):
         if p.exists():
             p.unlink()
 
     cmd = [
-        str(FREEROUTING_BIN),
+        str(binary),
         "-de",
         str(entry["unrouted_dsn"]),
         "-do",
         str(ses_out),
-        "-mp",
-        str(max_passes),
+        *router_args,
     ]
     t_e2e0 = time.perf_counter()
     t0 = time.perf_counter()
@@ -568,11 +577,10 @@ def run_freerouting(entry: dict[str, Any], max_passes: int, timeout_s: int) -> d
             "router_wall_s": router_wall_s,
             "e2e_wall_s": round(entry["dsn_export_s"] + router_wall_s, 3),
             "timeout_s": timeout_s,
-            "max_passes": max_passes,
         }
-    if not ses_out.exists() or ses_out.stat().st_size == 0:
+    if rc != 0 or not ses_out.exists() or ses_out.stat().st_size == 0:
         return {
-            "status": "failed_no_ses",
+            "status": "failed_process" if rc != 0 else "failed_no_ses",
             "timed_out": False,
             "failed": True,
             "returncode": rc,
@@ -582,7 +590,7 @@ def run_freerouting(entry: dict[str, Any], max_passes: int, timeout_s: int) -> d
         }
 
     try:
-        run_pcbnew(["import_ses", str(entry["unrouted_pcb"]), str(ses_out), str(fr_pcb)])
+        run_pcbnew(["import_ses", str(entry["unrouted_pcb"]), str(ses_out), str(pcb)])
     except Exception as exc:
         return {
             "status": "failed_import_ses",
@@ -595,16 +603,16 @@ def run_freerouting(entry: dict[str, Any], max_passes: int, timeout_s: int) -> d
         }
 
     if entry["unrouted_pro"] and entry["unrouted_pro"].exists():
-        shutil.copy2(entry["unrouted_pro"], fr_pro)
+        shutil.copy2(entry["unrouted_pro"], pro)
     if entry["unrouted_dru"] and entry["unrouted_dru"].exists():
-        shutil.copy2(entry["unrouted_dru"], fr_dru)
+        shutil.copy2(entry["unrouted_dru"], dru)
 
     t_eval0 = time.perf_counter()
     ev = rda.evaluate_board(
-        fr_pcb,
-        label="freerouting_v2_6",
-        pro_path=fr_pro if fr_pro.exists() else None,
-        dru_path=fr_dru if fr_dru.exists() else None,
+        pcb,
+        label=label,
+        pro_path=pro if pro.exists() else None,
+        dru_path=dru if dru.exists() else None,
         wall_clock_s=router_wall_s,
         e2e_wall_clock_s=None,
     )
@@ -619,9 +627,8 @@ def run_freerouting(entry: dict[str, Any], max_passes: int, timeout_s: int) -> d
         "router_wall_s": router_wall_s,
         "e2e_wall_s": e2e_wall_s,
         "eval_s": eval_s,
-        "max_passes": max_passes,
         "eval": ev,
-        "pcb_path": str(fr_pcb),
+        "pcb_path": str(pcb),
     }
 
 
@@ -672,9 +679,9 @@ def run_metal_v4(
             "e2e_wall_s": e2e_wall_s,
             "timeout_s": timeout_s,
         }
-    if not out_pcb.exists() or out_pcb.stat().st_size == 0:
+    if rc != 0 or not out_pcb.exists() or out_pcb.stat().st_size == 0:
         return {
-            "status": "failed_no_pcb",
+            "status": "failed_process" if rc != 0 else "failed_no_pcb",
             "timed_out": False,
             "failed": True,
             "returncode": rc,
@@ -687,7 +694,11 @@ def run_metal_v4(
     if rep_json.exists():
         report = json.loads(rep_json.read_text(encoding="utf-8"))
         rm = report.get("router_metrics") or {}
-    router_wall_s = round(float(rm.get("total_ms", e2e_wall_s * 1000.0)) / 1000.0, 3)
+    wall_ms = report.get("route_wall_ms")
+    if type(wall_ms) not in (int, float) or not math.isfinite(wall_ms) or wall_ms <= 0:
+        return {"status": "invalid_router_time", "failed": True, "timed_out": False,
+                "e2e_wall_s": e2e_wall_s, "returncode": rc}
+    router_wall_s = wall_ms / 1000.0
 
     ev = rda.evaluate_board(
         out_pcb,
@@ -889,6 +900,8 @@ _REPEAT_METRIC_SOURCES = (
 
 def _board_repeat_metrics(entry: dict[str, Any]) -> dict[str, Any]:
     metal = entry.get("metal_pcb_v4") or {}
+    if metal.get("status") != "ok":
+        return {}
     ev = metal.get("eval") or {}
     sources = {
         "metrics": ev.get("metrics") or {},
@@ -937,12 +950,17 @@ def build_repeat_summary(
                 if name in repeat_boards.get(idx, {})
             ]
             vals = [v for v in vals if isinstance(v, (int, float))]
-            if vals:
+            if len(vals) == len(names):
                 totals.append(sum(vals))
         if totals:
             aggregate[k] = summarize_repeats(totals)
     return {
         "repeat": repeats,
+        "incomplete_by_repeat": {
+            str(idx): [name for name in names if not _board_repeat_metrics(
+                repeat_boards.get(idx, {}).get(name, {}))]
+            for idx in range(repeats)
+        },
         "boards": per_board,
         "aggregate": aggregate,
         "boards_by_repeat": {
@@ -1080,11 +1098,17 @@ def main() -> int:
     prepared: list[dict[str, Any]] = []
     substitutions: list[dict[str, str]] = []
     boards_out: dict[str, Any] = {}
+    repeat_boards: dict[int, dict[str, dict[str, Any]]] = {}
     # Resume loads ONLY from this run's own result.json (never --out-json).
     if args.resume:
         src = run_ctx.root / "result.json"
         if src.exists():
             prev = json.loads(src.read_text(encoding="utf-8"))
+            if prev.get("repeat", 1) != args.repeat:
+                ap.error("cannot resume with a different repeat count")
+            if args.repeat > 1:
+                saved = prev["repeat_summary"]["boards_by_repeat"]
+                repeat_boards = {int(idx): rows for idx, rows in saved.items()}
             boards_out.update(prev.get("boards") or {})
             substitutions.extend(prev.get("substitutions") or [])
             print(f"[resume] Loaded {len(boards_out)} completed board(s) from {src}", flush=True)
@@ -1103,7 +1127,7 @@ def main() -> int:
         # Validate/record prepared inputs before skipping completed boards,
         # so a deleted/modified unrouted.* fails --resume (fail-closed).
         _record(run_ctx, entry)
-        if args.resume and spec["name"] in boards_out:
+        if args.resume and args.repeat == 1 and spec["name"] in boards_out:
             print(f"[resume] Skipping already-completed {spec['name']}", flush=True)
             continue
         s = entry["summary"]
@@ -1119,7 +1143,7 @@ def main() -> int:
     if not args.only and not args.include_local:
         fb_idx = 0
         target_count = len(BOARD_SPECS)
-        have_count = len(boards_out) + len(prepared)
+        have_count = len(set(boards_out) | {item["spec"]["name"] for item in prepared})
         while have_count < target_count and fb_idx < len(FALLBACK_SPECS):
             fb = FALLBACK_SPECS[fb_idx]
             fb_idx += 1
@@ -1130,7 +1154,7 @@ def main() -> int:
                 print(f"  FAIL fallback {fb['name']}: {exc}", flush=True)
                 continue
             _record(run_ctx, entry)
-            if fb["name"] in boards_out and args.resume:
+            if fb["name"] in boards_out and args.resume and args.repeat == 1:
                 continue
             prepared.append(entry)
             have_count += 1
@@ -1141,8 +1165,6 @@ def main() -> int:
         if args.out_json is not None and Path(args.out_json) != run_result_path:
             _flush_out(Path(args.out_json), out_doc)
 
-    repeat_boards: dict[int, dict[str, dict[str, Any]]] = {}
-
     def _repeat_summary() -> dict[str, Any] | None:
         if args.repeat <= 1:
             return None
@@ -1152,6 +1174,8 @@ def main() -> int:
     for repeat_idx, entry in schedule:
         spec = entry["spec"]
         name = spec["name"]
+        if name in repeat_boards.get(repeat_idx, {}):
+            continue
         bdir: Path = run_ctx.board_dir(name)
         if args.repeat > 1:
             bdir = bdir / f"repeat_{repeat_idx}"
@@ -1216,7 +1240,7 @@ def main() -> int:
                         f"    OK wall={fr_res['router_wall_s']}s e2e={fr_res['e2e_wall_s']}s "
                         f"raw={fr_ev['scoring']['overall_score']} routing_only={fr_ev['routing_only_eval']['routing_score_excl_preexisting']} "
                         f"CP={fr_ev['scoring']['clean_pass']} unconn={fr_ev['metrics']['unconnected_count']} "
-                        f"drc={fr_ev['metrics']['drc_errors_total']} new_drc={fr_res['drc_vs_orig'].get('newly_introduced_drc_errors')}",
+                        f"drc={fr_ev['metrics']['drc_errors_total']} new_error_instances={fr_res['drc_vs_orig'].get('new_error_instances_total')}",
                         flush=True,
                     )
                 else:
@@ -1256,7 +1280,7 @@ def main() -> int:
                         f"raw={m_ev['scoring']['overall_score']} routing_only={m_ev['routing_only_eval']['routing_score_excl_preexisting']} "
                         f"CP={m_ev['scoring']['clean_pass']} tasks={rm.get('total_tasks', 0) - rm.get('unrouted_tasks', 0)}/{rm.get('total_tasks')} "
                         f"unconn={m_ev['metrics']['unconnected_count']} drc={m_ev['metrics']['drc_errors_total']} "
-                        f"new_drc={m_res['drc_vs_orig'].get('newly_introduced_drc_errors')} "
+                        f"new_error_instances={m_res['drc_vs_orig'].get('new_error_instances_total')} "
                         f"vias={m_ev['metrics']['total_vias']} "
                         f"backend={rm.get('backend_used')} arm={rm.get('winning_arm')} "
                         f"metal_batches={rm.get('metal_batches')} wo={rm.get('window_opt_windows_tried')}/{rm.get('window_opt_accepted')} "

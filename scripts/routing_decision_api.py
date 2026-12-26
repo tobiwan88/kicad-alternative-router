@@ -731,6 +731,12 @@ def _clamp10(val: float) -> float:
     return round(max(0.0, min(10.0, val)), 2)
 
 
+def speedup_ratio(reference_s: float | None, candidate_s: float | None) -> float | None:
+    if reference_s and reference_s > 0 and candidate_s and candidate_s > 0:
+        return round(reference_s / candidate_s, 2)
+    return None
+
+
 def extract_board_metrics(
     pcb_path: Path,
     pro_path: Path | None = None,
@@ -738,6 +744,7 @@ def extract_board_metrics(
     wall_clock_s: float | None = None,
     freerouting_wall_s: float | None = None,
     e2e_wall_clock_s: float | None = None,
+    freerouting_e2e_s: float | None = None,
 ) -> dict[str, Any]:
     pcb_path = pcb_path.resolve()
     if not pcb_path.exists():
@@ -811,16 +818,8 @@ def extract_board_metrics(
         if geom["power_avg_width_mm"] > 0 and geom["signal_avg_width_mm"] > 0
         else 1.0
     )
-    speedup = (
-        round(freerouting_wall_s / wall_clock_s, 2)
-        if (wall_clock_s and wall_clock_s > 0 and freerouting_wall_s and freerouting_wall_s > 0)
-        else None
-    )
-    e2e_speedup = (
-        round(freerouting_wall_s / e2e_wall_clock_s, 2)
-        if (e2e_wall_clock_s and e2e_wall_clock_s > 0 and freerouting_wall_s and freerouting_wall_s > 0)
-        else None
-    )
+    speedup = speedup_ratio(freerouting_wall_s, wall_clock_s)
+    e2e_speedup = speedup_ratio(freerouting_e2e_s, e2e_wall_clock_s)
 
     metrics = dict(geom)
     metrics.update(
@@ -1030,9 +1029,11 @@ def evaluate_board(
     wall_clock_s: float | None = None,
     freerouting_wall_s: float | None = None,
     e2e_wall_clock_s: float | None = None,
+    freerouting_e2e_s: float | None = None,
 ) -> dict[str, Any]:
     metrics = extract_board_metrics(
-        pcb_path, pro_path, dru_path, wall_clock_s, freerouting_wall_s, e2e_wall_clock_s=e2e_wall_clock_s
+        pcb_path, pro_path, dru_path, wall_clock_s, freerouting_wall_s, e2e_wall_clock_s=e2e_wall_clock_s,
+        freerouting_e2e_s=freerouting_e2e_s,
     )
     scoring = score_ee_metrics(metrics)
     return {

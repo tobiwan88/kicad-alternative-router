@@ -300,6 +300,11 @@ class BenchRunsTest(unittest.TestCase):
         self.assertEqual(rs["aggregate"]["unconnected_count"]["median"], 275.0)
         self.assertEqual(rs["aggregate"]["unconnected_count"]["range"], [110, 440])
         self.assertIn("boards_by_repeat", rs)
+        rb[1]["b2"] = {"metal_pcb_v4": {"status": "timeout", "router_wall_s": 300}}
+        del rb[2]["b2"]
+        partial = reb.build_repeat_summary(rb, 4)
+        for key in ("router_wall_s", "unconnected_count"):
+            self.assertEqual(partial["aggregate"][key]["values"], [110, 440])
 
     def test_repeat_cli_runs_interleaved_repeats(self):
         spec = next(s for s in reb.BOARD_SPECS if s["name"] == "olimex_esp32_poe_m2")
@@ -353,7 +358,7 @@ class BenchRunsTest(unittest.TestCase):
             rep = Path(cmd[cmd.index("--report-json") + 1])
             out_pcb.parent.mkdir(parents=True, exist_ok=True)
             out_pcb.write_text("routed", encoding="utf-8")
-            rep.write_text(json.dumps({"router_metrics": {
+            rep.write_text(json.dumps({"route_wall_ms": 125.0, "router_metrics": {
                 "total_ms": 100.0, "total_tasks": 3, "unrouted_tasks": 1,
                 "open_components_final": 4}, "drc": {}}), encoding="utf-8")
             return (0, False, "")
@@ -370,7 +375,14 @@ class BenchRunsTest(unittest.TestCase):
              mock.patch.object(reb.rda, "decide_comparison", lambda *a, **k: {}), \
              mock.patch.object(sys, "argv", argv):
             self.assertEqual(reb.main(), 0)
-        self.assertEqual(len(captured), 2)
+            result_path = runs_root / "repeatrun" / "result.json"
+            partial = json.loads(result_path.read_text())
+            partial["repeat_summary"]["boards_by_repeat"]["1"].clear()
+            result_path.write_text(json.dumps(partial))
+            argv.append("--resume")
+            self.assertEqual(reb.main(), 0)
+        self.assertEqual(len(captured), 3)
+        self.assertEqual(captured[1], captured[2])
         outs = [c[c.index("-o") + 1] for c in captured]
         self.assertIn("repeat_0", outs[0])
         self.assertIn("repeat_1", outs[1])
@@ -525,7 +537,7 @@ class BenchRunsTest(unittest.TestCase):
             rep = Path(cmd[cmd.index("--report-json") + 1])
             out_pcb.parent.mkdir(parents=True, exist_ok=True)
             out_pcb.write_text("routed", encoding="utf-8")
-            rep.write_text(json.dumps({"router_metrics": {
+            rep.write_text(json.dumps({"route_wall_ms": 125.0, "router_metrics": {
                 "total_ms": 100.0, "total_tasks": 3, "unrouted_tasks": 1,
                 "window_opt_rejects": {"no_path": 2}, "window_opt_attempted": 3,
                 "open_components_final": 4, "phase6": {"access_pads": 9},
@@ -554,6 +566,7 @@ class BenchRunsTest(unittest.TestCase):
         self.assertTrue((run_root / "manifest.json").exists())
         result = json.loads((run_root / "result.json").read_text())
         metal = result["boards"][spec["name"]]["metal_pcb_v4"]
+        self.assertEqual(metal["router_wall_s"], 0.125)
         self.assertEqual(metal["drc_vs_orig"]["new_error_instances_by_type"],
                          {"clearance": 1, "solder_mask_bridge": 2})
         self.assertEqual(metal["drc_vs_orig"]["new_error_instances_total"], 3)

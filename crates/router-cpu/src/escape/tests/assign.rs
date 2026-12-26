@@ -154,7 +154,7 @@ fn access_modes_add_the_documented_ports() {
     assert!(ports[25..].iter().all(|p| p.len() == 1));
 
     constraints.net_constraints[3].max_vias = Some(0);
-    let (assigned, stats) = augment_plain(&b, &constraints, AccessMode::Assigned);
+    let (assigned, stats) = augment_plain(&b, &constraints, Phase6Config::default().access);
     assert_eq!(
         (stats.access_pads, stats.assigned, stats.unassigned),
         (24, 24, 0)

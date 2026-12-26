@@ -466,6 +466,9 @@ fn tuned_fine_pitch_h616_ddr3_adds_meanders() {
     let g = &res[0];
     let added: usize = g.nets.iter().map(|e| e.meanders_added).sum();
     assert!(added > 0, "expected meanders added, got {g:?}");
-    assert!(g.achieved_skew_mm < 1.0, "expected skew < 1.0mm, got {g:?}");
+    assert!(
+        g.met && g.achieved_skew_mm <= g.max_skew_mm,
+        "missed delay target: {g:?}"
+    );
     assert!(drc.check_all().is_empty(), "meanders must stay DRC clean");
 }
