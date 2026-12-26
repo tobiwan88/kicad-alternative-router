@@ -200,3 +200,44 @@ fn fixed_spur_is_never_removed() {
     assert!(drc.segs[0].is_some(), "fixed segment must stay");
     assert!(drc.segs[dup].is_none());
 }
+
+#[test]
+fn preserves_one_cell_chain_segments_when_width_equals_pitch() {
+    let mut board = board();
+    board.pads = vec![pad(0, 1_000_000, 5_000_000), pad(1, 1_400_000, 5_300_000)];
+    board.nets[0].pad_ids = vec![0, 1];
+    board.planes.clear();
+    let mut drc = DrcEngine::new(&board);
+    let w = 100_000;
+    for (a, b) in [
+        ((1_000_000, 5_000_000), (1_100_000, 5_100_000)),
+        ((1_100_000, 5_100_000), (1_100_000, 5_200_000)),
+        ((1_100_000, 5_200_000), (1_200_000, 5_300_000)),
+        ((1_200_000, 5_300_000), (1_300_000, 5_300_000)),
+        ((1_300_000, 5_300_000), (1_400_000, 5_300_000)),
+    ] {
+        drc.add_segment(SegmentIR {
+            net_id: 1,
+            layer_idx: 0,
+            width_nm: w,
+            ax_nm: a.0,
+            ay_nm: a.1,
+            bx_nm: b.0,
+            by_nm: b.1,
+        });
+    }
+    assert_eq!(prune_spurs(&board, &mut drc), 0);
+}
+
+#[test]
+fn preserves_short_20um_chamfer_bridge() {
+    let mut board = board();
+    board.pads = vec![pad(0, 1_000_000, 5_000_000), pad(1, 2_014_000, 6_014_000)];
+    board.nets[0].pad_ids = vec![0, 1];
+    board.planes.clear();
+    let mut drc = DrcEngine::new(&board);
+    drc.add_segment(seg(1, 0, (1_000_000, 5_000_000), (2_000_000, 5_000_000)));
+    drc.add_segment(seg(1, 0, (2_000_000, 5_000_000), (2_014_000, 5_014_000)));
+    drc.add_segment(seg(1, 0, (2_014_000, 5_014_000), (2_014_000, 6_014_000)));
+    assert_eq!(prune_spurs(&board, &mut drc), 0);
+}

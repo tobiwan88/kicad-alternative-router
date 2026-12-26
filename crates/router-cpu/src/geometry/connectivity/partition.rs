@@ -181,7 +181,9 @@ fn exact_groups(board: &BoardIR, drc: &DrcEngine, net_id: NetId) -> Vec<Vec<usiz
             if o.layer_idx != s.layer_idx {
                 continue;
             }
-            let reach = ((s.width_nm + o.width_nm) / 2) as f64 + tol;
+            // Require real copper overlap (not a tangential end-cap kiss at dist == width,
+            // which KiCad DRC treats as disconnected).
+            let reach = ((s.width_nm + o.width_nm) / 4).max(2_000) as f64;
             let margin = reach as i64;
             if s.ax_nm.min(s.bx_nm) - margin > o.ax_nm.max(o.bx_nm)
                 || o.ax_nm.min(o.bx_nm) - margin > s.ax_nm.max(s.bx_nm)
@@ -206,7 +208,7 @@ fn exact_groups(board: &BoardIR, drc: &DrcEngine, net_id: NetId) -> Vec<Vec<usiz
                 continue;
             }
             if dist_pt_seg(v.x_nm, v.y_nm, s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm)
-                <= (v.diameter_nm / 2 + s.width_nm / 2) as f64 + tol
+                <= (v.diameter_nm / 2) as f64 + tol
             {
                 dsu.union(off_seg + si, off_via + vi);
             }

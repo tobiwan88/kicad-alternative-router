@@ -39,7 +39,8 @@ pub(crate) fn prune_spurs(board: &BoardIR, drc: &mut DrcEngine) -> usize {
 }
 
 fn is_candidate(board: &BoardIR, drc: &DrcEngine, sid: usize, seg: &SegmentIR) -> bool {
-    is_free_end(board, drc, sid, seg) || is_redundant(drc, sid, seg)
+    is_free_end(board, drc, sid, seg)
+        || (is_redundant(drc, sid, seg) && neighbors_stay_attached(board, drc, sid, seg))
 }
 
 fn is_free_end(board: &BoardIR, drc: &DrcEngine, sid: usize, seg: &SegmentIR) -> bool {
@@ -61,6 +62,13 @@ fn is_free_end(board: &BoardIR, drc: &DrcEngine, sid: usize, seg: &SegmentIR) ->
 }
 
 fn is_redundant(drc: &DrcEngine, sid: usize, seg: &SegmentIR) -> bool {
+    let sdx = (seg.bx_nm - seg.ax_nm) as f64;
+    let sdy = (seg.by_nm - seg.ay_nm) as f64;
+    let s_len = sdx.hypot(sdy);
+    if s_len < 1.0 {
+        return false;
+    }
+    let (sux, suy) = (sdx / s_len, sdy / s_len);
     drc.segs.iter().enumerate().any(|(oid, opt)| {
         if oid == sid {
             return false;
@@ -69,10 +77,59 @@ fn is_redundant(drc: &DrcEngine, sid: usize, seg: &SegmentIR) -> bool {
         if o.net_id != seg.net_id || o.layer_idx != seg.layer_idx {
             return false;
         }
-        let reach = REDUNDANT_NM.max((seg.width_nm + o.width_nm) as f64 / 2.0 + EXACT_TOL_NM);
+        let odx = (o.bx_nm - o.ax_nm) as f64;
+        let ody = (o.by_nm - o.ay_nm) as f64;
+        let o_len = odx.hypot(ody);
+        if o_len < 1.0 || s_len > o_len + EXACT_TOL_NM {
+            return false;
+        }
+        let dot = (sux * (odx / o_len) + suy * (ody / o_len)).abs();
+        if dot < 0.9 {
+            return false;
+        }
+        let reach = REDUNDANT_NM.min((seg.width_nm.min(o.width_nm) / 2).max(2_000) as f64);
         dist_pt_seg(seg.ax_nm, seg.ay_nm, o.ax_nm, o.ay_nm, o.bx_nm, o.by_nm) <= reach
             && dist_pt_seg(seg.bx_nm, seg.by_nm, o.ax_nm, o.ay_nm, o.bx_nm, o.by_nm) <= reach
     })
+}
+
+fn neighbors_stay_attached(board: &BoardIR, drc: &DrcEngine, sid: usize, seg: &SegmentIR) -> bool {
+    let junc_tol = 2_000.0;
+    for (oid, opt) in drc.segs.iter().enumerate() {
+        if oid == sid {
+            continue;
+        }
+        let Some(o) = opt else { continue };
+        if o.net_id != seg.net_id || o.layer_idx != seg.layer_idx {
+            continue;
+        }
+        for &(ex, ey) in &[(o.ax_nm, o.ay_nm), (o.bx_nm, o.by_nm)] {
+            if dist_pt_seg(ex, ey, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm) > junc_tol {
+                continue;
+            }
+            let by_seg = drc.segs.iter().enumerate().any(|(kid, kopt)| {
+                if kid == sid || kid == oid {
+                    return false;
+                }
+                let Some(k) = kopt else { return false };
+                k.net_id == seg.net_id
+                    && k.layer_idx == seg.layer_idx
+                    && dist_pt_seg(ex, ey, k.ax_nm, k.ay_nm, k.bx_nm, k.by_nm) <= junc_tol
+            });
+            let by_via = drc.vias.iter().flatten().any(|v| {
+                v.net_id == seg.net_id
+                    && via_spans_layer(v, seg.layer_idx)
+                    && ((ex - v.x_nm) as f64).hypot((ey - v.y_nm) as f64)
+                        <= (v.diameter_nm / 2) as f64 + EXACT_TOL_NM
+            });
+            let by_pad = pad_touches_point(board, seg, ex, ey);
+            let by_plane = plane_touches_point(board, seg, ex, ey);
+            if !(by_seg || by_via || by_pad || by_plane) {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 fn endpoint_free(
