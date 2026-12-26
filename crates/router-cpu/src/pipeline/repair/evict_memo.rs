@@ -1,0 +1,117 @@
+use crate::transaction::CopperState;
+use drc_check::DrcEngine;
+use std::collections::HashSet;
+
+/// `(x0, y0, x1, y1)` in nm.
+pub(crate) type Bbox = (i64, i64, i64, i64);
+
+const LOCAL_MARGIN_NM: i64 = 1_000_000;
+
+/// Eviction plans that failed, valid until copper near their tasks changes.
+#[derive(Debug, Default)]
+pub(crate) struct EvictMemo {
+    failed: HashSet<(usize, Vec<usize>, u64)>,
+    touched: Vec<(Bbox, u64)>,
+    epoch: u64,
+}
+
+impl EvictMemo {
+    /// Starts a new epoch for the areas in which copper was added or removed.
+    pub(crate) fn touch(&mut self, areas: impl IntoIterator<Item = Bbox>) {
+        self.epoch += 1;
+        let epoch = self.epoch;
+        self.touched.extend(areas.into_iter().map(|b| (b, epoch)));
+    }
+
+    fn local_epoch(&self, regions: &[Bbox]) -> u64 {
+        let m = LOCAL_MARGIN_NM;
+        let near = |a: &Bbox, b: &Bbox| {
+            a.0 <= b.2.saturating_add(m)
+                && b.0 <= a.2.saturating_add(m)
+                && a.1 <= b.3.saturating_add(m)
+                && b.1 <= a.3.saturating_add(m)
+        };
+        // Epochs only grow, so the newest nearby change is the last match.
+        self.touched
+            .iter()
+            .rev()
+            .find(|(b, _)| regions.iter().any(|r| near(r, b)))
+            .map_or(0, |&(_, epoch)| epoch)
+    }
+
+    fn key(&self, tid: usize, blockers: &[usize], regions: &[Bbox]) -> (usize, Vec<usize>, u64) {
+        let mut sorted = blockers.to_vec();
+        sorted.sort_unstable();
+        (tid, sorted, self.local_epoch(regions))
+    }
+
+    pub(crate) fn has_failed(&self, tid: usize, blockers: &[usize], regions: &[Bbox]) -> bool {
+        self.failed.contains(&self.key(tid, blockers, regions))
+    }
+
+    pub(crate) fn record_failure(&mut self, tid: usize, blockers: &[usize], regions: &[Bbox]) {
+        let key = self.key(tid, blockers, regions);
+        self.failed.insert(key);
+    }
+
+    /// Drops all plans, e.g. after task goals were rewritten.
+    pub(crate) fn forget_plans(&mut self) {
+        self.failed.clear();
+    }
+}
+
+/// Extents of every segment and via a task has committed.
+pub(crate) fn copper_areas(drc: &DrcEngine, state: &CopperState, tid: usize) -> Vec<Bbox> {
+    let Some(Some(ct)) = state.committed.get(tid) else {
+        return Vec::new();
+    };
+    let segs = ct
+        .seg_ids
+        .iter()
+        .filter_map(|&id| drc.segs.get(id)?.as_ref());
+    let vias = ct
+        .via_ids
+        .iter()
+        .filter_map(|&id| drc.vias.get(id)?.as_ref());
+    segs.map(|s| {
+        (
+            s.ax_nm.min(s.bx_nm),
+            s.ay_nm.min(s.by_nm),
+            s.ax_nm.max(s.bx_nm),
+            s.ay_nm.max(s.by_nm),
+        )
+    })
+    .chain(vias.map(|v| (v.x_nm, v.y_nm, v.x_nm, v.y_nm)))
+    .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MM: i64 = 1_000_000;
+
+    #[test]
+    fn failed_plan_is_retried_only_after_nearby_copper_changes() {
+        let mut memo = EvictMemo::default();
+        let here = [(0, 0, 5 * MM, 5 * MM)];
+        let far = (50 * MM, 50 * MM, 60 * MM, 60 * MM);
+        assert!(!memo.has_failed(7, &[3, 1], &here));
+
+        memo.record_failure(7, &[3, 1], &here);
+        assert!(memo.has_failed(7, &[1, 3], &here), "blocker order ignored");
+        assert!(!memo.has_failed(7, &[1], &here), "other plan");
+        assert!(!memo.has_failed(8, &[1, 3], &here), "other task");
+
+        memo.touch([far]);
+        assert!(memo.has_failed(7, &[1, 3], &here), "distant copper ignored");
+
+        memo.touch([(5 * MM + MM / 2, 0, 6 * MM, MM)]);
+        assert!(!memo.has_failed(7, &[1, 3], &here), "nearby copper changed");
+
+        memo.record_failure(7, &[1, 3], &here);
+        assert!(memo.has_failed(7, &[1, 3], &here));
+        memo.forget_plans();
+        assert!(!memo.has_failed(7, &[1, 3], &here));
+    }
+}

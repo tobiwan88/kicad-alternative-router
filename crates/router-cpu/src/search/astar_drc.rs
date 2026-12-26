@@ -1,21 +1,10 @@
 use crate::post::is_dogbone_ok;
-use crate::search::net_crosstalk_weight;
-use crate::search::octile_heuristic;
-use crate::search::reconstruct_path;
-use crate::search::seeding;
-use crate::search::seeding::Seeder;
-use crate::search::DIRS_8;
-use crate::search::TURN_PENALTY;
-use crate::types::AStarScratch;
-use crate::types::HeapEntry;
-use crate::types::RouteTask;
-use crate::types::TapPort;
-use crate::types::TaskGoal;
-use grid_core::BoardIR;
-use grid_core::CompiledConstraints;
-use grid_core::PadIR;
-use grid_core::PreferredDir;
-use grid_core::RoutingGrid;
+use crate::search::seeding::{self, Seeder};
+use crate::search::{net_crosstalk_weight, octile_heuristic, reconstruct_path};
+use crate::search::{DIRS_8, TURN_PENALTY};
+use crate::types::{AStarScratch, HeapEntry, RouteTask, TapPort, TaskGoal};
+use grid_core::{BoardIR, CompiledConstraints, PadIR, PreferredDir, RoutingGrid};
+use std::collections::HashSet;
 
 pub(crate) struct HardBlockedOpts<'a> {
     pub(crate) enable_crosstalk_halo: bool,
@@ -23,8 +12,26 @@ pub(crate) struct HardBlockedOpts<'a> {
     pub(crate) remaining_vias: Option<usize>,
 }
 
-macro_rules! hard_blocked_wrapper {
-    ($name:ident, $seed:expr) => {
+/// Treatment of cells stamped with the live-copper generation `dgen`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum DynMode {
+    #[default]
+    Hard,
+    Soft {
+        wire: u32,
+        via: u32,
+    },
+}
+
+struct SearchMode<'a> {
+    seed_tap_ports: bool,
+    dyn_mode: DynMode,
+    /// Landing cells of access ports whose geometry hits removable copper.
+    occupied: Option<&'a HashSet<usize>>,
+}
+
+macro_rules! blocked_wrapper {
+    ($name:ident, $mode:expr $(, $extra:ident: $ty:ty)*) => {
         #[allow(clippy::too_many_arguments)]
         pub(crate) fn $name(
             board: &BoardIR,
@@ -43,6 +50,7 @@ macro_rules! hard_blocked_wrapper {
             smd_via_pen: u32,
             max_expand_override: Option<usize>,
             opts: HardBlockedOpts<'_>,
+            $($extra: $ty,)*
         ) -> Option<Vec<(usize, usize, usize)>> {
             astar_hard_blocked_inner(
                 board,
@@ -61,13 +69,26 @@ macro_rules! hard_blocked_wrapper {
                 smd_via_pen,
                 max_expand_override,
                 opts,
-                $seed,
+                $mode,
             )
         }
     };
 }
-hard_blocked_wrapper!(astar_hard_blocked, true);
-hard_blocked_wrapper!(astar_hard_blocked_exact, false);
+const fn hard(seed_tap_ports: bool) -> SearchMode<'static> {
+    SearchMode {
+        seed_tap_ports,
+        dyn_mode: DynMode::Hard,
+        occupied: None,
+    }
+}
+blocked_wrapper!(astar_hard_blocked, hard(true));
+blocked_wrapper!(astar_hard_blocked_exact, hard(false));
+blocked_wrapper!(
+    astar_soft_blocked,
+    SearchMode { seed_tap_ports: true, dyn_mode, occupied: Some(occupied) },
+    dyn_mode: DynMode,
+    occupied: &HashSet<usize>
+);
 
 #[allow(clippy::too_many_arguments)]
 fn astar_hard_blocked_inner(
@@ -87,8 +108,13 @@ fn astar_hard_blocked_inner(
     smd_via_pen: u32,
     max_expand_override: Option<usize>,
     opts: HardBlockedOpts<'_>,
-    seed_tap_ports: bool,
+    mode: SearchMode<'_>,
 ) -> Option<Vec<(usize, usize, usize)>> {
+    let (seed_tap_ports, occupied) = (mode.seed_tap_ports, mode.occupied);
+    let (soft, wire_pen, via_pen) = match mode.dyn_mode {
+        DynMode::Hard => (false, 0, 0),
+        DynMode::Soft { wire, via } => (true, wire, via),
+    };
     scratch.goal_extra.clear();
     let extra_starts = opts.extra_starts;
     let remaining_vias = opts.remaining_vias;
@@ -127,11 +153,17 @@ fn astar_hard_blocked_inner(
         if matches!(task.goal, TaskGoal::Pad(dst) if tap_ports[dst].is_empty()) {
             return None;
         }
-        let free = |p: &TapPort| !seeding::column_is_banned(grid, scratch, p, bgen);
+        let free = |p: &TapPort| {
+            !seeding::column_is_banned(grid, scratch, p, bgen)
+                && occupied.is_none_or(|o| !o.contains(&grid.cell_idx(p.gx, p.gy, p.layer)))
+        };
         if let Some(path) = seeder.plane_drop(scratch, free) {
             return Some(seeder.splice(path));
         }
         seeder.stamp_port_goals(scratch, ggen);
+        if let Some(cells) = occupied {
+            seeder.price_occupied(scratch, cells, via_pen);
+        }
     }
     seeder.stamp_steiner_goals(scratch, ggen, !seed_tap_ports);
     let (target_x, target_y) = seeder.target();
@@ -184,10 +216,11 @@ fn astar_hard_blocked_inner(
         check_pad(src_pad_ref) || dst_pad_opt.is_some_and(check_pad)
     };
     let mut seeded = 0;
+    let seed_block = (!soft).then_some(dgen);
     if seed_tap_ports {
-        seeded += seeder.seed_ports(scratch, gen, Some(dgen));
+        seeded += seeder.seed_ports(scratch, gen, seed_block);
     }
-    seeded += seeder.seed_extra(scratch, gen, (dgen, bgen), extra_starts);
+    seeded += seeder.seed_extra(scratch, gen, (seed_block, bgen), extra_starts);
     if seeded == 0 {
         return None;
     }
@@ -233,7 +266,7 @@ fn astar_hard_blocked_inner(
                 && grid.plane_net[cur.idx] == task.net_id
                 && !grid.is_via_blocked(x, y)
                 && (via_owner[col] == 0 || via_owner[col] == task.net_id)
-                && scratch.dyn_via_stamp[col] != dgen
+                && (soft || scratch.dyn_via_stamp[col] != dgen)
                 && scratch.ban_via_stamp[col] != bgen
             {
                 return Some(finish(reconstruct_path(
@@ -272,10 +305,11 @@ fn astar_hard_blocked_inner(
                 continue;
             }
             let po = pad_owner[nidx];
+            let on_live = scratch.dyn_stamp[nidx] == dgen;
             if !is_goal
                 && (grid.is_blocked(nxu, nyu, l)
                     || (po != 0 && po != task.net_id)
-                    || scratch.dyn_stamp[nidx] == dgen
+                    || (on_live && !soft)
                     || scratch.ban_stamp[nidx] == bgen)
             {
                 continue;
@@ -295,6 +329,9 @@ fn astar_hard_blocked_inner(
                 } else {
                     grid.pad_proximity_penalty[nidx] as u32
                 };
+            if on_live {
+                step = step.saturating_add(wire_pen);
+            }
             if cur.dir != 255 {
                 let tp = TURN_PENALTY[cur.dir as usize][dir_i];
                 if tp == u32::MAX {
@@ -373,7 +410,7 @@ fn astar_hard_blocked_inner(
         if vias_allowed
             && !grid.is_via_blocked(x, y)
             && (via_owner[col] == 0 || via_owner[col] == task.net_id)
-            && scratch.dyn_via_stamp[col] != dgen
+            && (soft || scratch.dyn_via_stamp[col] != dgen)
             && scratch.ban_via_stamp[col] != bgen
         {
             let (vx, vy) = grid.cell_to_nm(x, y);
@@ -395,7 +432,9 @@ fn astar_hard_blocked_inner(
             } else {
                 0
             };
+            let on_live = scratch.dyn_via_stamp[col] == dgen;
             let v_step = eff_via_cost
+                .saturating_add(if on_live { via_pen } else { 0 })
                 .saturating_add(soft_db_pen)
                 .saturating_add(smd_add);
             for nl in 0..grid.layers {
@@ -422,7 +461,7 @@ fn astar_hard_blocked_inner(
                 if !is_goal
                     && (grid.is_blocked(x, y, nl)
                         || (po != 0 && po != task.net_id)
-                        || scratch.dyn_stamp[nidx] == dgen
+                        || (!soft && scratch.dyn_stamp[nidx] == dgen)
                         || scratch.ban_stamp[nidx] == bgen)
                 {
                     continue;

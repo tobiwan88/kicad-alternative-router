@@ -1,26 +1,14 @@
 type RoutedGeometry = (Vec<SegmentIR>, Vec<ViaIR>, crate::types::GridPath);
 
-use crate::geometry::path_to_geometry;
 use crate::geometry::path_to_geometry_ex;
-use crate::search::astar_hard_blocked;
-use crate::search::astar_pathfinder;
-use crate::search::committed_pad_exit_stems;
-use crate::search::intra_path_bad_via;
-use crate::search::pad_exit_stem_is_legal;
-use crate::search::remaining_via_budget;
-use crate::search::via_budget_excess_idx;
-use crate::search::HardBlockedOpts;
-use crate::types::AStarScratch;
-use crate::types::RouteTask;
-use crate::types::TapPort;
-use crate::types::TaskGoal;
+use crate::search::{astar_hard_blocked, HardBlockedOpts};
+use crate::search::{committed_pad_exit_stems, intra_path_bad_via, pad_exit_stem_is_legal};
+use crate::search::{remaining_via_budget, via_budget_excess_idx};
+use crate::transaction::{owners_of, CopperState, OwnerSet};
+use crate::types::{AStarScratch, RouteTask, TapPort, TaskGoal};
 use drc_check::DrcEngine;
 use grid_core::geom::dist_pt_seg;
-use grid_core::BoardIR;
-use grid_core::CompiledConstraints;
-use grid_core::RoutingGrid;
-use grid_core::SegmentIR;
-use grid_core::ViaIR;
+use grid_core::{BoardIR, CompiledConstraints, RoutingGrid, SegmentIR, ViaIR};
 
 pub(crate) fn stamp_committed_into_dyn(
     grid: &RoutingGrid,
@@ -167,6 +155,74 @@ pub(crate) fn seg_matches(a: &SegmentIR, b: &SegmentIR) -> bool {
                 && close(a.bx_nm, a.by_nm, b.ax_nm, b.ay_nm))
             || (dist_pt_seg(b.ax_nm, b.ay_nm, a.ax_nm, a.ay_nm, a.bx_nm, a.by_nm) <= 2_000.0
                 && dist_pt_seg(b.bx_nm, b.by_nm, a.ax_nm, a.ay_nm, a.bx_nm, a.by_nm) <= 2_000.0))
+}
+
+/// Bans the segment's midpoint cell, or both end cells once the midpoint is banned.
+fn ban_segment(grid: &RoutingGrid, scratch: &mut AStarScratch, bgen: u32, s: &SegmentIR) {
+    let mx = (s.ax_nm + s.bx_nm) / 2;
+    let my = (s.ay_nm + s.by_nm) / 2;
+    let (cx, cy) = grid.nm_to_cell_clamped(mx, my);
+    let idx = grid.cell_idx(cx, cy, s.layer_idx);
+    if scratch.ban_stamp[idx] == bgen {
+        let (ax, ay) = grid.nm_to_cell_clamped(s.ax_nm, s.ay_nm);
+        let (bx, by) = grid.nm_to_cell_clamped(s.bx_nm, s.by_nm);
+        scratch.ban_stamp[grid.cell_idx(ax, ay, s.layer_idx)] = bgen;
+        scratch.ban_stamp[grid.cell_idx(bx, by, s.layer_idx)] = bgen;
+    } else {
+        scratch.ban_stamp[idx] = bgen;
+    }
+}
+
+/// Bans the cells and columns where the path hits immovable copper. Returns
+/// whether anything new was banned, i.e. whether a retry can differ.
+pub(crate) fn ban_static(
+    grid: &RoutingGrid,
+    drc: &mut DrcEngine,
+    state: &CopperState,
+    scratch: &mut AStarScratch,
+    bgen: u32,
+    segs: &[SegmentIR],
+    vias: &[ViaIR],
+) -> bool {
+    let mut progress = false;
+    for s in segs {
+        if owners_of(drc, state, std::slice::from_ref(s), &[]) != OwnerSet::Static {
+            continue;
+        }
+        let (dx, dy) = (s.bx_nm - s.ax_nm, s.by_nm - s.ay_nm);
+        let steps = (dx.abs().max(dy.abs()) / grid.pitch_nm).max(1);
+        let mut located = false;
+        for i in 0..=steps {
+            let (x, y) = (s.ax_nm + dx * i / steps, s.ay_nm + dy * i / steps);
+            let dot = SegmentIR {
+                ax_nm: x,
+                ay_nm: y,
+                bx_nm: x,
+                by_nm: y,
+                ..s.clone()
+            };
+            if owners_of(drc, state, &[dot], &[]) == OwnerSet::Static {
+                let (gx, gy) = grid.nm_to_cell_clamped(x, y);
+                let ban = &mut scratch.ban_stamp[grid.cell_idx(gx, gy, s.layer_idx)];
+                progress |= *ban != bgen;
+                *ban = bgen;
+                located = true;
+            }
+        }
+        if !located {
+            ban_segment(grid, scratch, bgen, s);
+            progress = true;
+        }
+    }
+    for v in vias {
+        if owners_of(drc, state, &[], std::slice::from_ref(v)) == OwnerSet::Static {
+            let (gx, gy) = grid.nm_to_cell_clamped(v.x_nm, v.y_nm);
+            let ban = &mut scratch.ban_via_stamp[grid.col_idx(gx, gy)];
+            progress |= *ban != bgen;
+            *ban = bgen;
+        }
+    }
+    progress
 }
 
 pub(crate) fn access_landings(
@@ -344,80 +400,13 @@ pub(crate) fn route_task_drc_clean_seeded(
                     scratch.dead_access.extend(landings);
                     continue;
                 }
-                let s = &segs[si];
-                let mx = (s.ax_nm + s.bx_nm) / 2;
-                let my = (s.ay_nm + s.by_nm) / 2;
-                let (cx, cy) = grid.nm_to_cell_clamped(mx, my);
-                let idx = grid.cell_idx(cx, cy, s.layer_idx);
-                if scratch.ban_stamp[idx] == bgen {
-                    let (ax, ay) = grid.nm_to_cell_clamped(s.ax_nm, s.ay_nm);
-                    let (bx, by) = grid.nm_to_cell_clamped(s.bx_nm, s.by_nm);
-                    scratch.ban_stamp[grid.cell_idx(ax, ay, s.layer_idx)] = bgen;
-                    scratch.ban_stamp[grid.cell_idx(bx, by, s.layer_idx)] = bgen;
-                } else {
-                    scratch.ban_stamp[idx] = bgen;
-                }
+                ban_segment(grid, scratch, bgen, &segs[si]);
             }
         } else {
             return None;
         }
     }
     None
-}
-
-#[derive(Debug, Clone)]
-pub(crate) enum BlockerProbe {
-    Blockers(Vec<usize>),
-    StaticBlocked,
-    Capped,
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn find_blocking_tasks(
-    board: &BoardIR,
-    grid: &RoutingGrid,
-    drc: &mut DrcEngine,
-    task: &RouteTask,
-    tap_ports: &[Vec<TapPort>],
-    scratch: &mut AStarScratch,
-    constraints: &CompiledConstraints,
-    state: &crate::transaction::CopperState,
-    via_cost: u32,
-    plane_layer_mult: u32,
-    bbox_slack_nm: i64,
-    dogbone_penalty: u32,
-    smd_via_pen: u32,
-    enable_crosstalk_halo: bool,
-) -> BlockerProbe {
-    scratch.dead_access.clear();
-    let Some(gpath) = astar_pathfinder(
-        board,
-        grid,
-        task,
-        tap_ports,
-        scratch,
-        constraints,
-        0.0,
-        via_cost,
-        plane_layer_mult,
-        bbox_slack_nm,
-        dogbone_penalty,
-        smd_via_pen,
-        enable_crosstalk_halo,
-    ) else {
-        return BlockerProbe::Capped;
-    };
-    let Some((segs, vias)) = path_to_geometry(board, grid, task, &gpath, tap_ports, Some(&*drc))
-    else {
-        return BlockerProbe::Capped;
-    };
-    match crate::transaction::owners_of(drc, state, &segs, &vias) {
-        crate::transaction::OwnerSet::Static => BlockerProbe::StaticBlocked,
-        crate::transaction::OwnerSet::Tasks(mut blockers) => {
-            blockers.truncate(12);
-            BlockerProbe::Blockers(blockers)
-        }
-    }
 }
 
 pub(crate) fn stamp_xtalk(

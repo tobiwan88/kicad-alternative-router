@@ -9,15 +9,17 @@ use grid_core::DesignRules;
 use grid_core::LayerIR;
 use grid_core::NetClassIR;
 use grid_core::NetIR;
+use grid_core::PadIR;
+use grid_core::PadShape;
 use grid_core::RoutingGrid;
 use grid_core::SegmentIR;
 use grid_core::StackupIR;
 use grid_core::ViaIR;
 use std::sync::Arc;
 
-const MM: i64 = 1_000_000;
+pub(crate) const MM: i64 = 1_000_000;
 
-fn seg(net: u32, layer: usize, ax: i64, ay: i64, bx: i64, by: i64) -> SegmentIR {
+pub(crate) fn seg(net: u32, layer: usize, ax: i64, ay: i64, bx: i64, by: i64) -> SegmentIR {
     SegmentIR {
         net_id: net,
         layer_idx: layer,
@@ -42,7 +44,7 @@ fn via(net: u32, x: i64, y: i64) -> ViaIR {
     }
 }
 
-fn board(n_nets: u32) -> BoardIR {
+pub(crate) fn board(n_nets: u32) -> BoardIR {
     BoardIR {
         name: "txn".into(),
         layers: (0..2)
@@ -90,7 +92,7 @@ fn board(n_nets: u32) -> BoardIR {
     }
 }
 
-fn task(id: usize, net: u32, src: usize, goal: TaskGoal, est: i64) -> RouteTask {
+pub(crate) fn task(id: usize, net: u32, src: usize, goal: TaskGoal, est: i64) -> RouteTask {
     RouteTask {
         id,
         net_id: net,
@@ -106,12 +108,33 @@ fn task(id: usize, net: u32, src: usize, goal: TaskGoal, est: i64) -> RouteTask 
     }
 }
 
+pub(crate) fn pad(id: usize, net: u32, x: i64, y: i64) -> PadIR {
+    PadIR {
+        id,
+        reference: format!("J{id}"),
+        pad_num: "1".into(),
+        net_id: net,
+        x_nm: x * MM,
+        y_nm: y * MM,
+        layer_mask: 0b01,
+        shape: PadShape::Circle,
+        hx_nm: 300_000,
+        hy_nm: 300_000,
+        corner_r_nm: 300_000,
+        angle_deg: 0.0,
+        is_through_hole: false,
+        drill_nm: 0,
+        bound_r_nm: 300_000,
+        local_clearance_nm: 0,
+    }
+}
+
 fn access_port(segs: Vec<SegmentIR>, v: ViaIR) -> TapPort {
     TapPort {
         gx: 8,
         gy: 8,
         layer: 1,
-        tap_dist_nm: 0,
+        tap_dist_nm: MM,
         access: Some(Arc::new(crate::escape::AccessPort {
             geom: Arc::new(crate::escape::AccessGeom {
                 pad_id: 0,
@@ -286,12 +309,12 @@ fn evict_prefers_single_blocker() {
     );
     assert_eq!(
         min_access_blockers(&mut drc, &state, &tasks, &ports, 0, 3),
-        Some(vec![4]),
+        EvictPlan::Blocked(vec![4]),
         "size-1 site beats size-3 site even when max allows both"
     );
     assert_eq!(
         min_access_blockers(&mut drc, &state, &tasks, &ports, 0, 2),
-        Some(vec![4])
+        EvictPlan::Blocked(vec![4])
     );
 
     let site2 = ports[0][1].access.clone().unwrap();
@@ -313,6 +336,45 @@ fn evict_prefers_single_blocker() {
 
     assert!(state.committed[0].is_some() && state.committed[4].is_some());
     assert!(drc.check_all().is_empty(), "{:?}", drc.check_all());
+}
+
+#[test]
+fn evict_leaves_copper_alone_when_both_ends_are_live() {
+    let board = board(3);
+    let constraints = CompiledConstraints::empty(&board);
+    let mut grid = RoutingGrid::build(&board, 250_000);
+    let mut drc = DrcEngine::new(&board);
+    let mut state = CopperState::default();
+    let (mut tasks, mut ports) = evict_setup(&board, &mut drc, &mut grid, &mut state, &constraints);
+    let before = snap(&mut drc, &state, &grid);
+    let free = |y: i64| access_port(vec![seg(1, 0, 2, y, 8, y)], via(1, 8, y));
+    let blocked = ports[0].clone();
+
+    // Only the goal end is live: the source's cheapest blocker must still go.
+    tasks[0].goal = TaskGoal::Pad(1);
+    ports.push(vec![blocked[0].clone(), free(12)]);
+    assert_eq!(
+        min_access_blockers(&mut drc, &state, &tasks, &ports, 0, 2),
+        EvictPlan::Blocked(vec![4])
+    );
+    let preferred = prefer_freed_ports(&mut drc, &state, &ports, &tasks[0], &[4]);
+    assert_eq!(preferred[0][0].tap_dist_nm, ports[0][0].tap_dist_nm);
+    assert_eq!(preferred[0][1].tap_dist_nm, 0, "freed port seeded for free");
+    assert_eq!(preferred[1][1].tap_dist_nm, ports[1][1].tap_dist_nm);
+
+    ports[0].push(free(9));
+    assert_eq!(
+        min_access_blockers(&mut drc, &state, &tasks, &ports, 0, 2),
+        EvictPlan::EndsLive
+    );
+    assert_eq!(snap(&mut drc, &state, &grid), before, "copper untouched");
+
+    ports[1] = vec![blocked[0].clone()];
+    assert_eq!(
+        min_access_blockers(&mut drc, &state, &tasks, &ports, 0, 2),
+        EvictPlan::Hopeless,
+        "three blockers exceed the limit"
+    );
 }
 
 #[test]

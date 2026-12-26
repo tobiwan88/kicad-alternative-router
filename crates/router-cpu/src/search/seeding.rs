@@ -66,6 +66,23 @@ impl Seeder<'_> {
         }
     }
 
+    /// Charges `pen` for access ports of either end whose geometry hits removable copper.
+    pub(crate) fn price_occupied(&self, sc: &mut AStarScratch, cells: &HashSet<usize>, pen: u32) {
+        let goal_pad = match self.task.goal {
+            TaskGoal::Pad(dst) => Some(dst),
+            TaskGoal::PlaneDrop { .. } => None,
+        };
+        for pad_id in std::iter::once(self.task.src_pad_id).chain(goal_pad) {
+            for p in self.ports.get(pad_id).into_iter().flatten() {
+                let idx = self.cell(p);
+                if p.access.is_some() && cells.contains(&idx) {
+                    let extra = sc.goal_extra.entry(idx).or_insert(0);
+                    *extra = extra.saturating_add(pen);
+                }
+            }
+        }
+    }
+
     /// Connectivity rescue lists tap ports as goal cells too. An access landing
     /// has no copper of its own, so only `stamp_port_goals` may open it.
     fn closed_landings(&self, sc: &AStarScratch, dst: usize) -> HashSet<usize> {
@@ -147,12 +164,13 @@ impl Seeder<'_> {
         seeded
     }
 
-    /// Seeds free starts on already committed copper.
+    /// Seeds free starts on already committed copper. `dgen` is `None` when live
+    /// copper does not block.
     pub(crate) fn seed_extra(
         &self,
         sc: &mut AStarScratch,
         gen: u32,
-        (dgen, bgen): (u32, u32),
+        (dgen, bgen): (Option<u32>, u32),
         extra: &[TapPort],
     ) -> usize {
         let mut seeded = 0;
@@ -164,7 +182,10 @@ impl Seeder<'_> {
                 continue;
             }
             let idx = self.cell(p);
-            if sc.dyn_stamp[idx] == dgen || sc.ban_stamp[idx] == bgen || sc.seen_gen[idx] == gen {
+            if dgen.is_some_and(|d| sc.dyn_stamp[idx] == d)
+                || sc.ban_stamp[idx] == bgen
+                || sc.seen_gen[idx] == gen
+            {
                 continue;
             }
             self.push_start(sc, gen, p, 0);

@@ -1,6 +1,8 @@
+pub(crate) mod evict_memo;
 pub(crate) mod fallback;
 pub(crate) mod pass1;
 pub(crate) mod pass2;
+pub(crate) mod probe;
 
 use crate::config::RouterConfig;
 use crate::phase6::Phase6Stats;
@@ -131,6 +133,7 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
 
     let max_rounds = cfg.phase6.fixed_rounds.unwrap_or(cfg.max_repair_rounds);
     let mut repair_rounds_used = 0usize;
+    let mut memo = evict_memo::EvictMemo::default();
     for round in 0..max_rounds {
         if pending.is_empty() {
             break;
@@ -149,6 +152,11 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
         };
         let cur_smd_pen = smd_pen_for_round(cfg.allow_via_in_pad, round);
         let margin_shrink_nm = if round >= 4 { ctx.grid.pitch_nm / 3 } else { 0 };
+        let attempted = if cfg.phase6.access_evict {
+            current_pending.clone()
+        } else {
+            Vec::new()
+        };
         let (mut next_pending, mut made_progress) = pass1::attempt_round(
             &mut ctx,
             &mut state,
@@ -161,6 +169,12 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
             repair_budget_s,
             t_rep_start,
         );
+        for tid in attempted {
+            let areas = evict_memo::copper_areas(ctx.drc, &state, tid);
+            if !areas.is_empty() {
+                memo.touch(areas);
+            }
+        }
 
         fallback::convert_stalled_plane_drops(
             ctx.board,
@@ -170,6 +184,9 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
             &next_pending,
             round == plane_fallback_round,
         );
+        if round == plane_fallback_round {
+            memo.forget_plans();
+        }
 
         if !next_pending.is_empty()
             && round >= min_budget_round
@@ -183,15 +200,18 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
             let (still, prog) = pass2::run_pass2(
                 &mut ctx,
                 &mut state,
+                &mut memo,
                 taken,
-                round,
-                cur_plane_mult,
-                cur_smd_pen,
-                min_budget_round,
-                repair_budget_s,
-                t_rep_start,
-                pass2_cap_s,
-                max_blockers,
+                &pass2::Pass2Params {
+                    round,
+                    plane_mult: cur_plane_mult,
+                    smd_pen: cur_smd_pen,
+                    min_budget_round,
+                    repair_budget_s,
+                    t_rep_start,
+                    pass2_cap_s,
+                    max_blockers,
+                },
             );
             next_pending = still;
             made_progress |= prog;

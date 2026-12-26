@@ -1,7 +1,7 @@
 mod evict;
 mod owners;
 
-pub(crate) use evict::min_access_blockers;
+pub(crate) use evict::{min_access_blockers, port_owners, prefer_freed_ports, EvictPlan};
 pub(crate) use owners::{owners_of, OwnerSet};
 
 use crate::pipeline::halos::stamp_segs_crosstalk;
@@ -18,7 +18,7 @@ use grid_core::SegmentIR;
 use grid_core::ViaIR;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct CopperState {
