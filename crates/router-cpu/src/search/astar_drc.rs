@@ -1,8 +1,11 @@
 use crate::escape::SiteShield;
 use crate::search::astar_drc_expand::{Expander, Gens};
+use crate::search::expand_budget::{
+    manhattan_cells, scaled_cap, window_cap, SearchFail, SearchResult,
+};
 use crate::search::seeding::{self, Seeder};
 use crate::search::{net_crosstalk_weight, reconstruct_path};
-use crate::types::{AStarScratch, RouteTask, TapPort, TaskGoal};
+use crate::types::{AStarScratch, GridPath, RouteTask, TapPort, TaskGoal};
 use grid_core::{BoardIR, CompiledConstraints, RoutingGrid};
 use std::collections::HashSet;
 
@@ -17,10 +20,8 @@ pub(crate) struct HardBlockedOpts<'a> {
 pub(crate) enum DynMode {
     #[default]
     Hard,
-    Soft {
-        wire: u32,
-        via: u32,
-    },
+    /// `enter` prices a wire step from free onto live copper, `stay` one along it.
+    Soft { enter: u32, stay: u32, via: u32 },
 }
 
 struct SearchMode<'a> {
@@ -30,10 +31,12 @@ struct SearchMode<'a> {
     occupied: Option<&'a HashSet<usize>>,
     /// Reserved via sites of balls that still have to escape.
     shield: Option<&'a SiteShield>,
+    /// Let the expansion cap grow with route length.
+    scale_cap: bool,
 }
 
 macro_rules! blocked_wrapper {
-    ($(#[$attr:meta])* $name:ident, $mode:expr $(, $extra:ident: $ty:ty)*) => {
+    ($(#[$attr:meta])* $name:ident -> $ret:ty, $finish:path, $mode:expr $(, $extra:ident: $ty:ty)*) => {
         $(#[$attr])*
         #[allow(clippy::too_many_arguments)]
         pub(crate) fn $name(
@@ -54,8 +57,8 @@ macro_rules! blocked_wrapper {
             max_expand_override: Option<usize>,
             opts: HardBlockedOpts<'_>,
             $($extra: $ty,)*
-        ) -> Option<Vec<(usize, usize, usize)>> {
-            astar_hard_blocked_inner(
+        ) -> $ret {
+            $finish(astar_hard_blocked_inner(
                 board,
                 grid,
                 task,
@@ -73,7 +76,7 @@ macro_rules! blocked_wrapper {
                 max_expand_override,
                 opts,
                 $mode,
-            )
+            ))
         }
     };
 }
@@ -83,24 +86,29 @@ const fn hard(seed_tap_ports: bool) -> SearchMode<'static> {
         dyn_mode: DynMode::Hard,
         occupied: None,
         shield: None,
+        scale_cap: false,
     }
 }
 blocked_wrapper!(
     #[cfg(test)]
-    astar_hard_blocked,
+    astar_hard_blocked -> Option<GridPath>,
+    Result::ok,
     hard(true)
 );
-blocked_wrapper!(astar_hard_blocked_exact, hard(false));
+blocked_wrapper!(astar_hard_blocked_exact -> Option<GridPath>, Result::ok, hard(false));
 blocked_wrapper!(
-    astar_shielded,
+    astar_shielded -> Option<GridPath>,
+    Result::ok,
     SearchMode { shield, ..hard(true) },
     shield: Option<&SiteShield>
 );
 blocked_wrapper!(
-    astar_soft_blocked,
-    SearchMode { dyn_mode, occupied: Some(occupied), ..hard(true) },
+    astar_soft_blocked -> SearchResult,
+    std::convert::identity,
+    SearchMode { dyn_mode, occupied: Some(occupied), scale_cap, ..hard(true) },
     dyn_mode: DynMode,
-    occupied: &HashSet<usize>
+    occupied: &HashSet<usize>,
+    scale_cap: bool
 );
 
 #[allow(clippy::too_many_arguments)]
@@ -122,18 +130,18 @@ fn astar_hard_blocked_inner(
     max_expand_override: Option<usize>,
     opts: HardBlockedOpts<'_>,
     mode: SearchMode<'_>,
-) -> Option<Vec<(usize, usize, usize)>> {
+) -> SearchResult {
     let (seed_tap_ports, occupied) = (mode.seed_tap_ports, mode.occupied);
-    let (soft, wire_pen, via_pen) = match mode.dyn_mode {
-        DynMode::Hard => (false, 0, 0),
-        DynMode::Soft { wire, via } => (true, wire, via),
+    let (soft, enter_pen, stay_pen, via_pen) = match mode.dyn_mode {
+        DynMode::Hard => (false, 0, 0, 0),
+        DynMode::Soft { enter, stay, via } => (true, enter, stay, via),
     };
     scratch.goal_extra.clear();
     let extra_starts = opts.extra_starts;
     let remaining_vias = opts.remaining_vias;
     let starts = &tap_ports[task.src_pad_id];
     if extra_starts.is_empty() && (!seed_tap_ports || starts.is_empty()) {
-        return None;
+        return Err(SearchFail::NoPath);
     }
 
     let ggen = scratch.next_goal_gen();
@@ -164,7 +172,7 @@ fn astar_hard_blocked_inner(
     };
     if seed_tap_ports {
         if matches!(task.goal, TaskGoal::Pad(dst) if tap_ports[dst].is_empty()) {
-            return None;
+            return Err(SearchFail::NoPath);
         }
         let site_cost = |p: &TapPort| mode.shield.map_or(0, |s| s.port_cost(grid, p));
         let free = |p: &TapPort| {
@@ -173,7 +181,7 @@ fn astar_hard_blocked_inner(
                 && site_cost(p) == 0
         };
         if let Some(path) = seeder.plane_drop(scratch, free) {
-            return Some(seeder.splice(path));
+            return Ok(seeder.splice(path));
         }
         seeder.stamp_port_goals(scratch, ggen);
         if occupied.is_some() || mode.shield.is_some() {
@@ -219,7 +227,7 @@ fn astar_hard_blocked_inner(
     }
     seeded += seeder.seed_extra(scratch, gen, (seed_block, bgen), extra_starts);
     if seeded == 0 {
-        return None;
+        return Err(SearchFail::NoPath);
     }
 
     let w = grid.width;
@@ -227,17 +235,13 @@ fn astar_hard_blocked_inner(
     let plane_sz = w * h_grid;
     let mut expanded = 0usize;
     let roi_cells = (gx1 - gx0 + 1) * (gy1 - gy0 + 1) * grid.layers;
-    let (pad_cap, plane_cap) = if board.pads.len() >= 1_800 {
-        (220_000, 60_000)
-    } else if board.pads.len() >= 1_000 {
-        (300_000, 80_000)
+    let base_cap = window_cap(board.pads.len(), roi_cells, is_plane_drop);
+    let computed_max_expand = if mode.scale_cap {
+        let src = &board.pads[task.src_pad_id];
+        let route_cells = manhattan_cells(grid, (src.x_nm, src.y_nm), seeder.target());
+        scaled_cap(base_cap, route_cells, grid.total_cells(), soft)
     } else {
-        (420_000, 120_000)
-    };
-    let computed_max_expand = if is_plane_drop {
-        (roi_cells / 2).clamp(30_000, plane_cap)
-    } else {
-        (roi_cells * 2).clamp(180_000, pad_cap)
+        base_cap
     };
     let max_expand =
         max_expand_override.map_or(computed_max_expand, |cap| cap.min(computed_max_expand));
@@ -266,7 +270,8 @@ fn astar_hard_blocked_inner(
             ban: bgen,
         },
         soft,
-        wire_pen,
+        enter_pen,
+        stay_pen,
         via_pen,
         vias_allowed,
         via_cost: eff_via_cost,
@@ -281,7 +286,7 @@ fn astar_hard_blocked_inner(
         scratch.closed_gen[cur.idx] = gen;
         expanded += 1;
         if expanded > max_expand {
-            return None;
+            return Err(SearchFail::CapHit);
         }
 
         let l = cur.idx / plane_sz;
@@ -294,7 +299,7 @@ fn astar_hard_blocked_inner(
                 && grid.plane_net[cur.idx] == task.net_id
                 && ex.via_fits(scratch, x, y)
             {
-                return Some(finish(reconstruct_path(
+                return Ok(finish(reconstruct_path(
                     cur.idx,
                     w,
                     h_grid,
@@ -302,7 +307,7 @@ fn astar_hard_blocked_inner(
                 )));
             }
         } else if scratch.goal_stamp[cur.idx] == ggen {
-            return Some(finish(reconstruct_path(
+            return Ok(finish(reconstruct_path(
                 cur.idx,
                 w,
                 h_grid,
@@ -314,5 +319,84 @@ fn astar_hard_blocked_inner(
         ex.expand_wires(scratch, &cur, at);
         ex.expand_vias(scratch, &cur, at);
     }
-    None
+    Err(SearchFail::NoPath)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::transaction::tests::{board, pad, task, MM};
+    use grid_core::KeepoutIR;
+
+    /// Splits the 20 mm test board in two on both layers.
+    pub(crate) fn wall_keepout() -> KeepoutIR {
+        KeepoutIR {
+            layer_mask: 0b11,
+            block_tracks: true,
+            block_vias: true,
+            polygon_nm: vec![
+                (9 * MM, 0),
+                (10 * MM, 0),
+                (10 * MM, 20 * MM),
+                (9 * MM, 20 * MM),
+            ],
+            holes_nm: vec![],
+            circle: None,
+            bbox_nm: (9 * MM, 0, 10 * MM, 20 * MM),
+            is_board_cutout: false,
+            clearance_nm: 0,
+        }
+    }
+
+    fn soft_search(walled: bool, max_expand: Option<usize>) -> SearchResult {
+        let mut b = board(1);
+        b.pads = vec![pad(0, 1, 2, 10), pad(1, 1, 16, 10)];
+        if walled {
+            b.keepouts = vec![wall_keepout()];
+        }
+        let grid = RoutingGrid::build(&b, 250_000);
+        let ports: Vec<Vec<TapPort>> = (b.pads.iter())
+            .map(|p| grid.nm_to_cell_clamped(p.x_nm, p.y_nm))
+            .map(|(gx, gy)| vec![TapPort::plain(gx, gy, 0, 0)])
+            .collect();
+        let mut scratch = AStarScratch::new(grid.total_cells(), grid.width * grid.height);
+        let (dgen, bgen) = (scratch.next_dyn_gen(), scratch.next_ban_gen());
+        astar_soft_blocked(
+            &b,
+            &grid,
+            &task(0, 1, 0, TaskGoal::Pad(1), 14 * MM),
+            &ports,
+            &mut scratch,
+            &CompiledConstraints::empty(&b),
+            dgen,
+            bgen,
+            100,
+            4,
+            10 * MM,
+            0,
+            None,
+            0,
+            max_expand,
+            HardBlockedOpts {
+                enable_crosstalk_halo: false,
+                extra_starts: &[],
+                remaining_vias: None,
+            },
+            DynMode::Soft {
+                enter: 400,
+                stay: 1,
+                via: 400,
+            },
+            &HashSet::new(),
+            true,
+        )
+    }
+
+    #[test]
+    fn soft_search_reports_why_it_failed() {
+        assert!(soft_search(false, None).is_ok());
+        assert_eq!(soft_search(false, Some(5)), Err(SearchFail::CapHit));
+        assert_eq!(soft_search(true, None), Err(SearchFail::NoPath));
+        assert_eq!(soft_search(true, Some(5)), Err(SearchFail::CapHit));
+    }
 }

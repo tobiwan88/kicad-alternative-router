@@ -262,6 +262,7 @@ pub(crate) fn smd_pen_for_round(allow_via_in_pad: bool, round: usize) -> u32 {
 pub(crate) mod astar_drc;
 mod astar_drc_expand;
 pub(crate) mod astar_pf;
+pub(crate) mod expand_budget;
 pub(crate) mod seeding;
 #[cfg(test)]
 mod tests_access;

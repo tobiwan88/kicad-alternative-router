@@ -31,9 +31,10 @@ pub(super) struct Expander<'a> {
     pub(super) pad_owner: &'a [u32],
     pub(super) via_owner: &'a [u32],
     pub(super) gens: Gens,
-    /// Live copper costs `wire_pen` and `via_pen` instead of blocking.
+    /// Live copper costs `enter_pen`, `stay_pen` and `via_pen` instead of blocking.
     pub(super) soft: bool,
-    pub(super) wire_pen: u32,
+    pub(super) enter_pen: u32,
+    pub(super) stay_pen: u32,
     pub(super) via_pen: u32,
     pub(super) vias_allowed: bool,
     pub(super) via_cost: u32,
@@ -135,7 +136,12 @@ impl Expander<'_> {
             step += u32::from(grid.pad_proximity_penalty[idx]);
         }
         if sc.dyn_stamp[idx] == self.gens.live {
-            step = step.saturating_add(self.wire_pen);
+            let on_live = sc.dyn_stamp[cur.idx] == self.gens.live;
+            step = step.saturating_add(if on_live {
+                self.stay_pen
+            } else {
+                self.enter_pen
+            });
         }
         if let Some(shield) = self.shield {
             step = step.saturating_add(shield.wire_cost(grid.col_idx(nx, ny), net_id));

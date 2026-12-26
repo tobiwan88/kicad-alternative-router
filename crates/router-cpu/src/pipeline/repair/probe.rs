@@ -3,12 +3,23 @@ use crate::geometry::path_to_geometry;
 use crate::pipeline::dyn_stamp::{slack_for, stamp_committed_into_dyn_roi};
 use crate::pipeline::ripup::{ban_static, stamp_committed_into_dyn};
 use crate::search::astar_drc::{astar_soft_blocked, DynMode};
+use crate::search::expand_budget::SearchFail;
 use crate::search::{astar_pathfinder, remaining_via_budget, HardBlockedOpts};
 use crate::transaction::{owners_of, port_owners, CopperState, OwnerSet};
 use crate::types::TaskGoal;
 use std::collections::HashSet;
 
-const SOFT_COPPER: DynMode = DynMode::Soft { wire: 40, via: 400 };
+const PER_CELL_COPPER: DynMode = DynMode::Soft {
+    enter: 40,
+    stay: 40,
+    via: 400,
+};
+/// One price per blocker; `stay` only breaks ties towards short overlaps.
+const PER_CROSSING_COPPER: DynMode = DynMode::Soft {
+    enter: 400,
+    stay: 1,
+    via: 400,
+};
 const STATIC_RETRIES: usize = 3;
 /// Last round whose A* window is finite for every goal kind.
 const STAMP_ROUND: usize = 4;
@@ -87,6 +98,15 @@ fn straight_probe(
     }
 }
 
+/// Later attempts only fail because static copper was banned after the first.
+fn failed_probe(fail: SearchFail, attempt: usize, crossing: bool) -> BlockerProbe {
+    match (crossing, attempt, fail) {
+        (true, _, SearchFail::CapHit) | (false, 0, _) => BlockerProbe::CapHit,
+        (true, 0, SearchFail::NoPath) => BlockerProbe::NoPath,
+        _ => BlockerProbe::StaticBlocked,
+    }
+}
+
 fn soft_probe(
     ctx: &mut Ctx<'_, '_>,
     state: &CopperState,
@@ -136,6 +156,13 @@ fn soft_probe(
     };
     let remaining_vias = remaining_via_budget(ctx.drc, ctx.constraints, task.net_id);
 
+    let crossing = ctx.cfg.phase6.crossing_probe;
+    let live_copper = if crossing {
+        PER_CROSSING_COPPER
+    } else {
+        PER_CELL_COPPER
+    };
+
     for attempt in 0..=STATIC_RETRIES {
         let path = astar_soft_blocked(
             board,
@@ -158,15 +185,13 @@ fn soft_probe(
                 extra_starts: &[],
                 remaining_vias,
             },
-            SOFT_COPPER,
+            live_copper,
             &occupied,
+            crossing,
         );
-        let Some(path) = path else {
-            return if attempt == 0 {
-                BlockerProbe::CapHit
-            } else {
-                BlockerProbe::StaticBlocked
-            };
+        let path = match path {
+            Ok(path) => path,
+            Err(fail) => return failed_probe(fail, attempt, crossing),
         };
         let geometry = path_to_geometry(board, grid, task, &path, tap_ports, Some(ctx.drc));
         let Some((segs, vias)) = geometry else {
@@ -185,29 +210,29 @@ fn soft_probe(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::RouterConfig;
+    use crate::phase6::Phase6Config;
+    use crate::search::astar_drc::tests::wall_keepout;
     use crate::transaction::tests::{board, pad, seg, task, MM};
     use crate::transaction::RouteTxn;
     use crate::types::{AStarScratch, TapPort};
     use drc_check::DrcEngine;
-    use grid_core::{CompiledConstraints, RoutingGrid, SegmentIR};
+    use grid_core::{BoardIR, CompiledConstraints, RoutingGrid, SegmentIR};
 
-    /// Eight tracks at x = 5..=12 mm cross the straight line from A to B and are
-    /// open only at y = 14..15 mm, where `plug` sits.
-    fn probe(soft: bool, plug: Option<(SegmentIR, bool)>) -> BlockerProbe {
-        let mut b = board(10);
-        b.pads = vec![pad(0, 1, 2, 10), pad(1, 1, 16, 10)];
+    /// Probes task 0 from pad 0 to pad 1; `copper[i]` belongs to task `i + 1`.
+    fn probe_board(
+        b: BoardIR,
+        copper: &[Vec<SegmentIR>],
+        fixed: Option<SegmentIR>,
+        phase6: Phase6Config,
+    ) -> BlockerProbe {
         let constraints = CompiledConstraints::empty(&b);
         let mut grid = RoutingGrid::build(&b, 250_000);
         let mut drc = DrcEngine::new(&b);
         let mut state = CopperState::default();
         let mut tasks = vec![task(0, 1, 0, TaskGoal::Pad(1), 14 * MM)];
-        let mut copper: Vec<Vec<SegmentIR>> = (5..=12)
-            .map(|x| vec![seg(2, 0, x, 1, x, 14), seg(2, 0, x, 15, x, 19)])
-            .collect();
-        match plug {
-            Some((s, true)) => copper.push(vec![s]),
-            Some((s, false)) => drop(drc.add_segment(s)),
-            None => {}
+        if let Some(s) = fixed {
+            drc.add_segment(s);
         }
         let mut txn = RouteTxn::begin(&mut drc, &mut state, &mut grid, &b, &constraints, false);
         for (i, segs) in copper.iter().enumerate() {
@@ -219,8 +244,10 @@ mod tests {
             .map(|p| grid.nm_to_cell_clamped(p.x_nm, p.y_nm))
             .map(|(gx, gy)| vec![TapPort::plain(gx, gy, 0, 0)])
             .collect();
-        let mut cfg = crate::config::RouterConfig::default();
-        cfg.phase6.soft_probe = soft;
+        let cfg = RouterConfig {
+            phase6,
+            ..Default::default()
+        };
         let mut scratch = AStarScratch::new(grid.total_cells(), grid.width * grid.height);
         let mut ctx = Ctx {
             board: &b,
@@ -241,6 +268,77 @@ mod tests {
             shrink_nm: 0,
         };
         find_blocking_tasks(&mut ctx, &state, 0, &params)
+    }
+
+    fn soft(crossing_probe: bool) -> Phase6Config {
+        Phase6Config {
+            soft_probe: true,
+            crossing_probe,
+            ..Default::default()
+        }
+    }
+
+    /// Eight tracks at x = 5..=12 mm cross the straight line from A to B and are
+    /// open only at y = 14..15 mm, where `plug` sits.
+    fn probe(soft_probe: bool, plug: Option<(SegmentIR, bool)>) -> BlockerProbe {
+        let mut b = board(10);
+        b.pads = vec![pad(0, 1, 2, 10), pad(1, 1, 16, 10)];
+        let mut copper: Vec<Vec<SegmentIR>> = (5..=12)
+            .map(|x| vec![seg(2, 0, x, 1, x, 14), seg(2, 0, x, 15, x, 19)])
+            .collect();
+        let mut fixed = None;
+        match plug {
+            Some((s, true)) => copper.push(vec![s]),
+            Some((s, false)) => fixed = Some(s),
+            None => {}
+        }
+        let phase6 = Phase6Config {
+            soft_probe,
+            ..Default::default()
+        };
+        probe_board(b, &copper, fixed, phase6)
+    }
+
+    /// Ten full-height tracks leave a slot at y = 13..15 mm, which track 11 fills
+    /// lengthwise. The pads sit at both ends of that slot.
+    #[test]
+    fn crossing_probe_prefers_one_long_overlap_to_ten_crossings() {
+        let mut b = board(10);
+        b.pads = vec![pad(0, 1, 2, 14), pad(1, 1, 17, 14)];
+        let mut copper: Vec<Vec<SegmentIR>> = (4..=13)
+            .map(|x| vec![seg(2, 0, x, 0, x, 13), seg(2, 0, x, 15, x, 20)])
+            .collect();
+        copper.push(vec![SegmentIR {
+            width_nm: 600_000,
+            ..seg(2, 0, 3, 14, 15, 14)
+        }]);
+        assert_eq!(
+            probe_board(b.clone(), &copper, None, soft(true)),
+            BlockerProbe::Blockers(vec![11])
+        );
+        let per_cell = probe_board(b, &copper, None, soft(false));
+        let BlockerProbe::Blockers(ids) = per_cell else {
+            panic!("{per_cell:?}")
+        };
+        assert!((1..=10).all(|id| ids.contains(&id)), "{ids:?}");
+    }
+
+    #[test]
+    fn crossing_probe_tells_no_path_from_cap_hit() {
+        let mut b = board(1);
+        b.pads = vec![pad(0, 1, 2, 10), pad(1, 1, 16, 10)];
+        b.keepouts = vec![wall_keepout()];
+        assert_eq!(
+            probe_board(b.clone(), &[], None, soft(true)),
+            BlockerProbe::NoPath
+        );
+        assert_eq!(probe_board(b, &[], None, soft(false)), BlockerProbe::CapHit);
+        for attempt in 0..=STATIC_RETRIES {
+            let found = failed_probe(SearchFail::CapHit, attempt, true);
+            assert_eq!(found, BlockerProbe::CapHit);
+        }
+        let after_ban = failed_probe(SearchFail::NoPath, 1, true);
+        assert_eq!(after_ban, BlockerProbe::StaticBlocked);
     }
 
     #[test]
