@@ -668,9 +668,21 @@ pub fn run() -> Result<()> {
     if let Some(ec_um) = args.edge_clearance_um {
         board.rules.min_copper_edge_clearance_nm = ec_um as i64 * 1000;
     }
-    let compiled_constraints = board
+    let mut compiled_constraints = board
         .apply_constraints(&constraints)
         .map_err(|e| anyhow::anyhow!("constraints error: {e}"))?;
+    if args.phase6.dru_hs {
+        if let Some(dru_rules) = &dru {
+            for w in &dru_rules.hs_warnings {
+                eprintln!("[kicad-router] dru warning: {w}");
+            }
+            let n_warn = compiled_constraints.warnings.len();
+            grid_core::dru_compile::compile_dru_hs(&board, dru_rules, &mut compiled_constraints);
+            for w in &compiled_constraints.warnings[n_warn..] {
+                eprintln!("[kicad-router] dru warning: {w}");
+            }
+        }
+    }
     let focus_windows = match &args.focus_windows {
         Some(p) => load_focus_windows(p, &board)?,
         None => Vec::new(),

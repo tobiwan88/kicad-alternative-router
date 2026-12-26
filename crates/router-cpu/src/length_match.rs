@@ -6,6 +6,23 @@ use grid_core::{pad_to_point_dist, BoardIR, CompiledLengthGroup, NetId, SegmentI
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
+#[path = "length_match_ps.rs"]
+mod ps;
+
+/// Phase D entry point: picosecond matching when `dru_hs`, else the mm path.
+pub fn apply_length_matching_ps(
+    board: &BoardIR,
+    drc: &mut DrcEngine,
+    groups: &[CompiledLengthGroup],
+    dru_hs: bool,
+) -> Vec<LengthMatchResult> {
+    if dru_hs {
+        ps::apply(board, drc, groups)
+    } else {
+        apply_length_matching(board, drc, groups)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NetLengthEntry {
     pub net_name: String,
@@ -797,7 +814,7 @@ mod tests {
         assert!(drc.check_all().is_empty(), "meander must stay DRC clean");
     }
 
-    fn row_board(rows: &[(NetId, &str, i64, i64, i64)]) -> BoardIR {
+    pub(super) fn row_board(rows: &[(NetId, &str, i64, i64, i64)]) -> BoardIR {
         // rows: (net_id, name, x_end_nm, y_nm, _) -- pads at x=2mm and x_end.
         let mut nets = Vec::new();
         let mut pads = Vec::new();
