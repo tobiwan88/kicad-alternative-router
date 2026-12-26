@@ -51,12 +51,14 @@ impl Search<'_> {
                 s.layer_idx < b.num_layers() && rules.is_layer_allowed(s.net_id, s.layer_idx)
             }
             Copper::Via(v) => {
-                rules.is_via_allowed(v.net_id)
-                    && v.top_layer < b.num_layers()
-                    && v.top_layer <= v.bottom_layer
+                let nl = b.num_layers();
+                nl > 0
+                    && rules.is_via_allowed(v.net_id)
+                    && v.top_layer < nl
                     && !b.rules.dru_disallowed_via_nets.contains(&v.net_id)
-                    && rules.is_layer_allowed(v.net_id, v.top_layer)
-                    && rules.is_layer_allowed(v.net_id, v.bottom_layer.min(b.num_layers() - 1))
+                    && (v.top_layer.min(v.bottom_layer).min(nl - 1)
+                        ..=v.top_layer.max(v.bottom_layer).min(nl - 1))
+                        .all(|l| rules.is_layer_allowed(v.net_id, l))
                     && (self.env.allow_via_in_pad
                         || !is_via_in_smd_pad(b, v.x_nm, v.y_nm, v.diameter_nm))
             }
@@ -70,7 +72,7 @@ impl Search<'_> {
             sources.push((depth, id.get(d)?))
         }
         for (depth, c) in sources {
-            if !self.allowed(&c) {
+            if c.net() == 0 || !self.allowed(&c) {
                 return Err(Fixed);
             }
             self.charge()?;
@@ -88,6 +90,9 @@ impl Search<'_> {
                     return Err(Displacement);
                 }
                 let net = id.get(d)?.net();
+                if net == 0 {
+                    return Err(Fixed);
+                }
                 if self.env.protected_nets.contains(&net) {
                     return Err(Protected);
                 }
@@ -258,6 +263,9 @@ pub(super) fn run(
         }
         let copper = id.get(t.query())?;
         let net = copper.net();
+        if net == 0 {
+            return Err(Fixed);
+        }
         search
             .before
             .entry(net)

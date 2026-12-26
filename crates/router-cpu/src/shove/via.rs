@@ -56,7 +56,10 @@ pub(super) fn attached(
     let near = |x: i64, y: i64| ((x - v.x_nm) as f64).hypot((y - v.y_nm) as f64) <= 1000.0;
     for (id, slot) in drc.segs.iter().enumerate() {
         let Some(s) = slot else { continue };
-        if s.net_id != v.net_id || !(v.top_layer..=v.bottom_layer).contains(&s.layer_idx) {
+        if s.net_id != v.net_id
+            || !(v.top_layer.min(v.bottom_layer)..=v.top_layer.max(v.bottom_layer))
+                .contains(&s.layer_idx)
+        {
             continue;
         }
         let a = near(s.ax_nm, s.ay_nm);

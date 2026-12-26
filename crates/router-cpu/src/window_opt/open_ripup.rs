@@ -5,9 +5,10 @@ use super::metal_dispatch::{
 };
 use super::oracle::OracleScore;
 use super::{WindowCtx, WindowOptStats};
-use crate::geometry::{commit_geometry, path_to_geometry_ex, try_commit_geometry};
+use crate::geometry::{path_to_geometry_ex, try_commit_geometry};
 
 use crate::types::AStarScratch;
+use drc_check::edit::DrcTxn;
 use drc_check::DrcEngine;
 use grid_core::{NetId, SegmentIR, ViaIR};
 use router_metal::{LocalWindowTask, MetalBackend};
@@ -56,22 +57,35 @@ fn variant_tasks(
 }
 fn commit_reroute(
     ctx: &WindowCtx<'_>,
-    drc: &mut DrcEngine,
+    txn: &mut DrcTxn<'_, '_>,
     orig: &SegmentIR,
     stats: &mut WindowOptStats,
     segs: &[SegmentIR],
     vias: &[ViaIR],
 ) -> bool {
-    if !super::foreign::GuardCtx::from_ctx(ctx, drc, orig.net_id).ok(segs, vias) {
+    if !super::foreign::GuardCtx::from_ctx(ctx, txn.query(), orig.net_id).ok(segs, vias) {
         stats.rejects.drc_conflict += 1;
         return false;
     }
-    commit_geometry(drc, segs, vias);
+    for s in segs {
+        txn.add_segment(s.clone());
+    }
+    for v in vias {
+        let existing = txn.query().vias.iter().position(|o| {
+            o.as_ref().is_some_and(|o| {
+                o.net_id == v.net_id
+                    && ((o.x_nm - v.x_nm) as f64).hypot((o.y_nm - v.y_nm) as f64) <= 1_000.
+            })
+        });
+        if existing.is_none() {
+            txn.add_via(v.clone());
+        }
+    }
     true
 }
 pub(super) fn reroute_blocker(
     ctx: WindowCtx<'_>,
-    drc: &mut DrcEngine,
+    txn: &mut DrcTxn<'_, '_>,
     orig: &SegmentIR,
     metal_backend: Option<&mut MetalBackend>,
     stats: &mut WindowOptStats,
@@ -107,12 +121,24 @@ pub(super) fn reroute_blocker(
         cy1.max(gy_a).max(gy_b),
     );
     let (mut blocked_cells, blocked_vias) = if ctx.window_v2.is_some() {
-        let mut r = super::raster::raster(ctx, drc, roi, orig.net_id, &HashSet::new());
+        let mut r = super::raster::raster(ctx, txn.query(), roi, orig.net_id, &HashSet::new());
         r.fixed.cells.extend(r.movable.cells);
         r.fixed.vias.extend(r.movable.vias);
+        r.fixed.cells.sort_unstable();
+        r.fixed.cells.dedup();
+        r.fixed.vias.sort_unstable();
+        r.fixed.vias.dedup();
         (r.fixed.cells, r.fixed.vias)
     } else {
-        collect_live_blocks(board, grid, drc, roi, orig.net_id, constraints, false)
+        collect_live_blocks(
+            board,
+            grid,
+            txn.query(),
+            roi,
+            orig.net_id,
+            constraints,
+            false,
+        )
     };
     blocked_cells.retain(|&c| c != start && c != goal);
     let batch = variant_tasks(
@@ -142,7 +168,7 @@ pub(super) fn reroute_blocker(
                     stats.rejects.conversion_failed += 1;
                     continue;
                 };
-                if commit_reroute(&ctx, drc, orig, stats, &r_segs, &r_vias) {
+                if commit_reroute(&ctx, txn, orig, stats, &r_segs, &r_vias) {
                     return true;
                 }
             }
@@ -155,7 +181,7 @@ pub(super) fn reroute_blocker(
     let cpu = super::foreign::local_endpoint_reroute(
         board,
         grid,
-        drc,
+        txn.query(),
         orig,
         tap_ports,
         constraints,
@@ -163,7 +189,7 @@ pub(super) fn reroute_blocker(
         allow_via_in_pad,
     );
     match cpu {
-        Some((s, v)) => commit_reroute(&ctx, drc, orig, stats, &s, &v),
+        Some((s, v)) => commit_reroute(&ctx, txn, orig, stats, &s, &v),
         None => {
             stats.rejects.no_path += 1;
             false
@@ -303,9 +329,17 @@ impl super::v2::Window<'_> {
         vias: &[ViaIR],
     ) -> Candidate {
         use crate::shove::{try_shove, Copper, ShoveEnv, ShoveLimits};
-        use drc_check::edit::DrcTxn;
         let ctx = self.ctx;
         let net = self.hot.net_id;
+        let is_diff = ctx
+            .constraints
+            .diff_pairs
+            .iter()
+            .any(|dp| dp.pos_net == net || dp.neg_net == net);
+        if is_diff || (self.hot.kind != "open" && protected.contains(&net)) {
+            self.stats.rejects.oracle_rejected += 1;
+            return Candidate::Rejected;
+        }
         let env = ShoveEnv {
             board: ctx.board,
             constraints: ctx.constraints,
@@ -347,10 +381,13 @@ impl super::v2::Window<'_> {
         let mut touched = HashSet::from([net]);
         touched.extend(d.segs[ns..].iter().flatten().map(|s| s.net_id));
         touched.extend(d.vias[nv..].iter().flatten().map(|v| v.net_id));
-        if !self
-            .cache
-            .accept(ctx.board, d, touched, Some(net), self.best)
-        {
+        if !self.cache.accept(
+            ctx.board,
+            d,
+            touched,
+            (self.hot.kind == "open").then_some(net),
+            self.best,
+        ) {
             self.stats.rejects.oracle_rejected += 1;
             return Candidate::Rejected;
         }

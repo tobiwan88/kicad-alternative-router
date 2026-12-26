@@ -7,13 +7,13 @@ use super::{
 };
 use crate::{
     geometry::{
-        commit_geometry,
-        connectivity::{displaced_nets_preserved, snapshot_partitions, ContactMode, NetPartition},
+        connectivity::{snapshot_partitions, ContactMode, NetPartition},
         try_commit_geometry,
     },
     post::is_via_in_smd_pad,
     types::AStarScratch,
 };
+use drc_check::edit::DrcTxn;
 use drc_check::DrcEngine;
 use grid_core::{NetId, SegmentIR, ViaIR};
 use router_metal::MetalBackend;
@@ -115,22 +115,32 @@ impl Crossing<'_> {
         displaced_nets.sort_unstable();
         displaced_nets.dedup();
         let displaced_before = snapshot_partitions(board, drc, &displaced_nets);
-        let (pre_segs, pre_vias) = (drc.segs.len(), drc.vias.len());
         let mut removed: Vec<SegmentIR> = Vec::new();
+        let mut txn = DrcTxn::begin(drc);
         for &sid in &sids {
-            if let Some(seg) = drc.segs.get(sid).and_then(|o| o.clone()) {
+            if let Some(seg) = txn.query().segs.get(sid).and_then(|o| o.clone()) {
                 removed.push(seg);
-                drc.remove_segment(sid);
+                txn.remove_segment(sid);
             }
         }
-        if !try_commit_geometry(drc, segs, vias) {
+        if !try_commit_geometry(txn.query(), segs, vias) {
             stats.rejects.drc_conflict += 1;
-            for orig in &removed {
-                drc.add_segment(orig.clone());
-            }
             return false;
         }
-        commit_geometry(drc, segs, vias);
+        for s in segs {
+            txn.add_segment(s.clone());
+        }
+        for v in vias {
+            let existing = txn.query().vias.iter().position(|o| {
+                o.as_ref().is_some_and(|o| {
+                    o.net_id == v.net_id
+                        && ((o.x_nm - v.x_nm) as f64).hypot((o.y_nm - v.y_nm) as f64) <= 1_000.
+                })
+            });
+            if existing.is_none() {
+                txn.add_via(v.clone());
+            }
+        }
         let mut ok = true;
         for (i, orig) in removed.iter().enumerate() {
             if deadline_passed(t0, max_elapsed_ms) {
@@ -141,7 +151,7 @@ impl Crossing<'_> {
             let wb = hot.window_id * 64 + 16 + i * 4;
             if !reroute_blocker(
                 ctx,
-                drc,
+                &mut txn,
                 orig,
                 metal_backend.as_deref_mut(),
                 stats,
@@ -154,38 +164,30 @@ impl Crossing<'_> {
             }
         }
         if ok && !deadline_passed(t0, max_elapsed_ms) {
-            let hot_improved = NetPartition::of(board, drc, hot.net_id, ContactMode::Exact).len()
+            let hot_improved = NetPartition::of(board, txn.query(), hot.net_id, ContactMode::Exact)
+                .len()
                 < hot_before.len();
-            let displaced_ok = displaced_nets_preserved(board, drc, &displaced_before);
+            let displaced_ok = displaced_before.iter().all(|&(n, ref b)| {
+                NetPartition::of(board, txn.query(), n, ContactMode::Exact) == *b
+            });
             if hot_improved && displaced_ok {
                 if let Some(cache) = ctx.window_v2 {
                     let mut touched: HashSet<_> = displaced_nets.into_iter().collect();
                     touched.insert(hot.net_id);
-                    if cache.accept(board, drc, touched, Some(hot.net_id), best_score) {
+                    if cache.accept(board, txn.query(), touched, Some(hot.net_id), best_score) {
+                        txn.commit();
                         return true;
                     }
                 } else {
-                    let cand = evaluate_board_oracle(board, drc, constraints);
+                    let cand = evaluate_board_oracle(board, txn.query(), constraints);
                     if cand.is_strictly_better(best_score) {
                         *best_score = cand;
+                        txn.commit();
                         return true;
                     }
                 }
             }
             stats.rejects.oracle_rejected += 1;
-        }
-        for sid in pre_segs..drc.segs.len() {
-            if drc.segs[sid].is_some() {
-                drc.remove_segment(sid);
-            }
-        }
-        for vid in pre_vias..drc.vias.len() {
-            if drc.vias[vid].is_some() {
-                drc.remove_via(vid);
-            }
-        }
-        for orig in &removed {
-            drc.add_segment(orig.clone());
         }
         false
     }

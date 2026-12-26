@@ -57,6 +57,16 @@ impl Window<'_> {
         let ctx = self.ctx;
         let grid = ctx.grid;
         let hot = self.hot;
+        let is_diff = ctx
+            .constraints
+            .diff_pairs
+            .iter()
+            .any(|dp| dp.pos_net == hot.net_id || dp.neg_net == hot.net_id);
+        if is_diff || (hot.kind != "open" && protected_nets(ctx.constraints).contains(&hot.net_id))
+        {
+            self.stats.rejects.oracle_rejected += 1;
+            return false;
+        }
         let starts = self.terminals(&hot.src_pad_ids);
         let goals = self.terminals(&hot.dst_pad_ids);
         if starts.is_empty() || goals.is_empty() {
@@ -77,7 +87,7 @@ impl Window<'_> {
         let (a, b, c, d) = hot.roi_cells;
         let (x, y) = grid.cell_to_nm(a, b);
         let (u, v) = grid.cell_to_nm(c, d);
-        task.bbox_nm = (x, y, u - 1, v - 1);
+        task.bbox_nm = (x, y, u.saturating_sub(1).max(x), v.saturating_sub(1).max(y));
         let mut seen = HashSet::new();
         let mut crossings = Vec::new();
         for soft in [false, true] {
@@ -110,6 +120,7 @@ impl Window<'_> {
                 self.stats.metal_ms += t.elapsed().as_secs_f64() * 1000.;
             }
             let mut inspected = 0;
+            let mut mid_ban: Option<(usize, usize, usize)> = None;
             let mut costs = [(55, 3), (85, 1), (55, 1), (85, 3), (120, 5), (30, 2)].into_iter();
             let mut gpu = paths.into_iter();
             while inspected < 6 && !self.expired() {
@@ -117,6 +128,9 @@ impl Window<'_> {
                     p
                 } else {
                     let Some((vc, pl)) = costs.next() else { break };
+                    if let Some((mx, my, ml)) = mid_ban.take() {
+                        sc.ban_stamp[grid.cell_idx(mx, my, ml)] = 0;
+                    }
                     let old = std::mem::replace(&mut sc.steiner_goals, goal_cells.clone());
                     let result = astar_hard_blocked_exact(
                         ctx.board,
@@ -145,6 +159,7 @@ impl Window<'_> {
                     if p.len() > 2 {
                         let (x, y, l) = p[p.len() / 2];
                         sc.ban_stamp[grid.cell_idx(x, y, l)] = ban;
+                        mid_ban = Some((x, y, l));
                     }
                     p
                 };

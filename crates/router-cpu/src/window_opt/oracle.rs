@@ -199,9 +199,14 @@ impl WindowOracle {
                 return false;
             };
             let new = NetScore::new(board, drc, id);
-            if !new.exact.preserves(&old.exact)
-                || (Some(id) == hot && new.exact.len() >= old.exact.len())
-            {
+            let bad = if Some(id) == hot {
+                !new.exact.preserves(&old.exact) || new.exact.len() >= old.exact.len()
+            } else if hot.is_some() {
+                new.exact != old.exact
+            } else {
+                !new.exact.preserves(&old.exact) || new.exact.len() > old.exact.len()
+            };
+            if bad {
                 return false;
             }
             macro_rules! replace {

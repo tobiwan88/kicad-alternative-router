@@ -62,6 +62,8 @@ fn open_ripup_rolls_back_atomically_when_blocker_unroutable() {
     let constraints = ripup_constraints(&board, false);
     let before_segs = drc.segs.iter().flatten().count();
     let before_vias = drc.vias.iter().flatten().count();
+    let before_slots = format!("{:?}", drc.segs);
+    let before_via_slots = format!("{:?}", drc.vias);
     let mut metal = MetalBackend::new().ok();
     let stats = run_window_optimizer(
         &board,
@@ -82,6 +84,16 @@ fn open_ripup_rolls_back_atomically_when_blocker_unroutable() {
     );
     assert_eq!(drc.segs.iter().flatten().count(), before_segs);
     assert_eq!(drc.vias.iter().flatten().count(), before_vias);
+    assert_eq!(
+        format!("{:?}", drc.segs),
+        before_slots,
+        "segment slots exact after rejection"
+    );
+    assert_eq!(
+        format!("{:?}", drc.vias),
+        before_via_slots,
+        "via slots exact after rejection"
+    );
     assert_eq!(
         drc.segs.iter().flatten().filter(|s| s.net_id == 1).count(),
         0,

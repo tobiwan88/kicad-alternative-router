@@ -104,17 +104,29 @@ pub(super) fn raster(
             w + (vr + c).max(dr + h),
         );
     }
+    let mut same_net_vias: Vec<(bool, (usize, usize))> = Vec::new();
     for (id, v) in drc.vias.iter().enumerate() {
         let Some(v) = v else { continue };
         if v.net_id == net {
+            let hh = dr + v.drill_nm / 2 + board.rules.min_hole_to_hole_nm;
+            let (x0, y0) = grid.nm_to_cell_clamped(v.x_nm - hh, v.y_nm - hh);
+            let (x1, y1) = grid.nm_to_cell_clamped(v.x_nm + hh, v.y_nm + hh);
+            for y in y0.max(roi.1)..=y1.min(roi.3) {
+                for x in x0.max(roi.0)..=x1.min(roi.2) {
+                    let (px, py) = grid.cell_to_nm(x, y);
+                    let dist = ((px - v.x_nm) as f64).hypot((py - v.y_nm) as f64);
+                    if dist > 1_000.0 && dist < hh as f64 - 0.5 {
+                        same_net_vias.push((id < drc.fixed_via_count, (x, y)));
+                    }
+                }
+            }
             continue;
         }
         let (c, h) = clearances(v.net_id);
         let (r, d) = (v.diameter_nm / 2, v.drill_nm / 2);
         let via = (vr + r + c)
             .max(dr + d + board.rules.min_hole_to_hole_nm)
-            .max(vr + d + h)
-            .max(dr + r + h);
+            .max(dr.max(d) + vr.max(r) + h);
         let p = (v.x_nm, v.y_nm);
         paint(
             v.net_id,
@@ -128,6 +140,13 @@ pub(super) fn raster(
             hw + (r + c).max(d + h),
             via,
         );
+    }
+    for (fixed, cell) in same_net_vias {
+        if fixed {
+            result.fixed.vias.push(cell);
+        } else {
+            result.movable.vias.push(cell);
+        }
     }
     for l in 0..grid.layers {
         if !ctx.constraints.is_layer_allowed(net, l) {

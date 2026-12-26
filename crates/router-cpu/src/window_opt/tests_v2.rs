@@ -87,6 +87,45 @@ fn t49_raster_agrees_with_drc() {
         );
         assert_eq!(protected.fixed.vias, r.movable.vias);
     }
+    let mut b2 = mk_board(
+        2,
+        vec![net(1, "A", vec![]), net(2, "B", vec![])],
+        vec![],
+        vec![],
+    );
+    b2.via_defs[0].drill_nm = 500_000;
+    let g2 = RoutingGrid::build(&b2, 50_000);
+    let c2 = CompiledConstraints::empty(&b2);
+    let mut d2 = DrcEngine::new(&b2);
+    d2.add_via(ViaIR {
+        diameter_nm: 400_000,
+        drill_nm: 200_000,
+        ..via(2, 5 * M, 5 * M)
+    });
+    let cache2 = WindowOracle::new(&b2, &d2);
+    let (x, y) = g2.nm_to_cell_clamped(5 * M, 5 * M);
+    let roi = (x - 2, y - 22, x + 2, y + 22);
+    let r = raster::raster(
+        context(&b2, &g2, &c2, &[], &cache2),
+        &d2,
+        roi,
+        1,
+        &HashSet::new(),
+    );
+    for gy in y..=y + 22 {
+        let p = g2.cell_to_nm(x, gy);
+        let cand = ViaIR {
+            diameter_nm: 600_000,
+            drill_nm: 500_000,
+            ..via(1, p.0, p.1)
+        };
+        assert_eq!(
+            r.movable.vias.contains(&(x, gy)),
+            !d2.is_via_legal(&cand, None),
+            "asymmetric {p:?}"
+        );
+    }
+    assert!(r.movable.vias.contains(&(x, y + 15)));
 }
 
 fn route(b: &BoardIR, g: &RoutingGrid, d: &mut DrcEngine, ports: &[Vec<TapPort>]) {
@@ -199,7 +238,7 @@ fn t49_open_window_shoves_via_and_preserves_attached_net() {
         .collect();
     assert!(!d.is_segment_legal(&seg(2, 0, (3 * M, y), (7 * M, y), 200_000), None));
     route(&b, &g, &mut d, &ports);
-    assert!(d.vias[0].is_none());
+    assert!(d.vias[0].is_some());
     assert_eq!(d.vias.iter().flatten().count(), 1);
 }
 

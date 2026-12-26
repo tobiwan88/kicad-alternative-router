@@ -303,3 +303,25 @@ fn interior_branch_disconnect_rolls_back() {
     );
     assert_eq!(before, format!("{:?}", t.query().segs));
 }
+
+#[test]
+fn zero_net_obstacle_is_fixed_not_panic() {
+    let b = fixture(false);
+    let c = CompiledConstraints::empty(&b);
+    let env = ShoveEnv {
+        board: &b,
+        constraints: &c,
+        protected_nets: &HashSet::new(),
+        allow_via_in_pad: false,
+    };
+    let mut d = DrcEngine::new(&b);
+    d.add_segment(seg(0, 0, 2, 5, 12, 5));
+    let before = format!("{:?}", d.segs);
+    let intruder = [Copper::Segment(horizontal(2, 5_300_000))];
+    let mut t = DrcTxn::begin(&mut d);
+    assert_eq!(
+        try_shove(&mut t, &env, &intruder, &Default::default()).unwrap_err(),
+        ShoveFail::Fixed
+    );
+    assert_eq!(before, format!("{:?}", t.query().segs));
+}
