@@ -7,6 +7,8 @@ use grid_core::geom::{
 use grid_core::{BoardIR, NetId, PadIR, PadShape, SegmentIR, ViaIR};
 use serde::{Deserialize, Serialize};
 
+pub mod edit;
+
 const CELL_NM: i64 = 2_000_000; // 2.0 mm uniform spatial hash bucket
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -40,7 +42,7 @@ pub struct DrcViolation {
 }
 
 #[derive(Debug, Clone)]
-struct LayeredGrid {
+pub(crate) struct LayeredGrid {
     origin_x: i64,
     origin_y: i64,
     cols: usize,
@@ -73,7 +75,7 @@ impl LayeredGrid {
         (c0, r0, c1, r1)
     }
 
-    fn insert(&mut self, layer: usize, x0: i64, y0: i64, x1: i64, y1: i64, id: u32) {
+    pub(crate) fn insert(&mut self, layer: usize, x0: i64, y0: i64, x1: i64, y1: i64, id: u32) {
         let (c0, r0, c1, r1) = self.range(x0, y0, x1, y1);
         let base = layer * self.rows * self.cols;
         for r in r0..=r1 {
@@ -84,7 +86,7 @@ impl LayeredGrid {
         }
     }
 
-    fn remove(&mut self, layer: usize, x0: i64, y0: i64, x1: i64, y1: i64, id: u32) {
+    pub(crate) fn remove(&mut self, layer: usize, x0: i64, y0: i64, x1: i64, y1: i64, id: u32) {
         let (c0, r0, c1, r1) = self.range(x0, y0, x1, y1);
         let base = layer * self.rows * self.cols;
         for r in r0..=r1 {
@@ -127,8 +129,8 @@ pub struct DrcEngine<'a> {
     pub board: &'a BoardIR,
     pad_grid: LayeredGrid,
     keepout_grid: LayeredGrid,
-    seg_grid: LayeredGrid,
-    via_grid: LayeredGrid, // uses layer 0 only (through-hole vias span all layers)
+    pub(crate) seg_grid: LayeredGrid,
+    pub(crate) via_grid: LayeredGrid, // uses layer 0 only (through-hole vias span all layers)
     pub segs: Vec<Option<SegmentIR>>,
     pub vias: Vec<Option<ViaIR>>,
     pub fixed_seg_count: usize,
