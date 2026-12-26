@@ -17,6 +17,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+mod phase6_args;
+
 #[derive(Copy, Clone, Debug, ValueEnum)]
 enum CliBackend {
     Auto,
@@ -183,6 +185,9 @@ struct Args {
     /// Export compiled constraints.v1 rules as a KiCad 10 .kicad_dru file
     #[arg(long)]
     export_dru: Option<PathBuf>,
+
+    #[command(flatten)]
+    phase6: phase6_args::Phase6Args,
 }
 
 #[derive(Debug, Serialize)]
@@ -713,6 +718,7 @@ pub fn run() -> Result<()> {
             CliPolicy::Sidecar => Some(sidecar_base_url(&args.sidecar_url)),
             CliPolicy::Heuristic => None,
         },
+        phase6: (&args.phase6).into(),
         ..Default::default()
     };
     if let Some(b) = args.metal_min_batch {
