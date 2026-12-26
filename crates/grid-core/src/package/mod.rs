@@ -1,0 +1,83 @@
+//! Pad-array lattice detection for BGA-style area arrays and QFN-style
+//! perimeter rows. Any failed fit yields no array (safe legacy fallback).
+//! `pitch_nm`/`origin_nm` are board-axis (x, y) values with cells as
+//! `(ix, iy)` from the board-minimum corner; `pad_ids[i]` sits at `cells[i]`.
+
+mod lattice;
+
+#[cfg(test)]
+mod tests;
+
+use crate::ir::BoardIR;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrayKind {
+    Area,
+    Perimeter,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PadArray {
+    pub kind: ArrayKind,
+    pub pad_ids: Vec<usize>,
+    pub origin_nm: (i64, i64),
+    pub axis_deg: f64,
+    pub pitch_nm: (i64, i64),
+    pub cells: Vec<(i32, i32)>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PadPt {
+    pub id: usize,
+    pub x: f64,
+    pub y: f64,
+    pub angle: f64,
+    pub layer_mask: u64,
+    pub through: bool,
+}
+
+pub fn detect_arrays(board: &BoardIR) -> Vec<PadArray> {
+    // Consecutive runs of identical non-empty reference (PadIR has no
+    // footprint UUID). Wildcard refs (REF**) merge distinct parts: unsafe.
+    let mut runs: Vec<(String, Vec<PadPt>)> = Vec::new();
+    for p in &board.pads {
+        if p.reference.is_empty() {
+            runs.push((String::new(), Vec::new()));
+            continue;
+        }
+        let pt = PadPt {
+            id: p.id,
+            x: p.x_nm as f64,
+            y: p.y_nm as f64,
+            angle: p.angle_deg,
+            layer_mask: p.layer_mask,
+            through: p.is_through_hole,
+        };
+        match runs.last_mut() {
+            Some((r, pts)) if *r == p.reference => pts.push(pt),
+            _ => runs.push((p.reference.clone(), vec![pt])),
+        }
+    }
+    let mut out = Vec::new();
+    for (reference, pts) in &runs {
+        if reference.contains('*') || pts.len() < 12 {
+            continue;
+        }
+        let mut by_side: BTreeMap<u64, Vec<PadPt>> = BTreeMap::new();
+        for pt in pts {
+            if pt.through || pt.layer_mask.count_ones() != 1 {
+                continue;
+            }
+            by_side.entry(pt.layer_mask).or_default().push(*pt);
+        }
+        for (_, group) in by_side {
+            if let Some(a) = lattice::fit_area(&group) {
+                out.push(a);
+            } else if let Some(a) = lattice::fit_perimeter(&group) {
+                out.push(a);
+            }
+        }
+    }
+    out
+}

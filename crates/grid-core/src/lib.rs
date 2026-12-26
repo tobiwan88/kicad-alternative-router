@@ -1,9 +1,11 @@
 pub mod constraints;
+pub mod contact;
 pub mod crosstalk;
 pub mod geom;
 pub mod grid;
 pub mod impedance;
 pub mod ir;
+pub mod package;
 
 pub use constraints::{
     compile_constraints, detect_auto_diff_pairs, export_constraints_to_dru, matches_pattern,
