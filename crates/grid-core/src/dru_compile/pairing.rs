@@ -1,0 +1,38 @@
+const SUFFIXES: [(&str, &str); 5] = [
+    ("_P", "_N"),
+    ("_DP", "_DN"),
+    ("_DP", "_DM"),
+    ("D+", "D-"),
+    ("+", "-"),
+];
+
+use super::NetId;
+
+fn bare_signal(stem: &str) -> bool {
+    let leaf = stem.rsplit('/').next().unwrap_or_default();
+    leaf.len() >= 2
+        && (leaf.ends_with(|c: char| c.is_ascii_digit())
+            || [
+                "CK", "CLK", "DQS", "DQ", "RX", "TX", "DATA", "LANE", "REF", "SYNC", "STB",
+            ]
+            .iter()
+            .any(|tag| leaf.ends_with(tag)))
+}
+
+pub(super) fn pair_mate(
+    name: &str,
+    find: impl Fn(&str) -> Option<NetId>,
+) -> Option<(String, NetId)> {
+    for (sp, sn) in SUFFIXES.into_iter().chain([("P", "N")]) {
+        let Some(stem) = name.strip_suffix(sp) else {
+            continue;
+        };
+        if stem.is_empty() || stem == "/" || (sp == "P" && !bare_signal(stem)) {
+            continue;
+        }
+        if let Some(id) = find(&format!("{stem}{sn}")) {
+            return Some((stem.into(), id));
+        }
+    }
+    None
+}

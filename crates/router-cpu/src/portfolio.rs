@@ -256,19 +256,21 @@ pub fn route_board_with_constraints(
     let mut arm_results: Vec<(usize, RouteResult)> = if n_arms == 1 {
         let arm = &arms_source[0];
         let arm_cfg = make_arm_cfg(arm);
-        let res = route_single_arm(
-            board,
-            base_grid,
-            &tap_ports,
-            &net_priorities,
-            &arm_cfg,
-            constraints,
-            &arm.name,
-            pool.as_ref(),
-            t_grid,
-            threads_used,
-            base_p6_stats.clone(),
-        );
+        let res = crate::diff_pair::with_hs_pairs(arm_cfg.phase6.hs_pairs, || {
+            route_single_arm(
+                board,
+                base_grid,
+                &tap_ports,
+                &net_priorities,
+                &arm_cfg,
+                constraints,
+                &arm.name,
+                pool.as_ref(),
+                t_grid,
+                threads_used,
+                base_p6_stats.clone(),
+            )
+        });
         vec![(0, res)]
     } else {
         let run_arms = || {
@@ -278,19 +280,21 @@ pub fn route_board_with_constraints(
                     let arm = &arms_source[ai];
                     let arm_cfg = make_arm_cfg(arm);
                     let g = base_grid.clone_clean();
-                    let res = route_single_arm(
-                        board,
-                        g,
-                        &tap_ports,
-                        &net_priorities,
-                        &arm_cfg,
-                        constraints,
-                        &arm.name,
-                        None,
-                        t_grid,
-                        threads_used,
-                        base_p6_stats.clone(),
-                    );
+                    let res = crate::diff_pair::with_hs_pairs(arm_cfg.phase6.hs_pairs, || {
+                        route_single_arm(
+                            board,
+                            g,
+                            &tap_ports,
+                            &net_priorities,
+                            &arm_cfg,
+                            constraints,
+                            &arm.name,
+                            None,
+                            t_grid,
+                            threads_used,
+                            base_p6_stats.clone(),
+                        )
+                    });
                     (ai, res)
                 })
                 .collect::<Vec<_>>()
@@ -302,6 +306,11 @@ pub fn route_board_with_constraints(
         }
     };
 
+    if cfg.phase6.hs_pairs || cfg.phase6.dru_hs {
+        for (_, r) in &mut arm_results {
+            crate::diff_pair::refresh(board, constraints, r);
+        }
+    }
     // Canonical deterministic selection across portfolio arms (honoring active constraints first).
     arm_results.sort_by_key(|(ai, r)| {
         let uncoupled_dp = r
@@ -347,9 +356,9 @@ pub fn route_board_with_constraints(
         [
             r.metrics.internal_drc_violations,
             r.metrics.constraint_violations,
-            uncoupled_dp,
             r.metrics.open_components_final,
             r.metrics.unrouted_tasks,
+            uncoupled_dp,
             r.metrics.strict_plane_foreign_segs,
             unmatched_lg,
             r.metrics.estimated_thermal_risk,
