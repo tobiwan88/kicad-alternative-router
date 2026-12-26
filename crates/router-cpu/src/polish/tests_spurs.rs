@@ -72,6 +72,7 @@ fn board() -> BoardIR {
         .collect();
     BoardIR {
         pad_zone_connections: Vec::new(),
+        pad_thermals: Default::default(),
         name: "spurs_test".into(),
         layers,
         outline_nm: vec![

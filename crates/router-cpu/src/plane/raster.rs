@@ -170,7 +170,7 @@ impl Raster {
                 match b.effective_zone_connection(pad, p) {
                     ZoneConnection::Solid => continue,
                     ZoneConnection::None => clr(pad.net_id).max(pad.local_clearance_nm),
-                    _ => super::thermal::gap(p),
+                    _ => super::thermal::gap(b, pad, p),
                 }
             } else {
                 clr(pad.net_id).max(pad.local_clearance_nm)

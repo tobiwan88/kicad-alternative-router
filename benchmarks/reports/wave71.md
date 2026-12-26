@@ -1,0 +1,56 @@
+# Waves 7.1 and 7.2 — thermal feedback and row access
+
+**Decision.** Keep assigned access as the default. The best thermal count in this experiment hides new disconnected nets. Do not promote the cost field or the access fallback. These are development boards, not a speed suite.
+
+## Power board
+
+Run the KiCad wrapper with the prepared unrouted input and its original project and rules, zone refill, drill audit, --allow-drc-fail, a unique output and --report-json. All runs below had zero overlapping drills and zero non-thermal errors. All failed clean pass.
+
+For the first eight runs use one thread, one policy arm, no window optimization, 13 fixed rounds and cross --p6c-fair-pass2=true/false with presence/absence of --no-island-stitching. The two arms are independently fixed using --policy-arm. No change in counts or length within either arm was observed. This does not establish identical copper.
+
+| Arm | Runs | Opens | Starved | Stitches on / off | Wire mm |
+|---|---:|---:|---:|---:|---:|
+| split_plane_6 | 4 | 6 | 5 | 24 / 0 | 2131.773 |
+| metal_assisted_dogbone | 4 | 8 | 6 | 21 / 0 | 2090.625 |
+
+Keep split_plane_6 fixed. For the targeted runs supply five 2.5 mm focus windows centered on the affected pads from the initial DRC. This also changes the focus input, so comparisons across the two groups do not isolate cost.
+
+| --thermal-exit-cost | Focus | Opens | Starved |
+|---|---|---:|---:|
+| 0 | none | 6 | 5 |
+| 120 | none | 9 | 2 |
+| 400 | none | 9 | 2 |
+| 45 | pads | 4 | 6 |
+| 120 | pads | 10 | 3 |
+
+Restore the normal portfolio and vary only --router-arg=--p6-access=MODE. The selected arm can change. Binary SHA-256 942830b8d7c84a7dc61a8e07c3d305e51553cbb2e0e6156641c07f36926b7816.
+
+| Access | Runs | Arm | Opens | Starved | Vias | Wire mm |
+|---|---:|---|---:|---:|---:|---:|
+| assigned | 1 | split_plane_6 | 6 | 5 | 451 | 2131.773 |
+| ports | 1 | split_plane_6 | 3 | 3 | 482 | 2263.861 |
+| off | 3 | split_plane_8 | 3 | 1 | 473 | 2278.221 |
+
+The off runs took 25.912, 25.835 and 26.246 seconds in the router. A second KiCad refill on the first pair showed two new opens on /RR_F and /LX. /CHG_GATE remained open. U5 pad 10 remained starved. The assigned run had two opens on /SCL and one each on /USB_PG_N, /CHG_GATE, /R_P and /RR_C. The count-only retry selected off. Replaying both DRC reports through the final per-net guard rejects that swap. The guard checks counts per named net and error class. It cannot prove the same pad remains connected within a net.
+
+On the other local boards, off gave 0 opens on bunny_mainboard and 1 on crabby_face, both with zero errors and overlaps. Assigned passed crabby_face with the thermal retry enabled and did not trigger a retry. The full retry costs a second router call plus import and validation. Report both attempts even when discarded. No timing claim from the retry experiment.
+
+Local run directories under benchmarks/runs are w71-stitch, w71a, w71b, w71c, w71d and w71e. Private layouts and raw coordinates stay local.
+
+## DDR5 testbed
+
+On the previous routed layout, a geometric screen of three axial sites and their leads found foreign vias blocking all three at 11 of the 12 open J1 endpoints. The screen counted 15 distinct blocking vias. This is post-route evidence, not proof of what blocked the original search. The new synthetic test inserts a via after candidate generation and checks that one jog survives exact DRC. The experiment requires at least one initially legal axial candidate and only handles one-sided, axis-aligned rows.
+
+With the same wrapper and antmicro_ddr5_testbed, pass the indicated switch via --router-arg. Local runs w72a and w72b used SHA-256 3e3c9dff952e3476c17bc32201ae85e47bc206c3541cbc7054a38af5192794db. Initial runs had zero errors and overlaps. None passed.
+
+| Switch | Opens | Vias | Wire mm | Newly open nets versus assigned |
+|---|---:|---:|---:|---|
+| --p6-access=assigned | 12 | 280 | 899.523 | — |
+| --p6-row-jogs | 7 | 272 | 927.977 | TDQS_P, DQ6, CA4, CA13 |
+| --p6-access=ports | 11 | 260 | 914.298 | CA12, CA10, CA8, CA4, CA0, CA11, DQ2, DQ0, LBDQS |
+| --p6-rows=false | 5 | 241 | 988.965 | CA10, CLK_P, CA13 |
+| --p6-access=off | 8 | 223 | 932.485 | VDD, DQ6, CA4, DQ2, CA1, DQ0 |
+
+The assigned reference had three GND opens and one each on CS_N, TDQS_N, CA6, DQ7, DQ4, DQ1, DQ3, DQS_P and OTD_CA_A. DQS_P and DQ7 persist with jogs and rows disabled. Treat these modes as independent experiments. A lower total can hide a clock regression, so the next experiment must preserve existing connections during local repair.
+
+Two more serial repetitions per mode reproduced all seven jog opens and all five row-disabled opens by name after a second KiCad refill. All six reports had zero errors and overlaps. Router times were 12.619, 12.642 and 12.677 seconds for jogs and 9.009, 8.543 and 8.976 seconds with rows disabled. Neither mode satisfies connectivity preservation. These are diagnostic times on incomplete boards.

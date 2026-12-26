@@ -63,6 +63,7 @@ fn make_board(starved: bool) -> grid_core::BoardIR {
     };
     grid_core::BoardIR {
         pad_zone_connections: Vec::new(),
+        pad_thermals: Default::default(),
         name: "window_opt_test".to_string(),
         layers: vec![
             LayerIR {

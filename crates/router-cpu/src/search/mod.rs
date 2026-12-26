@@ -303,6 +303,7 @@ mod tests {
         };
         BoardIR {
             pad_zone_connections: Vec::new(),
+            pad_thermals: Default::default(),
             name: "search_test".into(),
             layers: (0..2)
                 .map(|i| LayerIR {

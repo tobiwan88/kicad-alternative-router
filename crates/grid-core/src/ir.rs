@@ -2,6 +2,7 @@ use crate::constraints::{compile_constraints, CompiledConstraints, RoutingConstr
 use crate::geom::{point_in_polygon, point_in_polygon_with_holes, polygon_bbox};
 use crate::impedance::{StackupIR, StackupLayer};
 use crate::tuning::{TuningProfile, TuningProfiles};
+use crate::PadThermal;
 use dsn_ses_io::dru::DruRules;
 use dsn_ses_io::dsn::{transform_image_point, DsnDesign, DsnShapeGeom, DsnViaDef};
 use serde::{Deserialize, Serialize};
@@ -220,6 +221,8 @@ pub struct BoardIR {
     pub tuning_profiles: TuningProfiles,
     #[serde(default)]
     pub pad_zone_connections: Vec<ZoneConnection>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pad_thermals: BTreeMap<usize, PadThermal>,
 }
 
 // Optional KiCad `board_meta.json` deserialization structs.
@@ -306,6 +309,8 @@ pub struct MetaPadJson {
     pub local_clearance_nm: i64,
     #[serde(default)]
     pub zone_connection: ZoneConnection,
+    #[serde(flatten)]
+    pub thermal: PadThermal,
 }
 
 #[derive(Debug, Deserialize)]
@@ -640,6 +645,7 @@ impl BoardIR {
         // Pads: prefer KiCad board_meta.json when present (exact OBB, roundrect radius, PTH drills, NPTH holes).
         let mut pads = Vec::new();
         let mut pad_zone_connections: Vec<ZoneConnection> = Vec::new();
+        let mut pad_thermals = BTreeMap::new();
         if let Some(m) = meta {
             for mp in &m.pads {
                 let nid =
@@ -675,6 +681,9 @@ impl BoardIR {
                     nets[(nid - 1) as usize].pad_ids.push(pid);
                 }
                 pad_zone_connections.push(mp.zone_connection);
+                if mp.thermal != PadThermal::default() {
+                    pad_thermals.insert(pid, mp.thermal);
+                }
                 pads.push(PadIR {
                     id: pid,
                     reference: mp.reference.clone(),
@@ -1371,6 +1380,7 @@ impl BoardIR {
                 netclass_profiles: m.netclass_tuning_profiles.clone(),
             }),
             pad_zone_connections,
+            pad_thermals,
         }
     }
 

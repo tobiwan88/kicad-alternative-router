@@ -873,6 +873,32 @@ def _safe_zone_connection(obj: Any, names: tuple[str, ...], default: str) -> str
     return default
 
 
+def pad_thermal_fields(pad: Any, footprint: Any = None) -> dict[str, Any]:
+    getters = ("GetLocalZoneConnection", "GetZoneConnection")
+    mode = _safe_zone_connection(pad, getters, "inherited")
+    if mode == "inherited":
+        mode = _safe_zone_connection(footprint, getters, "inherited")
+    fields: dict[str, Any] = {"zone_connection": mode}
+    for key, getters in (
+        ("thermal_gap_nm", ("GetLocalThermalGapOverride", "GetThermalGap")),
+        ("thermal_bridge_width_nm", ("GetLocalThermalSpokeWidthOverride", "GetLocalSpokeWidthOverride")),
+    ):
+        value = _safe_zone_int(pad, getters)
+        if value > 0:
+            fields[key] = value
+    # Zero degrees is a real direction, unlike zero-width inherited dimensions.
+    for getter in ("GetThermalSpokeAngleDegrees", "GetThermalSpokeAngle"):
+        try:
+            value = getattr(pad, getter)()
+            degrees = float(value.AsDegrees() if hasattr(value, "AsDegrees") else value)
+        except (AttributeError, TypeError, ValueError, RuntimeError, OverflowError):
+            continue
+        if math.isfinite(degrees):
+            fields["thermal_spoke_angle_deg"] = degrees
+            break
+    return fields
+
+
 def zone_thermal_fields(z: Any) -> dict[str, Any]:
     return {
         "thermal_gap_nm": _safe_zone_int(z, ("GetThermalReliefGap",)),
@@ -1084,7 +1110,7 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
                     "is_through_hole": bool(is_th),
                     "roundrect_radius_nm": int(rr),
                     "local_clearance_nm": max(pad_lc, fp_lc),
-                    "zone_connection": _safe_zone_connection(pad, ("GetZoneConnection",), "inherited"),
+                    **pad_thermal_fields(pad, fp),
                 }
             )
     bbox = board.GetBoardEdgesBoundingBox()

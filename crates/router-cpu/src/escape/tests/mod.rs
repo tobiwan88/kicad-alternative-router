@@ -1,5 +1,6 @@
 mod arrays;
 mod assign;
+mod row_jogs;
 mod splice;
 
 use super::{augment_tap_ports, AccessGeom, AugmentCtx};
@@ -113,6 +114,7 @@ pub(crate) fn board(layers: usize, via: (i64, i64), mut pads: Vec<PadIR>) -> Boa
         fixed_vias: vec![],
         tuning_profiles: Default::default(),
         pad_zone_connections: Vec::new(),
+        pad_thermals: Default::default(),
     }
 }
 

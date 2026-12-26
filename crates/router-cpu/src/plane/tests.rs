@@ -258,3 +258,147 @@ fn tht_thermal_is_thermal_for_pth_and_solid_for_smd() {
         "SMD must connect solidly, no spokes"
     );
 }
+
+#[test]
+fn isolated_spokes_do_not_support_each_other_through_the_pad() {
+    let b = fixture();
+    let mut d = DrcEngine::new(&b);
+    let mut cut = barrier(0, 7_000_000);
+    cut.ay_nm = 0;
+    cut.by_nm = b.bbox_nm.3;
+    d.add_segment(cut);
+    let map = Islands::build(&b, &d, 1);
+    assert_eq!(map.starved, 2);
+    assert_eq!(NetPartition::of_with_islands(&b, &d, 1, &map).len(), 2);
+
+    d.add_via(grid_core::ViaIR {
+        net_id: 1,
+        x_nm: 10_000_000,
+        y_nm: 7_000_000,
+        diameter_nm: 500_000,
+        drill_nm: 250_000,
+        via_def_idx: 0,
+        top_layer: 0,
+        bottom_layer: 3,
+    });
+    let map = Islands::build(&b, &d, 1);
+    assert_eq!(map.starved, 1);
+    assert_eq!(NetPartition::of_with_islands(&b, &d, 1, &map).len(), 1);
+}
+
+#[test]
+fn dangling_copper_cannot_anchor_isolated_spokes() {
+    let b = single_pour(ZoneConnection::Thermal, None);
+    let mut d = DrcEngine::new(&b);
+    let mut cut = barrier(0, 7_000_000);
+    cut.ay_nm = 0;
+    cut.by_nm = b.bbox_nm.3;
+    d.add_segment(cut);
+    assert_eq!(Islands::build(&b, &d, 1).starved, 2);
+
+    d.add_segment(SegmentIR {
+        net_id: 1,
+        layer_idx: 0,
+        width_nm: 150_000,
+        ax_nm: 5_000_000,
+        ay_nm: 5_000_000,
+        bx_nm: 5_000_000,
+        by_nm: 7_000_000,
+    });
+    assert_eq!(Islands::build(&b, &d, 1).starved, 2);
+
+    d.add_via(grid_core::ViaIR {
+        net_id: 1,
+        x_nm: 10_000_000,
+        y_nm: 7_000_000,
+        diameter_nm: 500_000,
+        drill_nm: 250_000,
+        via_def_idx: 0,
+        top_layer: 0,
+        bottom_layer: 3,
+    });
+    let map = Islands::build(&b, &d, 1);
+    assert_eq!(map.starved, 2);
+    assert_eq!(NetPartition::of_with_islands(&b, &d, 1, &map).len(), 2);
+}
+
+#[test]
+fn single_pad_pour_without_an_alternative_anchor_is_not_penalized() {
+    let b = fixture();
+    let d = DrcEngine::new(&b);
+    assert_eq!(Islands::build(&b, &d, 1).starved, 0);
+}
+
+#[test]
+fn pad_thermal_overrides_change_carve_and_rotate_spokes() {
+    let mut b = single_pour(ZoneConnection::Thermal, None);
+    let pad = &b.pads[0];
+    b.pad_thermals.insert(
+        pad.id,
+        grid_core::PadThermal {
+            thermal_gap_nm: Some(500_000),
+            thermal_bridge_width_nm: Some(400_000),
+            thermal_spoke_angle_deg: Some(45.0),
+        },
+    );
+    let d = DrcEngine::new(&b);
+    let p = &b.planes[0];
+    let r = raster::Raster::new(&b, &d, p).unwrap();
+    assert!(r.at(pad.x_nm + pad.hx_nm + 350_000, pad.y_nm).is_none());
+    let site = thermal::ThermalSite::new(&b, &d, p, pad, &r);
+    assert_eq!(site.spokes.len(), 4);
+    for (_, s) in site.spokes {
+        assert_eq!(s.width_nm, 400_000);
+        assert_eq!((s.bx_nm - s.ax_nm).abs(), (s.by_nm - s.ay_nm).abs());
+        assert!(grid_core::pad_to_point_dist(pad, s.ax_nm, s.ay_nm) <= 1.0);
+        assert!(grid_core::pad_to_point_dist(pad, s.bx_nm, s.by_nm) > 500_000.0);
+    }
+}
+
+#[test]
+fn exit_cost_only_protects_locally_constrained_thermal_pads() {
+    let mut b = single_pour(ZoneConnection::Thermal, None);
+    let mut grid = grid_core::RoutingGrid::build(&b, 100_000);
+    let initial = grid.pad_proximity_penalty.clone();
+    reserve_thermal_exits(&b, &mut grid, 120, &[]);
+    assert_eq!(initial, grid.pad_proximity_penalty);
+    b.pad_thermals.insert(
+        b.pads[0].id,
+        grid_core::PadThermal {
+            thermal_gap_nm: Some(300_000),
+            ..Default::default()
+        },
+    );
+    reserve_thermal_exits(&b, &mut grid, 0, &[]);
+    assert_eq!(initial, grid.pad_proximity_penalty);
+    reserve_thermal_exits(&b, &mut grid, 120, &[]);
+    let changed: Vec<_> = initial
+        .iter()
+        .zip(&grid.pad_proximity_penalty)
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+        .collect();
+    assert!(!changed.is_empty());
+    for (idx, (_, value)) in changed {
+        assert!(idx < grid.width * grid.height);
+        assert_eq!(*value, 120);
+        assert_eq!(grid.plane_net[idx], 1);
+    }
+}
+
+#[test]
+fn feedback_targets_inherited_thermal_without_local_metadata() {
+    let board = single_pour(ZoneConnection::Thermal, None);
+    let mut grid = grid_core::RoutingGrid::build(&board, 100_000);
+    let initial = grid.pad_proximity_penalty.clone();
+    let mut focus = [crate::FocusWindow {
+        kind: "starved_thermal".into(),
+        net_id: 2,
+        bbox_nm: board.bbox_nm,
+    }];
+    reserve_thermal_exits(&board, &mut grid, 120, &focus);
+    assert_eq!(initial, grid.pad_proximity_penalty);
+    focus[0].net_id = 1;
+    reserve_thermal_exits(&board, &mut grid, 120, &focus);
+    assert_ne!(initial, grid.pad_proximity_penalty);
+}

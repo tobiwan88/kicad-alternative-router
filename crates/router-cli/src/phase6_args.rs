@@ -20,6 +20,15 @@ impl From<AccessArg> for AccessMode {
 
 #[derive(clap::Args, Debug, Clone)]
 pub struct Phase6Args {
+    /// Soft cost for crossing locally constrained thermal spokes.
+    #[arg(long, default_value_t = 0, conflicts_with = "off")]
+    thermal_exit_cost: u16,
+    /// Select a single named policy arm for a controlled run.
+    #[arg(long = "policy-arm")]
+    policy_arm: Option<String>,
+    /// Retain the island model but omit orphan stitch vias.
+    #[arg(long = "no-island-stitching", conflicts_with = "off")]
+    skip_island_stitching: bool,
     #[arg(long = "p6-off", conflicts_with = "dru_hs", default_value_t = false)]
     pub off: bool,
     #[arg(long = "p6-access", value_enum, default_value_t = AccessArg::Assigned)]
@@ -46,6 +55,8 @@ pub struct Phase6Args {
         default_missing_value = "true"
     )]
     pub rows: bool,
+    #[arg(long = "p6-row-jogs", conflicts_with = "off")]
+    pub row_jogs: bool,
     #[arg(
         long = "p6-grid-snap",
         default_value_t = true,
@@ -132,10 +143,30 @@ pub struct Phase6Args {
     pub window_v2: bool,
 }
 
+impl Phase6Args {
+    pub fn select_arm(
+        &self,
+        policy: &policy_api::PolicyResponse,
+    ) -> anyhow::Result<Option<Vec<policy_api::PortfolioArmPolicy>>> {
+        let Some(name) = &self.policy_arm else {
+            return Ok(None);
+        };
+        let arm = policy
+            .portfolio_arms
+            .iter()
+            .find(|arm| &arm.name == name)
+            .ok_or_else(|| anyhow::anyhow!("unknown policy arm {name}"))?;
+        Ok(Some(vec![arm.clone()]))
+    }
+}
+
 impl From<&Phase6Args> for Phase6Config {
     fn from(args: &Phase6Args) -> Self {
         if args.off {
-            return Self::off();
+            return Self {
+                fixed_rounds: args.fixed_rounds,
+                ..Self::off()
+            };
         }
         Self {
             access: args.access.into(),
@@ -144,6 +175,7 @@ impl From<&Phase6Args> for Phase6Config {
             roi_stamp: args.roi_stamp,
             fixed_rounds: args.fixed_rounds,
             rows: args.rows,
+            row_jogs: args.rows && args.row_jogs,
             grid_snap: args.grid_snap,
             soft_probe: args.soft_probe,
             spur_prune: args.spur_prune,
@@ -156,6 +188,8 @@ impl From<&Phase6Args> for Phase6Config {
             hs_pairs: args.hs_pairs,
             tuning_delay: args.tuning_delay,
             plane_islands: args.plane_islands,
+            thermal_exit_cost: args.thermal_exit_cost,
+            skip_island_stitching: args.skip_island_stitching,
             snap_tracks: args.snap_tracks,
             shove_depth: args.shove_depth,
             window_v2: args.window_v2,
@@ -250,6 +284,25 @@ mod tests {
         assert!(cfg.fair_pass2);
         assert!(cfg.access_evict);
         assert_eq!(cfg.fixed_rounds, Some(6));
+    }
+
+    #[test]
+    fn stitching_control_keeps_island_evaluation() {
+        let cfg = config(&["prog", "--no-island-stitching"]);
+        assert!(cfg.skip_island_stitching && cfg.plane_islands);
+        assert!(!config(&["prog"]).skip_island_stitching);
+        assert_eq!(
+            config(&["prog", "--p6-off", "--p6-fixed-rounds=13"]).fixed_rounds,
+            Some(13)
+        );
+        assert!(TestCli::try_parse_from(["prog", "--no-island-stitching", "--p6-off"]).is_err());
+    }
+
+    #[test]
+    fn row_jogs_require_row_access() {
+        assert!(!config(&["prog"]).row_jogs);
+        assert!(config(&["prog", "--p6-row-jogs"]).row_jogs);
+        assert!(!config(&["prog", "--p6-row-jogs", "--p6-rows=false"]).row_jogs);
     }
 
     #[test]

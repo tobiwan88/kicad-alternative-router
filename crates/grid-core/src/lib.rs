@@ -9,6 +9,7 @@ pub mod grid_snap;
 pub mod impedance;
 pub mod ir;
 pub mod package;
+mod pad_thermal;
 pub mod tuning;
 
 pub use constraints::{
@@ -30,4 +31,5 @@ pub use ir::{
     BoardIR, BoardMetaJson, DesignRules, KeepoutIR, LayerIR, MetaTrackJson, MetaViaJson,
     NetClassIR, NetIR, NetId, PadIR, PadShape, PlaneIR, SegmentIR, ViaIR, ZoneConnection,
 };
+pub use pad_thermal::PadThermal;
 pub use tuning::{TuningLayerEntry, TuningProfile, TuningProfiles};

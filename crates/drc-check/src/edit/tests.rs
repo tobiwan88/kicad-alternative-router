@@ -33,6 +33,7 @@ fn via(net: u32, x: i64, y: i64) -> ViaIR {
 fn board() -> BoardIR {
     BoardIR {
         pad_zone_connections: Vec::new(),
+        pad_thermals: Default::default(),
         name: "txn".into(),
         layers: (0..3)
             .map(|i| LayerIR {

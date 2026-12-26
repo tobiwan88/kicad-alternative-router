@@ -134,6 +134,7 @@ fn outer_pour_smd_pad_starved_thermals_add_risk() {
     // the explicit per-layer outer-pour check must still see the SMD pad.
     let board = BoardIR {
         pad_zone_connections: Vec::new(),
+        pad_thermals: Default::default(),
         name: "thermal_smd_test".into(),
         layers: (0..2)
             .map(|i| LayerIR {
@@ -209,6 +210,7 @@ fn minimal_board() -> BoardIR {
     use grid_core::{LayerIR, NetClassIR, NetIR, StackupIR};
     BoardIR {
         pad_zone_connections: Vec::new(),
+        pad_thermals: Default::default(),
         name: "minimal_test".into(),
         layers: (0..2)
             .map(|i| LayerIR {

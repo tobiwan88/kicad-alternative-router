@@ -75,6 +75,7 @@ pub(super) fn mk_board(
         .collect();
     BoardIR {
         pad_zone_connections: Vec::new(),
+        pad_thermals: Default::default(),
         name: "w5_test".to_string(),
         layers,
         outline_nm: vec![

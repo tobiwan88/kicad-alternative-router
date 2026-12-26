@@ -633,6 +633,12 @@ class TuningProfileAndThermalTests(unittest.TestCase):
         for i, (_, want) in enumerate(cases):
             self.assertEqual(got[f"Z{i}"], want)
 
+    def test_footprint_connection_only_overrides_inherited_pads(self):
+        fp = FakePad(pos=(0, 0), zone_connection=2)
+        for value, expected in [(-1, "solid"), (0, "none"), (1, "thermal")]:
+            pad = FakePad(pos=(0, 0), zone_connection=value)
+            self.assertEqual(bio.pad_thermal_fields(pad, fp)["zone_connection"], expected)
+
     def test_pad_zone_connection_mapping(self):
         pads = [FakePad(pos=(MM, MM), zone_connection=v, number=str(i))
                 for i, v in enumerate([-1, 0, 2, "thermal", "bogus"])]
@@ -640,6 +646,33 @@ class TuningProfileAndThermalTests(unittest.TestCase):
         result = meta(FakeBoard([FakeFootprint("J1", pads)]))
         got = [p["zone_connection"] for p in result["pads"]]
         self.assertEqual(got, ["inherited", "none", "solid", "thermal", "inherited", "inherited"])
+
+    def test_kicad10_pad_thermal_overrides(self):
+        pad = FakePad(pos=(MM, MM), zone_connection=2, number="4")
+        pad.GetLocalZoneConnection = lambda: 1
+        pad.GetLocalThermalGapOverride = lambda: 300_000
+        pad.GetLocalThermalSpokeWidthOverride = lambda: 400_000
+        pad.GetThermalSpokeAngleDegrees = lambda: 0.0
+        row = meta(FakeBoard([FakeFootprint("J6", [pad])]))["pads"][0]
+        self.assertEqual(row["zone_connection"], "thermal")
+        self.assertEqual(row["thermal_gap_nm"], 300_000)
+        self.assertEqual(row["thermal_bridge_width_nm"], 400_000)
+        self.assertEqual(row["thermal_spoke_angle_deg"], 0.0)
+
+    def test_pad_thermal_fallback_and_inheritance(self):
+        inherited = {"zone_connection": "inherited"}
+        self.assertEqual(bio.pad_thermal_fields(object()), inherited)
+        pad = SimpleNamespace(GetLocalThermalGapOverride=lambda: None,
+                              GetLocalThermalSpokeWidthOverride=lambda: 0,
+                              GetThermalSpokeAngleDegrees=lambda: float("nan"))
+        self.assertEqual(bio.pad_thermal_fields(pad), inherited)
+        legacy = SimpleNamespace(GetZoneConnection=lambda: 1, GetThermalGap=lambda: 500_000,
+                                 GetLocalSpokeWidthOverride=lambda: MM,
+                                 GetThermalSpokeAngle=lambda: SimpleNamespace(AsDegrees=lambda: 45.0))
+        self.assertEqual(bio.pad_thermal_fields(legacy), {
+            "zone_connection": "thermal", "thermal_gap_nm": 500_000,
+            "thermal_bridge_width_nm": MM, "thermal_spoke_angle_deg": 45.0,
+        })
 
     def test_kicad_pro_fallback_after_malformed_first_candidate(self):
         with tempfile.TemporaryDirectory() as td:

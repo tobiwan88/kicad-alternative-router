@@ -43,7 +43,7 @@ fn quantize(v_nm: i64) -> i64 {
 
 /// Half-open quadrants, so each cardinal direction belongs to exactly one.
 #[inline]
-fn quadrant(dx: i64, dy: i64) -> u8 {
+pub(super) fn quadrant(dx: i64, dy: i64) -> u8 {
     match (dx, dy) {
         (x, y) if x > 0 && y >= 0 => 0,
         (x, y) if x <= 0 && y > 0 => 1,

@@ -1080,6 +1080,7 @@ mod tests {
         let layer_names: Vec<String> = (0..n_layers).map(|i| layer_name(i, n_layers)).collect();
         BoardIR {
             pad_zone_connections: Vec::new(),
+            pad_thermals: Default::default(),
             name: "test".to_string(),
             layers: (0..n_layers)
                 .map(|i| LayerIR {

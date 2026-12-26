@@ -710,6 +710,7 @@ pub fn run() -> Result<()> {
         max_iterations: args.max_iter,
         threads: args.threads,
         portfolio_size: args.portfolio,
+        policy_arms: args.phase6.select_arm(&policy_outcome.response)?,
         intra_pass_batching: args.intra_pass_batching,
         plane_layer_mult: policy_outcome.response.congestion_schedule.plane_layer_mult,
         via_cost: policy_outcome.response.congestion_schedule.via_cost,

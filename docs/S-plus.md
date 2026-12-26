@@ -14,6 +14,12 @@ No aggregate score can override a failed condition. Today the project misses all
 
 The follow-up two-layer DSN check (w7-gate-smoke, same a92c5a4 router) passed three times per arm. Median process times were 0.588 s and 1.703 s for Wave 6D and Freerouting respectively, a 2.90× ratio. Via counts were 28 and 12 on every run. The candidate fails the via budget even on this clean board. The prior 2.72× result is a separate sample.
 
+## Review after Waves 7.1 and 7.2
+
+The [thermal and DDR5 ablations](../benchmarks/reports/wave71.md) leave both gates open. Disabling access reached the thermal count target but broke previously connected nets and lost a clean control. DDR5 row changes introduced new opens including CLK_P in the lowest-count variant. Keep both changes opt-in. Track open counts per net in addition to totals. A net with unknown identity blocks automatic acceptance of a remaining open.
+
+For the next wave, start with the assigned layout. Extract one blocked endpoint and its actual via owner. Change only that neighborhood, check the displaced net and every previously connected neighbor, then refill and compare KiCad findings. Record rollback reasons. Start with DQS_P and DQ7 on DDR5 and U5 pad 10 on the local power board. A full reroute is a diagnostic control, not evidence that local repair works.
+
 ## Work order
 
 | Step | Experiment and owner | Exit check |

@@ -161,6 +161,7 @@ mod tests {
         let names = ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"];
         BoardIR {
             pad_zone_connections: Vec::new(),
+            pad_thermals: Default::default(),
             name: "t".into(),
             layers: names
                 .iter()

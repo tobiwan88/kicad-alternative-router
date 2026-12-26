@@ -1,5 +1,6 @@
 use super::{
     raster::{Raster, COPPER},
+    support::ThermalSupport,
     thermal::ThermalSite,
 };
 use drc_check::DrcEngine;
@@ -23,10 +24,13 @@ impl Islands {
     }
     pub fn build(b: &BoardIR, d: &DrcEngine, n: NetId) -> Self {
         let mut out = Self::default();
+        let mut support = ThermalSupport::default();
         for p in b.planes.iter().filter(|p| p.net_id == n) {
             let Some(mut r) = Raster::new(b, d, p) else {
                 continue;
             };
+            let first_part = out.parts.len();
+            let first_contact = out.contacts.len();
             out.label(&mut r);
             for (pi, &pid) in b.net(n).pad_ids.iter().enumerate() {
                 let pad = &b.pads[pid];
@@ -44,7 +48,11 @@ impl Islands {
                     }
                     _ => {
                         let site = ThermalSite::new(b, d, p, pad, &r);
-                        out.starved += usize::from(site.starved());
+                        if site.starved() {
+                            out.starved += 1;
+                        } else if out.parts.len() > first_part + 1 {
+                            support.record(out.contacts.len(), &site);
+                        }
                         for (id, ray) in site.spokes {
                             out.contacts.push((pi, id));
                             out.envelopes.push(ray);
@@ -52,6 +60,7 @@ impl Islands {
                     }
                 }
             }
+            support.finish_pour(&out.contacts[first_contact..]);
             for (l, other) in &out.pours {
                 if *l != p.layer_idx {
                     continue;
@@ -81,6 +90,7 @@ impl Islands {
             }
             out.pours.push((p.layer_idx, r));
         }
+        out.starved += support.isolated_count(&out, d, n);
         out
     }
     fn label(&mut self, r: &mut Raster) {

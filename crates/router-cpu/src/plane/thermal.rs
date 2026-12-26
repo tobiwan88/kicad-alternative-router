@@ -6,28 +6,53 @@ use grid_core::{
     BoardIR, PadIR, PlaneIR, SegmentIR,
 };
 
-pub(super) fn gap(p: &PlaneIR) -> i64 {
-    if p.thermal_gap_nm > 0 {
-        p.thermal_gap_nm
-    } else {
-        250_000
+pub(super) fn gap(board: &BoardIR, pad: &PadIR, p: &PlaneIR) -> i64 {
+    board
+        .pad_thermal(pad)
+        .thermal_gap_nm
+        .filter(|&value| value > 0)
+        .unwrap_or(if p.thermal_gap_nm > 0 {
+            p.thermal_gap_nm
+        } else {
+            250_000
+        })
+}
+
+// The radial distance to an offset rounded pad differs from half-width + gap on diagonal rays.
+fn radial_extent(pad: &PadIR, dx: f64, dy: f64, offset: i64) -> i64 {
+    let mut lo = 0;
+    let mut hi = pad.bound_r_nm.saturating_add(offset).saturating_add(2);
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        let x = pad.x_nm.saturating_add((dx * mid as f64).round() as i64);
+        let y = pad.y_nm.saturating_add((dy * mid as f64).round() as i64);
+        if grid_core::pad_to_point_dist(pad, x, y) <= offset as f64 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
     }
+    lo
 }
 
 pub(super) struct ThermalSite {
     pub spokes: Vec<(usize, SegmentIR)>,
-    minimum: usize,
+    pub(super) minimum: usize,
 }
 impl ThermalSite {
     pub fn starved(&self) -> bool {
         self.spokes.len() < self.minimum
     }
     pub fn new(board: &BoardIR, drc: &DrcEngine, p: &PlaneIR, pad: &PadIR, r: &Raster) -> Self {
-        let width = if p.thermal_bridge_width_nm > 0 {
-            p.thermal_bridge_width_nm
-        } else {
-            200_000
-        };
+        let local = board.pad_thermal(pad);
+        let width = local
+            .thermal_bridge_width_nm
+            .filter(|&value| value > 0)
+            .unwrap_or(if p.thermal_bridge_width_nm > 0 {
+                p.thermal_bridge_width_nm
+            } else {
+                200_000
+            });
         let minimum = if p.thermal_min_spokes == 0 {
             2
         } else {
@@ -40,13 +65,26 @@ impl ThermalSite {
             };
         }
         let mut spokes = Vec::new();
-        let (sin, cos) = (-pad.angle_deg).to_radians().sin_cos();
-        for (dx, dy, half) in [
+        let angle = local
+            .thermal_spoke_angle_deg
+            .unwrap_or_default()
+            .rem_euclid(90.0);
+        let (sin, cos) = (-pad.angle_deg - angle).to_radians().sin_cos();
+        let gap = gap(board, pad, p);
+        for (dx, dy, axis) in [
             (cos, sin, pad.hx_nm),
             (-cos, -sin, pad.hx_nm),
             (-sin, cos, pad.hy_nm),
             (sin, -cos, pad.hy_nm),
         ] {
+            let (half, outer) = if angle == 0.0 {
+                (axis, axis.saturating_add(gap))
+            } else {
+                (
+                    radial_extent(pad, dx, dy, 0),
+                    radial_extent(pad, dx, dy, gap),
+                )
+            };
             let point = |len: i64| {
                 (
                     pad.x_nm + (dx * len as f64).round() as i64,
@@ -54,7 +92,7 @@ impl ThermalSite {
                 )
             };
             let (ax_nm, ay_nm) = point(half);
-            let (bx_nm, by_nm) = point(half + gap(p) + r.pitch.max(width / 2));
+            let (bx_nm, by_nm) = point(outer.saturating_add(r.pitch.max(width / 2)));
             let Some(id) = r.at(bx_nm, by_nm) else {
                 continue;
             };

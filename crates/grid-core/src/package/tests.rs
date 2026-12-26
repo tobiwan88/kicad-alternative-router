@@ -27,6 +27,7 @@ fn board(pads: Vec<PadIR>) -> BoardIR {
     let layer_names = vec!["F.Cu".to_string(), "B.Cu".to_string()];
     BoardIR {
         pad_zone_connections: Vec::new(),
+        pad_thermals: Default::default(),
         name: "test".into(),
         layers: layer_names
             .iter()

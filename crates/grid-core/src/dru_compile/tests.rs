@@ -31,6 +31,7 @@ fn hs_board() -> BoardIR {
     let names = ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"];
     BoardIR {
         pad_zone_connections: Vec::new(),
+        pad_thermals: Default::default(),
         name: "hs".into(),
         layers: names
             .iter()
@@ -111,6 +112,7 @@ fn layer_specific_gaps_merge_into_one_pair() {
     ];
     let board = BoardIR {
         pad_zone_connections: Vec::new(),
+        pad_thermals: Default::default(),
         name: "hs8".into(),
         layers: names
             .iter()

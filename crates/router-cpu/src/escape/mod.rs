@@ -5,6 +5,7 @@ mod lanes;
 mod layer_plan;
 mod live;
 mod ports;
+mod row_jogs;
 mod shield;
 mod splice;
 

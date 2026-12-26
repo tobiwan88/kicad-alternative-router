@@ -276,7 +276,7 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
         0
     };
 
-    if cfg.phase6.plane_islands {
+    if cfg.phase6.plane_islands && !cfg.phase6.skip_island_stitching {
         let start = Instant::now();
         for n in &board.nets {
             stitch_vias_added += crate::plane::stitch_orphan_islands(

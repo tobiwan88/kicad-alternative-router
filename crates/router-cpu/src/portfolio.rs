@@ -120,7 +120,7 @@ pub fn route_board_with_constraints(
     };
 
     let pitch_nm = choose_grid_pitch_nm(board, cfg.grid_pitch_um);
-    let (base_grid, grid_snapped) = if cfg.phase6.grid_snap || cfg.phase6.snap_tracks {
+    let (mut base_grid, grid_snapped) = if cfg.phase6.grid_snap || cfg.phase6.snap_tracks {
         let arrays = detect_arrays(board);
         let spec = if cfg.phase6.snap_tracks {
             snap_grid_tracks(board, pitch_nm, &arrays)
@@ -140,6 +140,12 @@ pub fn route_board_with_constraints(
     } else {
         (RoutingGrid::build(board, pitch_nm), false)
     };
+    crate::plane::reserve_thermal_exits(
+        board,
+        &mut base_grid,
+        cfg.phase6.thermal_exit_cost,
+        &cfg.focus_windows,
+    );
     let mut tap_drc = DrcEngine::new(board);
     let mut tap_ports = build_tap_ports(board, &base_grid, &mut tap_drc);
     let mut base_p6_stats = if cfg.phase6.access != AccessMode::Off {

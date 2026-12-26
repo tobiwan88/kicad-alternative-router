@@ -340,6 +340,7 @@ mod tests {
         };
         BoardIR {
             pad_zone_connections: Vec::new(),
+            pad_thermals: Default::default(),
             name: "t26".into(),
             layers: layer_names
                 .iter()

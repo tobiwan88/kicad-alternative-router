@@ -285,7 +285,11 @@ pub(crate) fn augment_tap_ports(
             let pad = &ctx.board.pads[pad_id];
             slots.push(pad);
             cands.push(if ctx.wants_access(pad) {
-                pad_candidates(ctx.board, drc, arr, slot, ctx.allow_via_in_pad)
+                let mut sites = pad_candidates(ctx.board, drc, arr, slot, ctx.allow_via_in_pad);
+                if ctx.cfg.row_jogs && arr.kind == ArrayKind::Rows {
+                    super::row_jogs::append(ctx.board, drc, pad, &mut sites);
+                }
+                sites
             } else {
                 Vec::new()
             });

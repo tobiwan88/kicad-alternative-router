@@ -1802,6 +1802,7 @@ fn local_window_fixture() -> (BoardIR, RoutingGrid, Vec<LocalWindowTask>) {
     };
     let board = BoardIR {
         pad_zone_connections: Vec::new(),
+        pad_thermals: Default::default(),
         name: "local_window_test".to_string(),
         layers: (0..4)
             .map(|i| LayerIR {

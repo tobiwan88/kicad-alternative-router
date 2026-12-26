@@ -101,6 +101,7 @@ fn fixture() -> (BoardIR, CompiledConstraints) {
         fixed_vias: vec![],
         tuning_profiles: Default::default(),
         pad_zone_connections: Vec::new(),
+        pad_thermals: Default::default(),
     };
 
     let mut constraints = CompiledConstraints::empty(&board);
@@ -196,6 +197,7 @@ fn asymmetric_fixed_pair_is_not_coupled() {
     };
     let board = BoardIR {
         pad_zone_connections: Vec::new(),
+        pad_thermals: Default::default(),
         name: "asym_dp".into(),
         layers: (0..2)
             .map(|i| LayerIR {

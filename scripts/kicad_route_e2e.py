@@ -180,13 +180,37 @@ def run_drc(pcb_path: Path, drc_json: Path, refill: bool, overlaps: list[dict[st
     }
 
 
-def _drc_score(d: dict[str, Any]) -> tuple[int, int, int, int]:
-    return (
-        d["overlapping_drills"],
-        d["unconnected_count"],
-        d.get("geometric_drc_errors", d["error_count"]),
-        d["error_count"],
-    )
+def _net_label(item: dict[str, Any]) -> str:
+    for key in ("net_name", "netname", "net"):
+        value = item.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    # Quoted zone names may contain brackets. Bus indices belong to the net.
+    desc = str(item.get("description", "")).split(" on ", 1)[0]
+    matches = re.findall(r"\[((?:[^\[\]]|\[[^\[\]]*\])+)\](?=\s|$)", desc)
+    return matches[-1].strip() if matches else ""
+
+
+def _open_nets(drc: dict[str, Any]) -> collections.Counter:
+    nets = collections.Counter()
+    for entry in drc.get("_unconnected_items", []):
+        names = {_net_label(item) for item in entry.get("items", [])}
+        if len(names) == 1 and "" not in names:
+            nets[names.pop()] += 1
+    return nets
+
+
+def _accept_feedback(current: dict[str, Any], retry: dict[str, Any]) -> bool:
+    # A thermal fix cannot pay for a new open, drill overlap or other error type.
+    keys = ("overlapping_drills", "unconnected_count", "error_count")
+    if any(retry[k] > current[k] for k in keys):
+        return False
+    if any(count > current["by_type"].get(kind, 0) for kind, count in retry["by_type"].items()):
+        return False
+    before, after = _open_nets(current), _open_nets(retry)
+    if sum(after.values()) != retry["unconnected_count"] or after - before:
+        return False
+    return any(retry[k] < current[k] for k in keys)
 
 
 def _focus_from_drc(drc_res: dict[str, Any]) -> list[dict[str, Any]]:
@@ -195,19 +219,22 @@ def _focus_from_drc(drc_res: dict[str, Any]) -> list[dict[str, Any]]:
     def add(item: dict[str, Any], default_kind: str) -> None:
         desc = str(item.get("description", ""))
         typ = str(item.get("type", ""))
-        net_m = re.search(r"\[([^\]]+)\]", desc)
-        net_name = (
-            net_m.group(1).strip()
-            if net_m
-            else item.get("net") or item.get("net_name") or item.get("netname")
-        )
+        net_name = _net_label(item)
         if not net_name:
             for sub in item.get("items", []) or []:
-                m2 = re.search(r"\[([^\]]+)\]", str(sub.get("description", "")))
-                if m2:
-                    net_name = m2.group(1).strip()
+                net_name = _net_label(sub)
+                if net_name:
                     break
         pos = item.get("pos") or item.get("position")
+        if typ == "starved_thermal":
+            # KiCad lists the zone anchor before the affected pad.
+            for sub in item.get("items", []) or []:
+                if not re.search(r"\bpad\b", str(sub.get("description", "")), re.I):
+                    continue
+                pad_pos = sub.get("pos") or sub.get("position")
+                if isinstance(pad_pos, dict) and all(pad_pos.get(k) is not None for k in ("x", "y")):
+                    pos = pad_pos
+                    break
         x = y = None
         if isinstance(pos, dict):
             x, y = pos.get("x"), pos.get("y")
@@ -320,7 +347,10 @@ def main() -> int:
     ap.add_argument("--no-crosstalk-halo", action="store_true", help="Disable 3W/5W crosstalk halo cost")
     ap.add_argument("--no-window-opt", action="store_true", help="Disable exact-oracle Metal window optimization")
     ap.add_argument("--focus-windows", type=Path, default=None, help="JSON focus windows for window optimization")
-    ap.add_argument("--drc-feedback-pass", action="store_true", help="One targeted retry routing pass from KiCad DRC focus windows")
+    retry = ap.add_mutually_exclusive_group()
+    retry.add_argument("--thermal-access-retry", action="store_true",
+                       help="On starved thermals, retry once without extra tap ports")
+    retry.add_argument("--drc-feedback-pass", action="store_true", help="One targeted retry routing pass from KiCad DRC focus windows")
     ap.add_argument(
         "--export-dru",
         type=Path,
@@ -328,6 +358,10 @@ def main() -> int:
         help="Export compiled constraints.v1 rules as KiCad 10 .kicad_dru",
     )
     args = ap.parse_args()
+    if args.thermal_access_retry and (args.no_drc or any(
+        flag.split("=")[0] in ("--p6-off", "--p6-access") for flag in args.router_arg
+    )):
+        ap.error("--thermal-access-retry requires DRC and automatic access selection")
 
     in_pcb = args.input_pcb.resolve()
     if not in_pcb.exists():
@@ -558,21 +592,14 @@ def main() -> int:
         if not args.no_drc:
             drc_res = run_drc(tmp_out_pcb, tmp / "drc.json", refill=refill, overlaps=overlaps)
 
-        if (
-            args.drc_feedback_pass
-            and drc_res is not None
-            and (drc_res["unconnected_count"] > 0 or drc_res.get("starved_thermal_count", 0) > 0)
-        ):
-            focus = _focus_from_drc(drc_res)
-            if focus:
-                if args.focus_windows is not None:
-                    user_focus = json.loads(args.focus_windows.resolve().read_text(encoding="utf-8"))
-                    if isinstance(user_focus, list):
-                        focus = list(user_focus) + focus
-                    elif isinstance(user_focus, dict):
-                        focus = [user_focus] + focus
-                focus_path = tmp / "focus_windows.json"
-                focus_path.write_text(json.dumps(focus), encoding="utf-8")
+        retry_report = None
+        if drc_res is not None:
+            thermal = drc_res.get("starved_thermal_count", 0) > 0
+            disable_access = args.thermal_access_retry and thermal
+            focus = []
+            if args.drc_feedback_pass and (thermal or drc_res["unconnected_count"] > 0):
+                focus = _focus_from_drc(drc_res)
+            if disable_access or focus:
                 ses2 = tmp / "routed2.ses"
                 rep2 = tmp / "router_report2.json"
                 stats2_path = tmp / "stats2.json"
@@ -584,14 +611,27 @@ def main() -> int:
                 for flag, newval in (
                     ("--export-trace", str(tmp / "trace2.jsonl")),
                     ("--export-dru", str(tmp / "exported2.kicad_dru")),
-                    ("--focus-windows", str(focus_path)),
                 ):
                     if flag in cmd2:
                         cmd2[cmd2.index(flag) + 1] = newval
-                    elif flag == "--focus-windows":
+                if disable_access:
+                    cmd2.append("--p6-access=off")
+                else:
+                    focus_path = tmp / "focus_windows.json"
+                    if args.focus_windows is not None:
+                        user_focus = json.loads(args.focus_windows.resolve().read_text(encoding="utf-8"))
+                        if isinstance(user_focus, list):
+                            focus = user_focus + focus
+                        elif isinstance(user_focus, dict):
+                            focus = [user_focus] + focus
+                        cmd2[cmd2.index("--focus-windows") + 1] = str(focus_path)
+                    else:
                         cmd2.extend(["--focus-windows", str(focus_path)])
+                    focus_path.write_text(json.dumps(focus), encoding="utf-8")
                 t_retry = time.perf_counter()
                 subprocess.run(cmd2, check=True)
+                retry_ms = round((time.perf_counter() - t_retry) * 1000.0, 2)
+                route_wall_ms = round(route_wall_ms + retry_ms, 2)
                 subprocess.run(
                     [
                         str(KICAD_PYTHON),
@@ -620,17 +660,28 @@ def main() -> int:
                 overlaps2 = json.loads(overlap2_path.read_text(encoding="utf-8"))
                 rrep2 = json.loads(rep2.read_text(encoding="utf-8"))
                 drc2 = run_drc(out2_pcb, tmp / "drc2.json", refill=refill, overlaps=overlaps2)
-                route_wall_ms = round(route_wall_ms + (time.perf_counter() - t_retry) * 1000.0, 2)
-                if _drc_score(drc2) < _drc_score(drc_res):
+                trace2 = tmp / "trace2.jsonl"
+                missing = [name for name, requested, path in (
+                    ("trace", args.export_trace, trace2), ("dru", args.export_dru, staged2)
+                ) if requested and not path.is_file()]
+                retry_report = {
+                    "missing_exports": missing,
+                    "increased_opens": dict(_open_nets(drc2) - _open_nets(drc_res)),
+                    "mode": "access_off" if disable_access else "focus",
+                    "route_wall_ms": retry_ms,
+                    "accepted": not missing and _accept_feedback(drc_res, drc2),
+                    "attempts": [{k: d[k] for k in ("unconnected_count", "error_count",
+                                                   "by_type", "overlapping_drills")}
+                                 for d in (drc_res, drc2)],
+                }
+                if retry_report["accepted"]:
                     stats, overlaps, rrep, drc_res = stats2, overlaps2, rrep2, drc2
                     tmp_out_pcb = out2_pcb
                     if staged2.exists():
                         shutil.copy2(staged2, tmp / "exported.kicad_dru")
                     if args.export_trace:
-                        trace2 = tmp / "trace2.jsonl"
-                        if trace2.exists():
-                            args.export_trace.parent.mkdir(parents=True, exist_ok=True)
-                            shutil.copy2(trace2, args.export_trace)
+                        args.export_trace.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(trace2, args.export_trace)
 
         published_path = out_pcb
         blocked_in_place = False
@@ -715,6 +766,7 @@ def main() -> int:
         "router_metrics": rrep["metrics"],
         "constraint_report": rrep.get("constraint_report"),
         "drc": drc_public,
+        "retry": retry_report,
     }
     if args.report_json:
         args.report_json.parent.mkdir(parents=True, exist_ok=True)
