@@ -391,12 +391,13 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
             angle_deg = round(pad.GetOrientationDegrees(), 4)
             if pad.GetShape() == pcbnew.PAD_SHAPE_CUSTOM:
                 bb = pad.GetBoundingBox()
-                x_nm = int(bb.GetCenter().x)
-                y_nm = int(bb.GetCenter().y)
-                sx_nm = int(bb.GetWidth())
-                sy_nm = int(bb.GetHeight())
-                angle_deg = 0.0
-                rr = 0
+                if bb.GetWidth() > 0 and bb.GetHeight() > 0:
+                    hx = max(abs(x_nm - int(bb.GetLeft())), abs(int(bb.GetRight()) - x_nm))
+                    hy = max(abs(y_nm - int(bb.GetTop())), abs(int(bb.GetBottom()) - y_nm))
+                    sx_nm = max(sx_nm, 2 * hx)
+                    sy_nm = max(sy_nm, 2 * hy)
+                    angle_deg = 0.0
+                    rr = 0
             pads_out.append(
                 {
                     "ref": ref,
@@ -476,20 +477,22 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
             tx1 = int(bb.GetRight())
             ty1 = int(bb.GetBottom())
             layer_name = board.GetLayerName(d.GetLayer())
-            has_active_pad = any(
-                p["net_name"]
-                and layer_name in p["layer_names"]
-                and tx0 <= p["x_nm"] <= tx1
-                and ty0 <= p["y_nm"] <= ty1
-                for p in pads_out
-            )
-            if has_active_pad:
-                continue
             inflate = int(ds.m_MinClearance)
             x0 = tx0 - inflate
             y0 = ty0 - inflate
             x1 = tx1 + inflate
             y1 = ty1 + inflate
+            has_active_pad = any(
+                p["net_name"]
+                and layer_name in p["layer_names"]
+                and p["x_nm"] + max(p["sx_nm"], p["sy_nm"]) // 2 >= x0
+                and p["x_nm"] - max(p["sx_nm"], p["sy_nm"]) // 2 <= x1
+                and p["y_nm"] + max(p["sx_nm"], p["sy_nm"]) // 2 >= y0
+                and p["y_nm"] - max(p["sx_nm"], p["sy_nm"]) // 2 <= y1
+                for p in pads_out
+            )
+            if has_active_pad:
+                continue
             zones_out.append(
                 {
                     "net_name": "",

@@ -294,6 +294,7 @@ mod tests {
             is_through_hole: false,
             drill_nm: 0,
             bound_r_nm: 400_000,
+            local_clearance_nm: 0,
         };
         BoardIR {
             name: "search_test".into(),

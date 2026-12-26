@@ -2,6 +2,7 @@ use super::candidates::HotWindow;
 use super::metal_dispatch::{collect_live_blocks, is_high_speed_net, tap_cells, within_via_budget};
 use super::oracle::{evaluate_board_oracle, OracleScore};
 use super::WindowOptStats;
+use crate::geometry::connectivity::net_pad_components;
 use crate::geometry::{
     commit_geometry, merge_collinear_segments, path_to_geometry_ex, try_commit_geometry,
 };
@@ -64,8 +65,7 @@ fn snap_seg(
     a: (i64, i64),
     b: (i64, i64),
 ) {
-    let len = ((b.0 - a.0) as f64).hypot((b.1 - a.1) as f64);
-    if len >= 500.0 {
+    if a != b {
         r_segs.push(SegmentIR {
             net_id,
             layer_idx,
@@ -330,7 +330,11 @@ pub(crate) fn try_open_window_ripup(
                         *reject = true;
                     } else {
                         match drc.segs.get(sid).and_then(|o| o.as_ref()) {
-                            Some(s) if s.net_id == hot.net_id || protected.contains(&s.net_id) => {
+                            Some(s)
+                                if s.net_id == 0
+                                    || s.net_id == hot.net_id
+                                    || protected.contains(&s.net_id) =>
+                            {
                                 *reject = true
                             }
                             Some(_) => sids.push(sid),
@@ -358,6 +362,17 @@ pub(crate) fn try_open_window_ripup(
         if sids.is_empty() || sids.len() > 4 {
             continue;
         }
+        let hot_before = net_pad_components(board, drc, hot.net_id).len();
+        let mut displaced_nets: Vec<NetId> = sids
+            .iter()
+            .filter_map(|&sid| drc.segs.get(sid).and_then(|o| o.as_ref()).map(|s| s.net_id))
+            .collect();
+        displaced_nets.sort_unstable();
+        displaced_nets.dedup();
+        let displaced_before: Vec<(NetId, usize)> = displaced_nets
+            .into_iter()
+            .map(|nid| (nid, net_pad_components(board, drc, nid).len()))
+            .collect();
         let pre_segs = drc.segs.len();
         let pre_vias = drc.vias.len();
         let mut removed: Vec<SegmentIR> = Vec::new();
@@ -395,11 +410,17 @@ pub(crate) fn try_open_window_ripup(
                 break;
             }
         }
-        if ok {
-            let cand = evaluate_board_oracle(board, drc, constraints);
-            if cand.is_strictly_better(best_score) {
-                *best_score = cand;
-                return true;
+        if ok && !deadline_passed(t0, max_elapsed_ms) {
+            let hot_improved = net_pad_components(board, drc, hot.net_id).len() < hot_before;
+            let displaced_ok = displaced_before
+                .iter()
+                .all(|&(nid, bc)| net_pad_components(board, drc, nid).len() <= bc);
+            if hot_improved && displaced_ok {
+                let cand = evaluate_board_oracle(board, drc, constraints);
+                if cand.is_strictly_better(best_score) {
+                    *best_score = cand;
+                    return true;
+                }
             }
         }
         let nsegs = drc.segs.len();

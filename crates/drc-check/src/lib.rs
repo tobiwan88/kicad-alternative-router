@@ -1593,7 +1593,11 @@ impl<'a> DrcEngine<'a> {
                                 x_nm: v.x_nm,
                                 y_nm: v.y_nm,
                                 gap_nm: (d as i64) - dr,
-                                required_nm: self.board.rules.min_hole_clearance_nm,
+                                required_nm: self
+                                    .board
+                                    .rules
+                                    .min_hole_clearance_nm
+                                    .max(pad.local_clearance_nm),
                             });
                         }
                     }

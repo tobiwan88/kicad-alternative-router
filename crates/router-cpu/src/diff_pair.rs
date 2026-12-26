@@ -1288,6 +1288,7 @@ mod tests {
             is_through_hole: false,
             drill_nm: 0,
             bound_r_nm: 300_000,
+            local_clearance_nm: 0,
         };
         let board = BoardIR {
             name: "stripline_test".into(),
@@ -1440,6 +1441,7 @@ mod tests {
             is_through_hole: true,
             drill_nm: 300_000,
             bound_r_nm: 300_000,
+            local_clearance_nm: 0,
         };
         let mk_seg = |net_id: NetId, a: (i64, i64), b: (i64, i64)| SegmentIR {
             net_id,

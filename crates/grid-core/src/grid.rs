@@ -68,7 +68,9 @@ pub fn choose_grid_pitch_nm(board: &BoardIR, override_um: Option<u32>) -> i64 {
     let base = ((board.rules.min_track_width_nm + board.rules.min_clearance_nm) / 2)
         .clamp(100_000, 175_000);
     let mut pitch = base;
-    let max_cells: i64 = if l >= 8 {
+    let max_cells: i64 = if l >= 12 {
+        4_000_000
+    } else if l >= 8 {
         3_200_000
     } else if l >= 6 {
         2_200_000
@@ -244,8 +246,9 @@ impl RoutingGrid {
             let clearance_via = min_via_r + pad_cu_clr;
             let clearance_hole =
                 (pad.drill_nm / 2) + min_via_drill_r + board.rules.min_hole_to_hole_nm;
-            let clearance_hole_cu =
-                (pad.drill_nm / 2) + min_via_r + board.rules.inner_pth_hole_clearance_nm;
+            let clearance_hole_cu = (pad.drill_nm / 2)
+                + min_via_r
+                + board.rules.inner_pth_hole_clearance_nm.max(pad_hc);
             let pad_r = pad.bound_r_nm
                 + clearance_via
                     .max(clearance_hole)
@@ -450,9 +453,11 @@ impl RoutingGrid {
                 } else {
                     550_000.0
                 };
+                let pad_clr = clr.max(pad.local_clearance_nm);
+                let pad_ihc = inner_hole_clr.max(pad.local_clearance_nm);
                 let reach = pad.bound_r_nm
                     + via_r.max(track_half)
-                    + clr.max(inner_hole_clr)
+                    + pad_clr.max(pad_ihc)
                     + if pi == 0 { prox_extra as i64 } else { 0 };
                 let gx0 = (((pad.x_nm - reach - origin_x_nm) / pitch_nm).max(0)) as usize;
                 let gy0 = (((pad.y_nm - reach - origin_y_nm) / pitch_nm).max(0)) as usize;
@@ -468,11 +473,11 @@ impl RoutingGrid {
                 } else {
                     pad.net_id
                 };
-                let t_req = (track_half + clr) as f64;
-                let v_req = (via_r + clr) as f64;
-                let h_req_wire = (hole_r + track_half + inner_hole_clr) as f64;
+                let t_req = (track_half + pad_clr) as f64;
+                let v_req = (via_r + pad_clr) as f64;
+                let h_req_wire = (hole_r + track_half + pad_ihc) as f64;
                 let h_req_via = ((hole_r + via_drill_r + min_hole_to_hole)
-                    .max(hole_r + via_r + inner_hole_clr)) as f64;
+                    .max(hole_r + via_r + pad_ihc)) as f64;
                 let prox_req = t_req + prox_extra;
 
                 for y in gy0..=gy1 {
@@ -1261,6 +1266,6 @@ mod tests {
         board.bbox_nm = (0, 0, 100_000_000, 100_000_000);
         let pitch = choose_grid_pitch_nm(&board, None);
         let cells = ((100_000_000 / pitch) + 2) * ((100_000_000 / pitch) + 2) * 12;
-        assert!(cells <= 3_200_000, "pitch {pitch} cells {cells}");
+        assert!(cells <= 4_000_000, "pitch {pitch} cells {cells}");
     }
 }

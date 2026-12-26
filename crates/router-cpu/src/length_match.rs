@@ -692,6 +692,7 @@ mod tests {
                     is_through_hole: false,
                     drill_nm: 0,
                     bound_r_nm: 300_000,
+                    local_clearance_nm: 0,
                 },
                 PadIR {
                     id: 1,
@@ -709,6 +710,7 @@ mod tests {
                     is_through_hole: false,
                     drill_nm: 0,
                     bound_r_nm: 300_000,
+                    local_clearance_nm: 0,
                 },
                 PadIR {
                     id: 2,
@@ -726,6 +728,7 @@ mod tests {
                     is_through_hole: false,
                     drill_nm: 0,
                     bound_r_nm: 300_000,
+                    local_clearance_nm: 0,
                 },
                 PadIR {
                     id: 3,
@@ -743,6 +746,7 @@ mod tests {
                     is_through_hole: false,
                     drill_nm: 0,
                     bound_r_nm: 300_000,
+                    local_clearance_nm: 0,
                 },
             ],
             keepouts: vec![],
@@ -826,6 +830,7 @@ mod tests {
                     is_through_hole: false,
                     drill_nm: 0,
                     bound_r_nm: 300_000,
+                    local_clearance_nm: 0,
                 });
             }
         }

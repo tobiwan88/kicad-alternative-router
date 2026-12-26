@@ -243,7 +243,7 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
         }
 
         // Wall-clock safety budget: stop further multi-blocker rip-up rounds cleanly
-        // after round 8 (preserving round 8 PlaneDrop->Pad fallback + round 9 up to 7.5 s).
+        // after round 9 (preserving round 8 PlaneDrop->Pad fallback + round 9 full pass).
         if !next_pending.is_empty()
             && round >= 10
             && t_rep_start.elapsed().as_secs_f64() > repair_budget_s

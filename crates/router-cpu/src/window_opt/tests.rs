@@ -25,6 +25,7 @@ fn pad(id: usize, net_id: u32, x_nm: i64, y_nm: i64) -> PadIR {
         is_through_hole: true,
         drill_nm: 300_000,
         bound_r_nm: 300_000,
+        local_clearance_nm: 0,
     }
 }
 
@@ -439,4 +440,38 @@ fn open_ripup_rolls_back_atomically_when_blocker_unroutable() {
         "candidate copper rolled back"
     );
     assert!(drc.check_all().is_empty());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn open_ripup_rejects_displaced_interior_branch_disconnect() {
+    use router_metal::MetalBackend;
+    let mut board = ripup_board(2_000_000, 8_000_000);
+    // Add a 3rd Net 2 pad touching the interior midpoint of the barrier segment.
+    board.pads.push(pad(4, 2, 5_000_000, 5_000_000));
+    board.nets[1].pad_ids.push(4);
+    let grid = RoutingGrid::build(&board, 250_000);
+    let mut drc = DrcEngine::new(&board);
+    let barrier = ripup_barrier();
+    drc.add_segment(barrier.clone());
+    let tap_ports = build_tap_ports(&board, &grid, &mut drc);
+    let constraints = ripup_constraints(&board, false);
+    let mut metal = MetalBackend::new().ok();
+    let stats = run_window_optimizer(
+        &board,
+        &grid,
+        &mut drc,
+        &tap_ports,
+        &constraints,
+        metal.as_mut(),
+        &WindowOptConfig::default(),
+        &[],
+        &policy_api::HeuristicWindowRanker,
+    );
+    assert_eq!(stats.windows_accepted, 0, "{stats:?}");
+    assert_eq!(seg_count(&drc, &barrier), 1);
+    assert_eq!(
+        crate::geometry::connectivity::net_pad_components(&board, &drc, 2).len(),
+        1
+    );
 }

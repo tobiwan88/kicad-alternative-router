@@ -1797,6 +1797,7 @@ fn local_window_fixture() -> (BoardIR, RoutingGrid, Vec<LocalWindowTask>) {
         is_through_hole: false,
         drill_nm: 0,
         bound_r_nm: 565_685,
+        local_clearance_nm: 0,
     };
     let board = BoardIR {
         name: "local_window_test".to_string(),

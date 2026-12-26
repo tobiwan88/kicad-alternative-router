@@ -102,6 +102,7 @@ fn outer_pour_smd_pad_starved_thermals_add_risk() {
         is_through_hole: false,
         drill_nm: 0,
         bound_r_nm: 400_000,
+        local_clearance_nm: 0,
     };
     let pour = |id: usize, net_id: NetId, half: i64| PlaneIR {
         id,
@@ -369,6 +370,7 @@ fn final_connectivity_rescue_respects_max_vias_budget() {
             is_through_hole: false,
             drill_nm: 0,
             bound_r_nm: 400_000,
+            local_clearance_nm: 0,
         };
         // A on F.Cu only, B on B.Cu only: any bridge needs >= 1 via.
         board.pads = vec![mk_pad(0, 2_000_000, 0b01), mk_pad(1, 18_000_000, 0b10)];

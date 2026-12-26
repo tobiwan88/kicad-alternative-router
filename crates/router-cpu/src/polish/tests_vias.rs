@@ -67,6 +67,7 @@ fn pad(
         is_through_hole: through,
         drill_nm: drill,
         bound_r_nm: radius.max(drill / 2),
+        local_clearance_nm: 0,
     }
 }
 
