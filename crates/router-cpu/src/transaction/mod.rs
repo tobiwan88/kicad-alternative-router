@@ -79,7 +79,7 @@ impl<'t, 'b> RouteTxn<'t, 'b> {
         }
     }
 
-    fn drc_txn(&mut self) -> &mut DrcTxn<'t, 'b> {
+    pub(crate) fn drc_txn(&mut self) -> &mut DrcTxn<'t, 'b> {
         self.drc
             .as_mut()
             .expect("RouteTxn drc present until commit")
@@ -268,6 +268,68 @@ impl<'t, 'b> RouteTxn<'t, 'b> {
             via_ids,
             grid_path: path,
         });
+    }
+
+    pub(crate) fn remap_segment(
+        &mut self,
+        old: usize,
+        prior: &SegmentIR,
+        new: &[usize],
+    ) -> Option<()> {
+        let tid = *self.state.seg_to_task.get(old)?;
+        let task = self.state.committed.get(tid)?.as_ref()?;
+        let pos = task.seg_ids.iter().position(|&i| i == old)?;
+        let pieces: Vec<_> = new
+            .iter()
+            .map(|&i| self.drc_txn().query().segs[i].clone())
+            .collect::<Option<_>>()?;
+        self.record_committed(tid);
+        self.record_seg_owner(old);
+        self.state.seg_to_task[old] = usize::MAX;
+        for &i in new {
+            self.record_seg_owner(i);
+            if self.state.seg_to_task.len() <= i {
+                self.state.seg_to_task.resize(i + 1, usize::MAX);
+            }
+            self.state.seg_to_task[i] = tid;
+        }
+        let task = self.state.committed[tid].as_mut()?;
+        task.seg_ids.splice(pos..=pos, new.iter().copied());
+        task.grid_path.clear();
+        let prior = std::slice::from_ref(prior);
+        self.record_crosstalk(prior);
+        self.record_crosstalk(&pieces);
+        self.stamp_xtalk(prior, false);
+        self.stamp_xtalk(&pieces, true);
+        Some(())
+    }
+
+    pub(crate) fn remap_via(&mut self, old: usize, new: usize) -> Option<()> {
+        let owners = self.state.via_owners.get(old)?.clone();
+        if owners.is_empty() {
+            return None;
+        }
+        self.record_via_owners(old);
+        self.record_via_owners(new);
+        for &tid in &owners {
+            self.record_committed(tid);
+            let task = self.state.committed.get_mut(tid)?.as_mut()?;
+            if !task.via_ids.contains(&old) {
+                return None;
+            }
+            for id in &mut task.via_ids {
+                if *id == old {
+                    *id = new;
+                }
+            }
+            task.grid_path.clear();
+        }
+        self.state.via_owners[old].clear();
+        if new >= self.state.via_owners.len() {
+            self.state.via_owners.resize_with(new + 1, Vec::new);
+        }
+        self.state.via_owners[new] = owners;
+        Some(())
     }
 
     pub(crate) fn savepoint(&self) -> RouteSavepoint {

@@ -15,6 +15,7 @@ pub(crate) mod plane;
 mod portfolio;
 mod post;
 mod search;
+pub(crate) mod shove;
 mod tasks;
 pub(crate) mod transaction;
 mod types;

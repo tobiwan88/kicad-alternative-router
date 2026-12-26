@@ -92,6 +92,7 @@ struct Pass2<'c, 'a, 'd> {
     params: &'c Pass2Params,
     shrink_nm: i64,
     start: Instant,
+    near_fit: Option<super::Routed>,
 }
 
 impl Pass2<'_, '_, '_> {
@@ -182,6 +183,9 @@ impl Pass2<'_, '_, '_> {
                 ok = false;
                 break;
             };
+            if i == 0 && !evicting && cfg.phase6.shove_depth > 0 && self.near_fit.is_none() {
+                self.near_fit = Some((segs.clone(), vias.clone(), gp.clone()));
+            }
             txn.commit_task(id, &segs, &vias, gp);
         }
         if !ok {
@@ -223,6 +227,47 @@ impl Pass2<'_, '_, '_> {
             self.memo.record_failure(tid, &blockers, &regions);
         }
         ok
+    }
+
+    fn try_shove(&mut self, tid: usize, route: super::Routed) -> bool {
+        use crate::shove::{try_shove_route_txn, Copper, ShoveEnv, ShoveLimits};
+        let ctx = &mut *self.ctx;
+        ctx.p6_stats.shove_tried += 1;
+        let (segs, vias, path) = route;
+        let intruder: Vec<_> = segs
+            .iter()
+            .cloned()
+            .map(Copper::Segment)
+            .chain(vias.iter().cloned().map(Copper::Via))
+            .collect();
+        let protected = crate::window_opt::foreign::protected_nets(ctx.constraints);
+        let env = ShoveEnv {
+            board: ctx.board,
+            constraints: ctx.constraints,
+            protected_nets: &protected,
+            allow_via_in_pad: ctx.cfg.allow_via_in_pad,
+        };
+        let limits = ShoveLimits {
+            depth: ctx.cfg.phase6.shove_depth,
+            ..Default::default()
+        };
+        let mut txn = RouteTxn::begin(
+            ctx.drc,
+            self.state,
+            ctx.grid,
+            ctx.board,
+            ctx.constraints,
+            ctx.cfg.enable_crosstalk_halo,
+        );
+        if try_shove_route_txn(&mut txn, &env, &intruder, &limits).is_err() {
+            return false;
+        }
+        txn.commit_task(tid, &segs, &vias, path);
+        txn.commit();
+        self.shield.release_task(&ctx.tasks[tid]);
+        self.memo.touch([ctx.board.bbox_nm]);
+        ctx.p6_stats.shove_ok += 1;
+        true
     }
 
     fn try_ripup(&mut self, tid: usize, probe: &ProbeParams) -> bool {
@@ -280,12 +325,20 @@ impl Pass2<'_, '_, '_> {
                 orderings.push(o);
             }
         }
+        self.near_fit = None;
         for ordering in orderings {
             if self.fair_timeout() {
                 return false;
             }
             if self.try_txn(tid, &blockers, &ordering, None) {
                 return true;
+            }
+        }
+        if self.ctx.cfg.phase6.shove_depth > 0 {
+            if let Some(route) = self.near_fit.take() {
+                if self.try_shove(tid, route) {
+                    return true;
+                }
             }
         }
         if let Some(areas) = regions {
@@ -336,6 +389,7 @@ pub(super) fn run_pass2(
         params,
         shrink_nm,
         start: Instant::now(),
+        near_fit: None,
     };
     let is_plane = |goal: &TaskGoal| matches!(goal, TaskGoal::PlaneDrop { .. });
     if let Some(queue) = &schedule {
