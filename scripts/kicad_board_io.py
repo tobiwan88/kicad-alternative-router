@@ -632,16 +632,27 @@ def shape_graphic_candidates(pcbnew: Any, item: Any, inflate_nm: int, exact_only
 
 
 def _graphic_item_id(item: Any) -> str | None:
+    def clean(raw: Any) -> str | None:
+        s = str(raw).strip()
+        if not s:
+            return None
+        compact = s.strip("{}").replace("-", "").strip()
+        if compact and all(c == "0" for c in compact):
+            return None
+        return s
+
     val = getattr(item, "m_Uuid", None)
     if val is not None:
         fn = getattr(val, "AsString", None)
         if callable(fn):
             try:
-                return str(fn())
+                return clean(fn())
             except Exception:
                 pass
         try:
-            return str(val)
+            got = clean(val)
+            if got is not None:
+                return got
         except Exception:
             pass
     for name in ("GetUUID", "GetUuid", "GetId"):
@@ -655,10 +666,12 @@ def _graphic_item_id(item: Any) -> str | None:
                 inner = getattr(got, "AsString", None)
                 if callable(inner):
                     try:
-                        return str(inner())
+                        return clean(inner())
                     except Exception:
                         pass
-                return str(got)
+                cleaned = clean(got)
+                if cleaned is not None:
+                    return cleaned
     return None
 
 

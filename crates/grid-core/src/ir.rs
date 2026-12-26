@@ -1216,12 +1216,9 @@ impl BoardIR {
                     continue;
                 }
                 let scoped = !dr.layer_scope.trim().is_empty();
-                if !scoped && dr.disallow_tracks {
-                    continue;
-                }
                 let has_globs = !dr.net_name_globs.is_empty();
                 let has_classes = !dr.net_classes.is_empty();
-                if !(dr.unconditional || has_globs || has_classes) {
+                if dr.cond_expr.is_none() && !(dr.unconditional || has_globs || has_classes) {
                     continue;
                 }
                 let layers_for_rule: Vec<usize> = match dr.layer_scope.trim() {
@@ -1234,32 +1231,44 @@ impl BoardIR {
                         .map(|li| vec![li])
                         .unwrap_or_default(),
                 };
-                if layers_for_rule.is_empty() && dr.disallow_tracks {
+                if scoped && layers_for_rule.is_empty() {
+                    continue;
+                }
+                let apply_tracks = dr.disallow_tracks && !layers_for_rule.is_empty();
+                let apply_vias = dr.disallow_vias;
+                if !apply_tracks && !apply_vias {
                     continue;
                 }
                 for net in &nets {
-                    let name_hit = has_globs
-                        && dr
-                            .net_name_globs
-                            .iter()
-                            .any(|g| glob_matches_net(&net.name, g));
-                    let class_hit = has_classes
-                        && dr.net_classes.iter().any(|c| {
-                            netclasses
-                                .get(net.class_id)
-                                .is_some_and(|nc| dsn_class_matches_dru(&nc.name, c))
-                        });
-                    let matched = dr.unconditional
-                        || (has_globs && has_classes && (name_hit || class_hit))
-                        || (has_globs && !has_classes && name_hit)
-                        || (!has_globs && has_classes && class_hit);
+                    let matched = if let Some(ref expr) = dr.cond_expr {
+                        let cls = netclasses
+                            .get(net.class_id)
+                            .map_or("", |nc| nc.name.as_str());
+                        dsn_ses_io::dru_expr::eval_dru_expr(expr, &net.name, cls)
+                    } else {
+                        let name_hit = has_globs
+                            && dr
+                                .net_name_globs
+                                .iter()
+                                .any(|g| glob_matches_net(&net.name, g));
+                        let class_hit = has_classes
+                            && dr.net_classes.iter().any(|c| {
+                                netclasses
+                                    .get(net.class_id)
+                                    .is_some_and(|nc| dsn_class_matches_dru(&nc.name, c))
+                            });
+                        dr.unconditional
+                            || (has_globs && has_classes && (name_hit || class_hit))
+                            || (has_globs && !has_classes && name_hit)
+                            || (!has_globs && has_classes && class_hit)
+                    };
                     if matched {
-                        if dr.disallow_tracks {
+                        if apply_tracks {
                             for &li in &layers_for_rule {
                                 disallowed.push((net.id, li));
                             }
                         }
-                        if dr.disallow_vias && !disallowed_via_nets.contains(&net.id) {
+                        if apply_vias && !disallowed_via_nets.contains(&net.id) {
                             disallowed_via_nets.push(net.id);
                         }
                     }
@@ -1673,5 +1682,57 @@ mod tests {
             .unwrap();
         assert_eq!(in6, 6);
         assert!(board.rules.dru_disallowed_layers.contains(&(dram, in6)));
+    }
+
+    #[test]
+    fn unscoped_disallow_via_and_and_condition() {
+        let dsn_text = r#"
+        (pcb dru_via_test
+          (resolution um 1)
+          (structure
+            (layer F.Cu (type signal))
+            (layer In1.Cu (type signal))
+            (layer B.Cu (type signal))
+            (boundary (path pcb 0 0 0 30000 0 30000 -20000 0 -20000 0 0))
+            (via "Via[0-2]_450:100_um")
+            (rule (width 200) (clearance 200))
+          )
+          (library
+            (image R (pin P1 1 0 0) (pin P1 2 1000 0))
+            (padstack P1 (shape (circle F.Cu 500)))
+            (padstack "Via[0-2]_450:100_um" (shape (circle F.Cu 450)))
+          )
+          (placement
+            (component R (place R1 5000 -5000 front 0))
+          )
+          (network
+            (net CLK (pins R1-1))
+            (net "/DRAM/SCK0" (pins R1-1))
+            (net "/DRAM/SCK1" (pins R1-2))
+            (net OTHER (pins R1-2))
+            (class kicad_default CLK "/DRAM/SCK1"
+              (circuit (use_via "Via[0-2]_450:100_um"))
+              (rule (width 200) (clearance 200)))
+            (class HS "/DRAM/SCK0" OTHER
+              (circuit (use_via "Via[0-2]_450:100_um"))
+              (rule (width 200) (clearance 200)))
+          )
+        )
+        "#;
+        let dsn = parse_dsn(dsn_text).unwrap();
+        let dru = dsn_ses_io::dru::parse_dru(
+            r#"(version 1)
+(rule "NO_TV" (condition "A.NetName == 'CLK'") (constraint disallow track via))
+(rule "AND_VIA" (condition "A.hasNetclass('HS') && A.NetName == '/DRAM/SCK*'") (constraint disallow via))
+"#,
+        )
+        .unwrap();
+        let board = BoardIR::from_dsn(&dsn, None, Some(&dru));
+        let id_of = |name: &str| board.nets.iter().find(|n| n.name == name).unwrap().id;
+        let via_nets = &board.rules.dru_disallowed_via_nets;
+        assert!(via_nets.contains(&id_of("CLK")), "{via_nets:?}");
+        assert!(via_nets.contains(&id_of("/DRAM/SCK0")), "{via_nets:?}");
+        assert!(!via_nets.contains(&id_of("/DRAM/SCK1")), "{via_nets:?}");
+        assert!(!via_nets.contains(&id_of("OTHER")), "{via_nets:?}");
     }
 }

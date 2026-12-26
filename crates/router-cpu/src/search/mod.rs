@@ -125,6 +125,9 @@ pub(crate) fn remaining_via_budget(
     constraints: &CompiledConstraints,
     net_id: NetId,
 ) -> Option<usize> {
+    if !constraints.is_via_allowed(net_id) {
+        return Some(0);
+    }
     let mv = constraints.for_net(net_id).and_then(|nc| nc.max_vias)?;
     let used = drc.vias[drc.fixed_via_count..]
         .iter()

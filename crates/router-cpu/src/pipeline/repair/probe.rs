@@ -128,6 +128,11 @@ fn soft_probe(
         stamp_committed_into_dyn(grid, board, ctx.drc, task, scratch, shrink);
     }
     let (dgen, bgen) = (scratch.dyn_gen, scratch.next_ban_gen());
+    let slack_nm = if ctx.cfg.phase6.roi_stamp {
+        params.slack_nm.min(slack_for(task, STAMP_ROUND))
+    } else {
+        params.slack_nm
+    };
     let remaining_vias = remaining_via_budget(ctx.drc, ctx.constraints, task.net_id);
 
     for attempt in 0..=STATIC_RETRIES {
@@ -142,8 +147,7 @@ fn soft_probe(
             bgen,
             ctx.via_cost,
             params.plane_mult,
-            // The ROI stamp only covers this much slack.
-            params.slack_nm.min(slack_for(task, STAMP_ROUND)),
+            slack_nm,
             0,
             None,
             params.smd_pen,

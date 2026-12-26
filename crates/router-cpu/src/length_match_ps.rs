@@ -138,7 +138,7 @@ pub(super) fn apply(board: &BoardIR, drc: &mut DrcEngine, gs: &[CompiledLengthGr
             {
                 d.insert(leader, net_delay_ps(drc, &delay, leader));
             }
-            let lp = d[&leader];
+            let lp = ids.iter().map(|id| d[id]).fold(0.0f64, f64::max);
             let target_ps = g
                 .target_nm
                 .map(|t| delay.length_nm_to_ps(rlayer, t))
@@ -314,5 +314,57 @@ mod tests {
         for nid in [1, 2] {
             assert_eq!(NetPartition::of(&b, &drc, nid, ContactMode::Exact).len(), 1);
         }
+    }
+    #[test]
+    fn shortening_leader_makes_net1_new_leader_and_net2_meanders_to_it() {
+        let m = 1_000_000i64;
+        let b = row_board(&[
+            (1, "A", 22 * m, 10 * m, 0),
+            (2, "B", 28 * m, 4 * m, 0),
+            (3, "C", 20 * m, 7 * m, 0),
+        ]);
+        let mut drc = DrcEngine::new(&b);
+        for (a, c) in [
+            ((2 * m, 10 * m), (8 * m, 10 * m)),
+            ((8 * m, 10 * m), (8 * m, 16 * m)),
+            ((8 * m, 16 * m), (16 * m, 16 * m)),
+            ((16 * m, 16 * m), (16 * m, 10 * m)),
+            ((16 * m, 10 * m), (22 * m, 10 * m)),
+        ] {
+            drc.add_segment(seg(1, 0, a, c));
+        }
+        drc.add_segment(seg(2, 0, (2 * m, 4 * m), (28 * m, 4 * m)));
+        drc.add_segment(seg(3, 0, (2 * m, 7 * m), (20 * m, 7 * m)));
+        let delay = DelayTable::from_board(&b);
+        let g = CompiledLengthGroup {
+            name: "g".into(),
+            net_ids: vec![1, 2, 3],
+            target_nm: None,
+            max_skew_nm: delay.ps_to_nm(0, 5.0),
+        };
+        let d2_before = net_delay_ps(&drc, &delay, 2);
+        let d3_before = net_delay_ps(&drc, &delay, 3);
+        assert!(net_delay_ps(&drc, &delay, 1) > d2_before + 5.0);
+        let _ = apply(&b, &mut drc, std::slice::from_ref(&g));
+        let delays: Vec<f64> = [1, 2, 3]
+            .iter()
+            .map(|&n| net_delay_ps(&drc, &delay, n))
+            .collect();
+        let spread_ps = delays.iter().copied().fold(f64::MIN, f64::max)
+            - delays.iter().copied().fold(f64::MAX, f64::min);
+        assert!(spread_ps <= 5.5, "delays {delays:?}");
+        assert!(drc.check_all().is_empty(), "{:?}", drc.check_all());
+        assert!(
+            delays[2] > d3_before + 20.0,
+            "net3 must meander: {delays:?}"
+        );
+        assert!(
+            (delays[2] - delays[1]).abs() <= 5.5,
+            "net3 must match new leader net2: {delays:?}"
+        );
+        for nid in [1, 2, 3] {
+            assert_eq!(NetPartition::of(&b, &drc, nid, ContactMode::Exact).len(), 1);
+        }
+        let _ = d2_before;
     }
 }

@@ -47,6 +47,8 @@ pub struct DisallowedLayerRule {
     /// True only for an empty condition (applies to every net).
     #[serde(default)]
     pub unconditional: bool,
+    #[serde(default)]
+    pub cond_expr: Option<crate::dru_expr::DruExpr>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -223,37 +225,32 @@ pub fn parse_dru(input: &str) -> Result<DruRules, DruError> {
                 let disallow_tracks = toks.contains(&"track");
                 let disallow_vias = toks.contains(&"via");
                 if disallow_tracks || disallow_vias {
-                    let unconditional = cond.trim().is_empty();
-                    let unsupported = !unconditional
-                        && [
-                            "!=",
-                            "!(",
-                            "insideArea",
-                            "intersectsArea",
-                            "Footprint",
-                            "Type",
-                        ]
-                        .iter()
-                        .any(|s| cond.contains(s));
-                    if !unsupported {
-                        let net_name_globs = extract_eq_values(cond, "A.NetName");
-                        let net_classes = [
-                            extract_class_values(cond, "A"),
-                            extract_class_values(cond, "B"),
-                        ]
-                        .concat();
-                        // Never emit an empty-filter rule for a scoped condition.
-                        if unconditional || !net_name_globs.is_empty() || !net_classes.is_empty() {
-                            rules.disallowed_layer_rules.push(DisallowedLayerRule {
-                                rule_name: rule_name.clone(),
-                                layer_scope: layer_scope.to_string(),
-                                disallow_tracks,
-                                disallow_vias,
-                                net_name_globs,
-                                net_classes,
-                                unconditional,
-                            });
-                        }
+                    if cond.trim().is_empty() {
+                        rules.disallowed_layer_rules.push(DisallowedLayerRule {
+                            rule_name: rule_name.clone(),
+                            layer_scope: layer_scope.to_string(),
+                            disallow_tracks,
+                            disallow_vias,
+                            net_name_globs: Vec::new(),
+                            net_classes: Vec::new(),
+                            unconditional: true,
+                            cond_expr: None,
+                        });
+                    } else if let Ok(expr) = crate::dru_expr::parse_dru_expr(cond) {
+                        rules.disallowed_layer_rules.push(DisallowedLayerRule {
+                            rule_name: rule_name.clone(),
+                            layer_scope: layer_scope.to_string(),
+                            disallow_tracks,
+                            disallow_vias,
+                            net_name_globs: extract_eq_values(cond, "A.NetName"),
+                            net_classes: [
+                                extract_class_values(cond, "A"),
+                                extract_class_values(cond, "B"),
+                            ]
+                            .concat(),
+                            unconditional: false,
+                            cond_expr: Some(expr),
+                        });
                     }
                 }
                 continue;
@@ -394,9 +391,23 @@ mod tests {
     #[test]
     fn unsupported_and_ne_conditions_skipped_empty_is_unconditional() {
         let p = parse_dru("(version 1) (rule \"a\" (layer \"In6.Cu\") (condition \"A.insideArea('X')\") (constraint disallow track)) (rule \"b\" (layer \"In6.Cu\") (condition \"A.NetName != 'GND'\") (constraint disallow track)) (rule \"c\" (condition \"A.Footprint == 'U1'\") (constraint disallow track via))").unwrap();
-        assert!(p.disallowed_layer_rules.is_empty());
+        assert_eq!(p.disallowed_layer_rules.len(), 1);
+        let d = &p.disallowed_layer_rules[0];
+        assert_eq!(d.rule_name, "b");
+        assert!(d.cond_expr.is_some() && !d.unconditional);
+        assert!(crate::dru_expr::eval_dru_expr(
+            d.cond_expr.as_ref().unwrap(),
+            "/CLK",
+            "Default"
+        ));
+        assert!(!crate::dru_expr::eval_dru_expr(
+            d.cond_expr.as_ref().unwrap(),
+            "GND",
+            "Default"
+        ));
         let p = parse_dru("(version 1) (rule \"h\" (condition \"A.NetName != 'GND'\") (constraint hole_clearance (min 0.25mm))) (rule \"d\" (layer \"In1.Cu\") (condition \"A.NetName != 'GND'\") (constraint disallow track)) (rule \"e\" (condition \"A.NetName != 'GND' && A.NetClass == 'Default' && B.NetClass == 'PoE'\") (constraint clearance (min 0.5mm)))").unwrap();
-        assert!(p.net_hole_clearances.is_empty() && p.disallowed_layer_rules.is_empty());
+        assert!(p.net_hole_clearances.is_empty());
+        assert_eq!(p.disallowed_layer_rules.len(), 1);
         assert!(p.class_pair_clearances.is_empty());
         let p = parse_dru("(version 1) (rule \"all\" (layer \"inner\") (condition \"\") (constraint disallow track))").unwrap();
         assert_eq!(p.disallowed_layer_rules.len(), 1);

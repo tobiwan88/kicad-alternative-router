@@ -2,7 +2,7 @@ use crate::crosstalk::CrosstalkField;
 use crate::geom::{
     dist_pt_obb, dist_pt_polygon_boundary, dist_pt_polygon_with_holes, point_in_polygon,
 };
-use crate::grid_snap::GridSpec;
+use crate::grid_snap::{checked_grid_dims, GridSpec};
 use crate::ir::{BoardIR, NetId, PadIR, PadShape};
 use rayon::prelude::*;
 
@@ -119,14 +119,45 @@ impl RoutingGrid {
     }
 
     fn build_spec(board: &BoardIR, spec: GridSpec) -> Self {
-        let pitch_nm = spec.pitch_nm.max(1);
-        let origin_x_nm = spec.origin_nm.0;
-        let origin_y_nm = spec.origin_nm.1;
-        let width = (((board.bbox_nm.2 - origin_x_nm) + pitch_nm - 1) / pitch_nm) as usize + 1;
-        let height = (((board.bbox_nm.3 - origin_y_nm) + pitch_nm - 1) / pitch_nm) as usize + 1;
         let layers = board.num_layers();
-        let plane_cells = width * height;
-        let total_cells = plane_cells * layers;
+        let (pitch_nm, origin_x_nm, origin_y_nm, width, height, plane_cells, total_cells) =
+            match checked_grid_dims(board, spec) {
+                Some((w, h, total)) => (
+                    spec.pitch_nm.max(1),
+                    spec.origin_nm.0,
+                    spec.origin_nm.1,
+                    w,
+                    h,
+                    w * h,
+                    total,
+                ),
+                None => {
+                    let fb = GridSpec {
+                        pitch_nm: choose_grid_pitch_nm(board, None),
+                        origin_nm: (board.bbox_nm.0, board.bbox_nm.1),
+                    };
+                    match checked_grid_dims(board, fb) {
+                        Some((w, h, total)) => (
+                            fb.pitch_nm.max(1),
+                            fb.origin_nm.0,
+                            fb.origin_nm.1,
+                            w,
+                            h,
+                            w * h,
+                            total,
+                        ),
+                        None => (
+                            fb.pitch_nm.max(1),
+                            fb.origin_nm.0,
+                            fb.origin_nm.1,
+                            1,
+                            1,
+                            1,
+                            layers.max(1),
+                        ),
+                    }
+                }
+            };
 
         let mut static_obs_bits = vec![0u64; total_cells.div_ceil(64)];
         let mut via_block_bits = vec![0u64; plane_cells.div_ceil(64)];

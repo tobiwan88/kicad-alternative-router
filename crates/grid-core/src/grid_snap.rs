@@ -96,12 +96,34 @@ fn score(board: &BoardIR, areas: &[&PadArray], spec: GridSpec) -> i64 {
         .sum()
 }
 
-fn within_cell_budget(board: &BoardIR, pitch_nm: i64) -> bool {
-    pitch_nm > 0 && {
-        let w = (board.bbox_nm.2 - board.bbox_nm.0).max(1) / pitch_nm + 2;
-        let h = (board.bbox_nm.3 - board.bbox_nm.1).max(1) / pitch_nm + 2;
-        w * h * board.num_layers() as i64 <= max_cells(board.num_layers())
+pub(crate) fn checked_grid_dims(board: &BoardIR, spec: GridSpec) -> Option<(usize, usize, usize)> {
+    let pitch = spec.pitch_nm;
+    let layers = board.num_layers();
+    if pitch <= 0
+        || layers == 0
+        || spec.origin_nm.0 > board.bbox_nm.2
+        || spec.origin_nm.1 > board.bbox_nm.3
+    {
+        return None;
     }
+    let dim = |hi: i64, lo: i64| -> Option<usize> {
+        let d = hi.checked_sub(lo)?;
+        if d < 0 {
+            return None;
+        }
+        let v = d.checked_add(pitch - 1)? / pitch;
+        usize::try_from(v.checked_add(1)?).ok()
+    };
+    let width = dim(board.bbox_nm.2, spec.origin_nm.0)?;
+    let height = dim(board.bbox_nm.3, spec.origin_nm.1)?;
+    let plane = width.checked_mul(height)?;
+    let total = plane.checked_mul(layers)?;
+    Some((width, height, total))
+}
+
+fn within_cell_budget(board: &BoardIR, spec: GridSpec) -> bool {
+    checked_grid_dims(board, spec)
+        .is_some_and(|(_, _, total)| total <= max_cells(board.num_layers()) as usize)
 }
 
 pub fn snap_grid(board: &BoardIR, base_nm: i64, arrays: &[PadArray]) -> GridSpec {
@@ -145,9 +167,6 @@ pub fn snap_grid(board: &BoardIR, base_nm: i64, arrays: &[PadArray]) -> GridSpec
     let baseline = score(board, &areas, fallback);
     let mut best: Option<(i64, GridSpec)> = None;
     for pitch in candidates {
-        if !within_cell_budget(board, pitch) {
-            continue;
-        }
         let spec = GridSpec {
             pitch_nm: pitch,
             origin_nm: (
@@ -155,6 +174,9 @@ pub fn snap_grid(board: &BoardIR, base_nm: i64, arrays: &[PadArray]) -> GridSpec
                 anchored(board.bbox_nm.1, mid_y, pitch),
             ),
         };
+        if !within_cell_budget(board, spec) {
+            continue;
+        }
         let s = score(board, &areas, spec);
         let better = match &best {
             None => true,
@@ -258,7 +280,7 @@ mod tests {
         let base = choose_grid_pitch_nm(&board, None);
         let spec = snap_grid(&board, base, &arrays);
         assert!(
-            within_cell_budget(&board, spec.pitch_nm),
+            within_cell_budget(&board, spec),
             "snapped pitch {} over cell budget (base {base})",
             spec.pitch_nm
         );
@@ -276,5 +298,33 @@ mod tests {
                 "y channel {pair} lanes {lanes_y} spec {spec:?}"
             );
         }
+    }
+
+    #[test]
+    fn shifted_origin_over_budget_is_rejected() {
+        let mut board = test_board();
+        board.bbox_nm = (0, 0, 83_500_000, 83_500_000);
+        let unshifted = GridSpec {
+            pitch_nm: 100_000,
+            origin_nm: (0, 0),
+        };
+        assert_eq!(
+            checked_grid_dims(&board, unshifted),
+            Some((836, 836, 836 * 836 * 2))
+        );
+        assert!(within_cell_budget(&board, unshifted));
+        let shifted = GridSpec {
+            pitch_nm: 100_000,
+            origin_nm: (-99_999, -99_999),
+        };
+        assert_eq!(
+            checked_grid_dims(&board, shifted),
+            Some((837, 837, 837 * 837 * 2))
+        );
+        assert!(!within_cell_budget(&board, shifted));
+        let arrays = detect_arrays(&board);
+        let base = choose_grid_pitch_nm(&board, None);
+        let spec = snap_grid(&board, base, &arrays);
+        assert!(within_cell_budget(&board, spec), "{spec:?}");
     }
 }

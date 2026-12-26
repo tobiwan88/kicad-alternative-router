@@ -413,8 +413,12 @@ fn expand_centerline_to_pair(
         return None;
     }
 
-    let half_pitch = ((dp.width_nm + dp.gap_nm) as f64) * 0.5;
-    let max_miter = half_pitch * 2.0;
+    let max_gap = dp
+        .layer_gaps_nm
+        .iter()
+        .map(|&(_, g)| g)
+        .fold(dp.gap_nm, i64::max);
+    let via_half_pitch = ((dp.width_nm + max_gap) as f64) * 0.5;
 
     let vd_p = &board.via_defs[board
         .net(dp.pos_net)
@@ -430,7 +434,7 @@ fn expand_centerline_to_pair(
         .max(vd_p.drill_nm / 2 + vd_n.drill_nm / 2 + via_hh) as f64
         * 0.5
         + 30_000.0)
-        .max(half_pitch);
+        .max(via_half_pitch);
     let max_layer = board.num_layers().saturating_sub(1);
 
     let emit_via_pair = |p_vias: &mut Vec<ViaIR>,
@@ -496,8 +500,10 @@ fn expand_centerline_to_pair(
     let mut prev_n_end: Option<(i64, i64)> = None;
 
     for (ri, (layer, pts)) in multi_runs.iter().enumerate() {
-        let p_pts = offset_polyline_leg(pts, polarity * half_pitch, max_miter);
-        let n_pts = offset_polyline_leg(pts, -polarity * half_pitch, max_miter);
+        let run_half_pitch = ((dp.width_nm + dp.gap_for_layer(*layer)) as f64) * 0.5;
+        let run_max_miter = run_half_pitch * 2.0;
+        let p_pts = offset_polyline_leg(pts, polarity * run_half_pitch, run_max_miter);
+        let n_pts = offset_polyline_leg(pts, -polarity * run_half_pitch, run_max_miter);
 
         if ri == 0 {
             if *layer != start_pad_layer {
@@ -731,9 +737,6 @@ fn astar_centerline(
     let mut closed = vec![false; total];
     let mut heap = BinaryHeap::with_capacity(2048);
 
-    let bundle_half = dp.width_nm + dp.gap_nm / 2;
-    let extra_cells = ((bundle_half + grid.pitch_nm - 1) / grid.pitch_nm).max(1) as usize;
-
     // `dp.allowed_layer_mask` forbids mid-span routing on other layers, but a
     // stripline pair must still *start* on its (outer) pad layer and escape via
     // a boundary via at the exact start/goal cell onto an allowed layer.
@@ -781,6 +784,9 @@ fn astar_centerline(
     let pad_owner_n = &grid.profile_pad_owner[pi_n];
 
     let cell_ok = |x: usize, y: usize, l: usize| -> bool {
+        let extra_cells = ((dp.width_nm + dp.gap_for_layer(l) / 2 + grid.pitch_nm - 1)
+            / grid.pitch_nm)
+            .max(1) as usize;
         if grid.is_blocked(x, y, l) || banned.contains(&(x, y, l)) || pair_occ.contains(&(x, y, l))
         {
             return false;
@@ -1376,6 +1382,7 @@ mod tests {
             neg_net: 2,
             width_nm: 150_000,
             gap_nm: 150_000,
+            layer_gaps_nm: Vec::new(),
             max_skew_nm: 250_000,
             allowed_layer_mask: 1u64 << 2, // In2.Cu stripline only
             preferred_layer_mask: 1u64 << 2,
@@ -1528,6 +1535,7 @@ mod tests {
             neg_net: 2,
             width_nm: 150_000,
             gap_nm: 150_000,
+            layer_gaps_nm: Vec::new(),
             max_skew_nm: 250_000,
             allowed_layer_mask: 0b11,
             preferred_layer_mask: 0b11,

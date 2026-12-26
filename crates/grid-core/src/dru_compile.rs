@@ -47,6 +47,35 @@ fn layer_mask(board: &BoardIR, scope: &str) -> Option<u64> {
     }
 }
 
+fn layers_in_mask(board: &BoardIR, mask: u64) -> Vec<usize> {
+    (0..board.layers.len())
+        .filter(|&l| (mask & (1u64 << l)) != 0)
+        .collect()
+}
+
+fn conservative_skew_nm(
+    board: &BoardIR,
+    dru: &DruRules,
+    delay: &DelayTable,
+    pos: NetId,
+    neg: NetId,
+    mask: u64,
+) -> i64 {
+    dru.skew_rules
+        .iter()
+        .filter(|s| {
+            net_matches(board.net(pos), board, &s.cond)
+                && net_matches(board.net(neg), board, &s.cond)
+        })
+        .flat_map(|s| {
+            layers_in_mask(board, mask)
+                .into_iter()
+                .map(move |l| delay.ps_to_nm(l, s.max_ps))
+        })
+        .min()
+        .unwrap_or(250_000)
+}
+
 const SUFFIXES: [(&str, &str); 5] = [
     ("_P", "_N"),
     ("_DP", "_DN"),
@@ -150,32 +179,38 @@ pub fn compile_dru_hs(board: &BoardIR, dru: &DruRules, out: &mut CompiledConstra
             used.insert(neg);
             let stem = stem.trim_start_matches('/').to_string();
             let name = format!("{}:{stem}", rule.name);
-            if out
+            if let Some(existing) = out
                 .diff_pairs
-                .iter()
-                .any(|p| p.pos_net == pos && p.neg_net == neg)
+                .iter_mut()
+                .find(|p| p.pos_net == pos && p.neg_net == neg)
             {
+                existing.allowed_layer_mask |= mask;
+                existing.preferred_layer_mask |= mask;
+                for l in layers_in_mask(board, mask) {
+                    if let Some(entry) = existing.layer_gaps_nm.iter_mut().find(|(el, _)| *el == l)
+                    {
+                        entry.1 = gap_nm;
+                    } else {
+                        existing.layer_gaps_nm.push((l, gap_nm));
+                    }
+                }
+                let merged = existing.allowed_layer_mask;
+                existing.max_skew_nm = conservative_skew_nm(board, dru, &delay, pos, neg, merged);
+                out.active = true;
                 continue;
             }
-            let first_layer = (0..board.layers.len())
-                .find(|i| mask & (1u64 << i) != 0)
-                .unwrap_or(ref_layer);
-            let skew_nm = dru
-                .skew_rules
-                .iter()
-                .filter(|s| {
-                    net_matches(board.net(pos), board, &s.cond)
-                        && net_matches(board.net(neg), board, &s.cond)
-                })
-                .map(|s| delay.ps_to_nm(first_layer, s.max_ps))
-                .min()
-                .unwrap_or(250_000);
+            let skew_nm = conservative_skew_nm(board, dru, &delay, pos, neg, mask);
+            let layer_gaps_nm = layers_in_mask(board, mask)
+                .into_iter()
+                .map(|l| (l, gap_nm))
+                .collect();
             out.diff_pairs.push(CompiledDiffPair {
                 name,
                 pos_net: pos,
                 neg_net: neg,
                 width_nm: board.net(pos).width_nm,
                 gap_nm,
+                layer_gaps_nm,
                 max_skew_nm: skew_nm,
                 allowed_layer_mask: mask,
                 preferred_layer_mask: mask,
@@ -293,6 +328,70 @@ mod tests {
         assert_eq!(sck.gap_nm, 203_200);
         assert_eq!(sck.allowed_layer_mask, (1u64 << 0) | (1u64 << 3));
     }
+    #[test]
+    fn layer_specific_gaps_merge_into_one_pair() {
+        let names = [
+            "F.Cu", "In1.Cu", "In2.Cu", "In3.Cu", "In4.Cu", "In5.Cu", "In6.Cu", "B.Cu",
+        ];
+        let board = BoardIR {
+            name: "hs8".into(),
+            layers: names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| LayerIR {
+                    index: i,
+                    name: n.to_string(),
+                    is_power_plane: false,
+                })
+                .collect(),
+            outline_nm: vec![
+                (0, 0),
+                (10_000_000, 0),
+                (10_000_000, 10_000_000),
+                (0, 10_000_000),
+            ],
+            bbox_nm: (0, 0, 10_000_000, 10_000_000),
+            rules: DesignRules::default(),
+            netclasses: vec![nc(0, "Default")],
+            nets: vec![net(1, "/IO2/CK_P", 0), net(2, "/IO2/CK_N", 0)],
+            pads: Vec::new(),
+            keepouts: Vec::new(),
+            planes: Vec::new(),
+            via_defs: Vec::new(),
+            dominant_inner_plane_net: vec![None; 8],
+            ref_pad_pair_clearance_nm: HashMap::new(),
+            stackup: StackupIR::default_fr4(
+                &names.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            ),
+            fixed_segments: Vec::new(),
+            fixed_vias: Vec::new(),
+        };
+        let dr = r#"
+(version 1)
+(rule "DIFF_100_OHM_OUTER" (layer outer) (condition "A.NetName == '/IO2/CK*'") (constraint diff_pair_gap (min 0.0900mm) (opt 0.2032mm)))
+(rule "DIFF_100_OHM_IN2" (layer "In2.Cu") (condition "A.NetName == '/IO2/CK*'") (constraint diff_pair_gap (min 0.0900mm) (opt 0.3500mm)))
+(rule "DIFF_100_OHM_IN5" (layer "In5.Cu") (condition "A.NetName == '/IO2/CK*'") (constraint diff_pair_gap (min 0.0900mm) (opt 0.3500mm)))
+"#;
+        let dru = parse_dru(dr).unwrap();
+        let mut out = CompiledConstraints::empty(&board);
+        compile_dru_hs(&board, &dru, &mut out);
+        let pairs: Vec<_> = out
+            .diff_pairs
+            .iter()
+            .filter(|p| p.pos_net == 1 && p.neg_net == 2)
+            .collect();
+        assert_eq!(pairs.len(), 1, "{:?}", out.diff_pairs);
+        let p = pairs[0];
+        assert_eq!(
+            p.allowed_layer_mask,
+            (1u64 << 0) | (1u64 << 2) | (1u64 << 5) | (1u64 << 7)
+        );
+        assert_eq!(p.gap_for_layer(0), 203_200);
+        assert_eq!(p.gap_for_layer(2), 350_000);
+        assert_eq!(p.gap_for_layer(5), 350_000);
+        assert_eq!(p.gap_for_layer(7), 203_200);
+    }
+
     #[test]
     fn no_hs_rules_is_noop() {
         let board = hs_board();

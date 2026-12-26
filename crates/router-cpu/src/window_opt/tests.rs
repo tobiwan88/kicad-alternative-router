@@ -275,6 +275,7 @@ fn foreign_candidates_skip_diff_pair_and_length_match_nets() {
         neg_net: 1,
         width_nm: 200_000,
         gap_nm: 200_000,
+        layer_gaps_nm: Vec::new(),
         max_skew_nm: 250_000,
         allowed_layer_mask: 0b11,
         preferred_layer_mask: 0b11,

@@ -1451,7 +1451,7 @@ impl<'a> DrcEngine<'a> {
             let vr = v.diameter_nm / 2;
             let dr = v.drill_nm / 2;
             let is_fixed_via = vid < self.fixed_via_count;
-            if self.board.rules.dru_disallowed_via_nets.contains(&v.net_id) {
+            if !is_fixed_via && self.board.rules.dru_disallowed_via_nets.contains(&v.net_id) {
                 out.push(DrcViolation {
                     kind: ViolationKind::ViaForbidden,
                     layer_idx: None,
@@ -2675,5 +2675,39 @@ mod tests {
             .check_all()
             .iter()
             .any(|v| v.kind == ViolationKind::ViaForbidden && v.via_a == Some(0)));
+    }
+
+    #[test]
+    fn fixed_via_on_forbidden_net_ignored_new_via_flagged() {
+        let mut board = simple_board();
+        board.rules.dru_disallowed_via_nets = vec![1];
+        let via = ViaIR {
+            net_id: 1,
+            x_nm: 2_000_000,
+            y_nm: 5_000_000,
+            diameter_nm: 600_000,
+            drill_nm: 300_000,
+            via_def_idx: 0,
+            top_layer: 0,
+            bottom_layer: 2,
+        };
+        board.fixed_vias = vec![via.clone()];
+        let mut drc = DrcEngine::new(&board);
+        assert!(
+            !drc.check_all()
+                .iter()
+                .any(|v| v.kind == ViolationKind::ViaForbidden),
+            "{:?}",
+            drc.check_all()
+        );
+        let fresh = ViaIR {
+            x_nm: 8_000_000,
+            ..via
+        };
+        drc.add_via(fresh);
+        assert!(drc
+            .check_all()
+            .iter()
+            .any(|v| v.kind == ViolationKind::ViaForbidden && v.via_a == Some(1)));
     }
 }

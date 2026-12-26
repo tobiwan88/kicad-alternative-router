@@ -68,8 +68,8 @@ pub(crate) fn escape_lane(
     g: &ChannelGraph,
     geom: &AccessGeom,
     layer: usize,
+    width_nm: i64,
 ) -> Option<Vec<SegmentIR>> {
-    let width_nm = geom.segs.first()?.width_nm;
     let via = (geom.via.x_nm, geom.via.y_nm);
     lane_runs(g, via, layer).into_iter().find_map(|run| {
         let points = [
@@ -138,7 +138,11 @@ pub(super) fn add_lane_ports(
                 if !ctx.layer_usable(&geom.via, layer) {
                     return None;
                 }
-                let mut stub = escape_lane(txn.query(), graph, &geom, layer)?;
+                let width_nm = geom
+                    .segs
+                    .first()
+                    .map_or_else(|| ctx.board.net(geom.via.net_id).width_nm, |s| s.width_nm);
+                let mut stub = escape_lane(txn.query(), graph, &geom, layer, width_nm)?;
                 let end = stub.last().map(|s| (s.bx_nm, s.by_nm))?;
                 let net_id = slots[slot].net_id;
                 let (gx, gy, tail) =

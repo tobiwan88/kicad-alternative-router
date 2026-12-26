@@ -221,9 +221,6 @@ pub(crate) fn within_via_budget(
     net_id: NetId,
     vias: &[ViaIR],
 ) -> bool {
-    let Some(max_vias) = constraints.for_net(net_id).and_then(|nc| nc.max_vias) else {
-        return true;
-    };
     let used = drc.vias[drc.fixed_via_count..]
         .iter()
         .flatten()
@@ -239,6 +236,12 @@ pub(crate) fn within_via_budget(
         })
         .map(|v| (v.x_nm, v.y_nm))
         .collect();
+    if !constraints.is_via_allowed(net_id) {
+        return fresh.is_empty();
+    }
+    let Some(max_vias) = constraints.for_net(net_id).and_then(|nc| nc.max_vias) else {
+        return true;
+    };
     used + fresh.len() <= max_vias
 }
 

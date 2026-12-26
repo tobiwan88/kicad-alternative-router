@@ -6,6 +6,7 @@ use std::collections::HashSet;
 pub(crate) type Bbox = (i64, i64, i64, i64);
 
 const LOCAL_MARGIN_NM: i64 = 1_000_000;
+const MAX_TOUCHED: usize = 4096;
 
 /// Eviction plans that failed, valid until copper near their tasks changes.
 #[derive(Debug, Default)]
@@ -13,6 +14,7 @@ pub(crate) struct EvictMemo {
     failed: HashSet<(usize, Vec<usize>, u64)>,
     touched: Vec<(Bbox, u64)>,
     epoch: u64,
+    floor_epoch: u64,
 }
 
 impl EvictMemo {
@@ -21,6 +23,13 @@ impl EvictMemo {
         self.epoch += 1;
         let epoch = self.epoch;
         self.touched.extend(areas.into_iter().map(|b| (b, epoch)));
+        if self.touched.len() > MAX_TOUCHED {
+            let drop_n = self.touched.len() / 2;
+            let dropped: Vec<(Bbox, u64)> = self.touched.drain(0..drop_n).collect();
+            if let Some(m) = dropped.iter().map(|&(_, e)| e).max() {
+                self.floor_epoch = self.floor_epoch.max(m);
+            }
+        }
     }
 
     fn local_epoch(&self, regions: &[Bbox]) -> u64 {
@@ -36,7 +45,7 @@ impl EvictMemo {
             .iter()
             .rev()
             .find(|(b, _)| regions.iter().any(|r| near(r, b)))
-            .map_or(0, |&(_, epoch)| epoch)
+            .map_or(self.floor_epoch, |&(_, epoch)| epoch.max(self.floor_epoch))
     }
 
     fn key(&self, tid: usize, blockers: &[usize], regions: &[Bbox]) -> (usize, Vec<usize>, u64) {
@@ -113,5 +122,25 @@ mod tests {
         assert!(memo.has_failed(7, &[1, 3], &here));
         memo.forget_plans();
         assert!(!memo.has_failed(7, &[1, 3], &here));
+    }
+
+    #[test]
+    fn touched_bounding_updates_floor_epoch_soundly() {
+        let mut memo = EvictMemo::default();
+        let here = [(0, 0, 5 * MM, 5 * MM)];
+        memo.record_failure(7, &[1], &here);
+        assert!(memo.has_failed(7, &[1], &here));
+        for i in 0..(MAX_TOUCHED + 16) {
+            memo.touch([(100 * MM + i as i64 * MM, 100 * MM, 101 * MM, 101 * MM)]);
+        }
+        assert!(memo.touched.len() <= MAX_TOUCHED, "{}", memo.touched.len());
+        assert!(memo.floor_epoch > 0);
+        assert!(
+            !memo.has_failed(7, &[1], &here),
+            "floor epoch must invalidate stale failures"
+        );
+        memo.record_failure(7, &[1], &here);
+        assert!(memo.has_failed(7, &[1], &here));
+        assert_eq!(memo.local_epoch(&here), memo.floor_epoch);
     }
 }

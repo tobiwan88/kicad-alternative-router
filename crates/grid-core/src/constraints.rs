@@ -193,9 +193,19 @@ pub struct CompiledDiffPair {
     pub neg_net: NetId,
     pub width_nm: i64,
     pub gap_nm: i64,
+    pub layer_gaps_nm: Vec<(usize, i64)>,
     pub max_skew_nm: i64,
     pub allowed_layer_mask: u64,
     pub preferred_layer_mask: u64,
+}
+
+impl CompiledDiffPair {
+    pub fn gap_for_layer(&self, layer_idx: usize) -> i64 {
+        self.layer_gaps_nm
+            .iter()
+            .find(|&&(l, _)| l == layer_idx)
+            .map_or(self.gap_nm, |&(_, g)| g)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -943,6 +953,7 @@ pub fn compile_constraints(
             neg_net: nn,
             width_nm: width_nm.max(min_w),
             gap_nm: gap_nm.max(eff_pair_min_gap),
+            layer_gaps_nm: Vec::new(),
             max_skew_nm: (sp.max_skew_mm.unwrap_or(0.25).max(0.001) * 1e6).round() as i64,
             allowed_layer_mask: allowed_mask,
             preferred_layer_mask: pref_mask,
@@ -1266,6 +1277,7 @@ mod tests {
             neg_net: c1p_id,
             width_nm: 200_000,
             gap_nm: 150_000,
+            layer_gaps_nm: Vec::new(),
             max_skew_nm: 250_000,
             allowed_layer_mask: comp.all_layers_mask,
             preferred_layer_mask: comp.all_layers_mask,

@@ -36,12 +36,17 @@ fn param_nm(constraint: &[Sexpr], key: &str) -> Option<i64> {
 
 fn parse_ps(token: &str) -> Option<f64> {
     let t = token.trim();
-    if let Some(v) = t.strip_suffix("ps") {
-        v.trim().parse().ok()
+    let v = if let Some(v) = t.strip_suffix("ps") {
+        v.trim().parse::<f64>().ok()?
     } else if let Some(v) = t.strip_suffix("ns") {
-        v.trim().parse::<f64>().ok().map(|x| x * 1000.0)
+        v.trim().parse::<f64>().ok()? * 1000.0
     } else {
-        t.parse().ok()
+        t.parse::<f64>().ok()?
+    };
+    if !v.is_finite() || v < 0.0 {
+        None
+    } else {
+        Some(v)
     }
 }
 
@@ -148,6 +153,20 @@ mod tests {
         assert_eq!(g.max_nm, Some(850_000));
         assert_eq!(p.pair_gap_rules[1].layer, "In2.Cu");
         assert_eq!(p.pair_gap_rules[1].opt_nm, Some(350_000));
+    }
+
+    #[test]
+    fn t30_nonfinite_or_negative_ps_rejected() {
+        for tok in ["-5ps", "NaNps", "infps", "-1ns", "NaNns"] {
+            let dr = format!(
+                "(version 1) (rule \"bad\" (condition \"A.NetName == '/X'\") (constraint skew (max {tok})))"
+            );
+            let p = parse_dru(&dr).unwrap();
+            assert!(p.skew_rules.is_empty(), "{tok}: {:?}", p.skew_rules);
+            assert!(!p.hs_warnings.is_empty(), "{tok}");
+        }
+        assert_eq!(parse_ps("0ps"), Some(0.0));
+        assert_eq!(parse_ps("1.5ps"), Some(1.5));
     }
 
     #[test]
