@@ -2,12 +2,14 @@ mod arrays;
 mod assign;
 mod splice;
 
-use super::AccessGeom;
-use crate::types::{RouteTask, TaskGoal};
+use super::{augment_tap_ports, AccessGeom, AugmentCtx};
+use crate::phase6::{AccessMode, Phase6Config, Phase6Stats};
+use crate::types::{RouteTask, TapPort, TaskGoal};
 use drc_check::DrcEngine;
 use grid_core::package::{ArrayKind, PadArray};
 use grid_core::{
-    BoardIR, DesignRules, LayerIR, NetClassIR, NetIR, NetId, PadIR, PadShape, SegmentIR, StackupIR,
+    BoardIR, CompiledConstraints, DesignRules, LayerIR, NetClassIR, NetIR, NetId, PadIR, PadShape,
+    RoutingGrid, SegmentIR, StackupIR,
 };
 
 const WIDTH_NM: i64 = 100_000;
@@ -41,7 +43,7 @@ fn pad(net_id: NetId, x_nm: i64, y_nm: i64, half: (i64, i64), angle_deg: f64) ->
 
 /// Board with one via size, 100 um tracks and clearance, and nets derived from
 /// the pads. The outline leaves room for escapes on every side.
-fn board(layers: usize, via: (i64, i64), mut pads: Vec<PadIR>) -> BoardIR {
+pub(crate) fn board(layers: usize, via: (i64, i64), mut pads: Vec<PadIR>) -> BoardIR {
     for (i, p) in pads.iter_mut().enumerate() {
         p.id = i;
         p.pad_num = i.to_string();
@@ -113,7 +115,7 @@ fn board(layers: usize, via: (i64, i64), mut pads: Vec<PadIR>) -> BoardIR {
 }
 
 /// `n` x `n` balls, each on its own net, with ids in row-major order.
-fn ball_grid(n: usize, pitch_nm: i64, ball_r_nm: i64) -> Vec<PadIR> {
+pub(crate) fn ball_grid(n: usize, pitch_nm: i64, ball_r_nm: i64) -> Vec<PadIR> {
     (0..n * n)
         .map(|i| {
             let (x, y) = ((i % n) as i64, (i / n) as i64);
@@ -128,7 +130,7 @@ fn ball_grid(n: usize, pitch_nm: i64, ball_r_nm: i64) -> Vec<PadIR> {
         .collect()
 }
 
-fn segment(net_id: NetId, layer_idx: usize, a: (i64, i64), b: (i64, i64)) -> SegmentIR {
+pub(crate) fn segment(net_id: NetId, layer_idx: usize, a: (i64, i64), b: (i64, i64)) -> SegmentIR {
     SegmentIR {
         net_id,
         layer_idx,
@@ -140,7 +142,7 @@ fn segment(net_id: NetId, layer_idx: usize, a: (i64, i64), b: (i64, i64)) -> Seg
     }
 }
 
-fn only_array(board: &BoardIR, kind: ArrayKind) -> PadArray {
+pub(crate) fn only_array(board: &BoardIR, kind: ArrayKind) -> PadArray {
     let mut arrays = grid_core::package::detect_arrays(board);
     assert_eq!(arrays.len(), 1);
     assert_eq!(arrays[0].kind, kind);
@@ -161,6 +163,50 @@ fn task(board: &BoardIR, src_pad_id: usize, goal: TaskGoal) -> RouteTask {
         est_dist_nm: 0,
         bbox_nm: board.bbox_nm,
     }
+}
+
+fn augment(
+    b: &BoardIR,
+    grid: &RoutingGrid,
+    constraints: &CompiledConstraints,
+    cfg: &Phase6Config,
+    ports: &mut [Vec<TapPort>],
+) -> Phase6Stats {
+    let ctx = AugmentCtx {
+        board: b,
+        grid,
+        constraints,
+        cfg,
+        via_cost: 80,
+        allow_via_in_pad: false,
+    };
+    augment_tap_ports(&ctx, &mut DrcEngine::new(b), ports)
+}
+
+/// 8x8 balls at 1.0 mm with 0.45 mm vias, each net also owning a far pad.
+fn lane_board() -> BoardIR {
+    let mut pads = ball_grid(8, 1_000_000, 250_000);
+    for i in 0..64 {
+        let at = (20_000_000, 3_000_000 + i64::from(i) * 400_000);
+        let mut far = pad(i + 1, at.0, at.1, (150_000, 150_000), 0.0);
+        far.reference = String::new();
+        pads.push(far);
+    }
+    board(6, (450_000, 200_000), pads)
+}
+
+fn lane_ports(b: &BoardIR, depart_layers: usize, lanes: bool) -> (Vec<Vec<TapPort>>, Phase6Stats) {
+    let cfg = Phase6Config {
+        access: AccessMode::Assigned,
+        depart_layers,
+        lanes,
+        ..Default::default()
+    };
+    let grid = RoutingGrid::build(b, 133_300);
+    let mut ports = vec![vec![]; b.pads.len()];
+    let none = CompiledConstraints::empty(b);
+    let stats = augment(b, &grid, &none, &cfg, &mut ports);
+    (ports, stats)
 }
 
 /// Commits all sites into one engine and demands zero violations.

@@ -6,6 +6,7 @@ use super::probe::BlockerProbe;
 use super::probe::ProbeParams;
 use super::route_attempt;
 use super::Ctx;
+use crate::escape::SiteShield;
 use crate::phase6::AccessMode;
 use crate::search::smd_pen_for_round;
 use crate::transaction::min_access_blockers;
@@ -86,6 +87,7 @@ struct Pass2<'c, 'a, 'd> {
     ctx: &'c mut Ctx<'a, 'd>,
     state: &'c mut CopperState,
     memo: &'c mut EvictMemo,
+    shield: &'c mut SiteShield,
     params: &'c Pass2Params,
     shrink_nm: i64,
 }
@@ -154,6 +156,7 @@ impl Pass2<'_, '_, '_> {
                 smd_pen_for_round(cfg.allow_via_in_pad, round + ahead),
                 i > 0 || fast_first,
                 self.shrink_nm,
+                self.shield.active(),
             );
             let Some((segs, vias, gp)) = route else {
                 ok = false;
@@ -165,6 +168,9 @@ impl Pass2<'_, '_, '_> {
             txn.rollback_to(sp);
         }
         txn.commit();
+        if ok {
+            self.shield.release_task(&ctx.tasks[tid]);
+        }
         if ok && cfg.phase6.access_evict {
             for &id in std::iter::once(&tid).chain(reroute) {
                 areas.extend(copper_areas(ctx.drc, self.state, id));
@@ -259,6 +265,7 @@ pub(crate) fn run_pass2(
     ctx: &mut Ctx<'_, '_>,
     state: &mut CopperState,
     memo: &mut EvictMemo,
+    shield: &mut SiteShield,
     next_pending: Vec<usize>,
     params: &Pass2Params,
 ) -> (Vec<usize>, bool) {
@@ -279,6 +286,7 @@ pub(crate) fn run_pass2(
         ctx,
         state,
         memo,
+        shield,
         params,
         shrink_nm,
     };

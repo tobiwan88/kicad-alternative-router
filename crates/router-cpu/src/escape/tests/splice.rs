@@ -1,16 +1,18 @@
 use super::*;
 use crate::escape::access_at;
-use crate::escape::augment_tap_ports;
 use crate::escape::mark_dead_access;
 use crate::escape::plane_drop_path;
 use crate::escape::port_cost;
 use crate::escape::reserve_sites;
 use crate::escape::splice_access;
-use crate::escape::AugmentCtx;
+use crate::escape::SiteShield;
 use crate::phase6::AccessMode;
 use crate::phase6::Phase6Config;
 use crate::pipeline::halos::add_path_occ_halo;
 use crate::pipeline::halos::remove_path_occ_halo;
+use crate::pipeline::repair::{pass1::attempt_round, Ctx};
+use crate::search::{astar_shielded, HardBlockedOpts};
+use crate::transaction::CopperState;
 use crate::types::profile_index;
 use crate::types::AStarScratch;
 use crate::types::GridPath;
@@ -41,18 +43,8 @@ fn fixture() -> Fixture {
         ..Default::default()
     };
     let mut ports = vec![vec![]; board.pads.len()];
-    let stats = augment_tap_ports(
-        &AugmentCtx {
-            board: &board,
-            grid: &grid,
-            constraints: &CompiledConstraints::empty(&board),
-            cfg: &cfg,
-            via_cost: 80,
-            allow_via_in_pad: false,
-        },
-        &mut DrcEngine::new(&board),
-        &mut ports,
-    );
+    let none = CompiledConstraints::empty(&board);
+    let stats = augment(&board, &grid, &none, &cfg, &mut ports);
     assert_eq!((stats.arrays, stats.assigned), (2, 32));
     Fixture { board, grid, ports }
 }
@@ -225,4 +217,121 @@ fn plane_drop_uses_cheapest_usable_access_inside_the_plane() {
     let other = plane_drop_path(&f.grid, &t, &f.ports, |p| (p.gx, p.gy) != (w.gx, w.gy));
     assert!(other.is_some_and(|o| o != path));
     assert_eq!(plane_drop_path(&f.grid, &t, &f.ports, |_| false), None);
+}
+
+/// Cheapest layer-2 path past `via` from one side of it to the other.
+fn path_past(f: &Fixture, via: (i64, i64), t: &RouteTask, shield: &SiteShield) -> GridPath {
+    let (cx, cy) = f.grid.nm_to_cell_clamped(via.0, via.1);
+    let mut ports = vec![vec![]; f.board.pads.len()];
+    ports[t.src_pad_id] = vec![TapPort::plain(cx - 12, cy, 2, 0)];
+    ports[21] = vec![TapPort::plain(cx + 12, cy, 2, 0)];
+    let mut sc = AStarScratch::new(f.grid.total_cells(), f.grid.width * f.grid.height);
+    let (dgen, bgen) = (sc.next_dyn_gen(), sc.next_ban_gen());
+    let opts = HardBlockedOpts {
+        enable_crosstalk_halo: false,
+        extra_starts: &[],
+        remaining_vias: None,
+    };
+    astar_shielded(
+        &f.board,
+        &f.grid,
+        t,
+        &ports,
+        &mut sc,
+        &CompiledConstraints::empty(&f.board),
+        dgen,
+        bgen,
+        10_000,
+        4,
+        5_000_000,
+        0,
+        None,
+        0,
+        None,
+        opts,
+        shield.active(),
+    )
+    .unwrap()
+}
+
+/// T33
+#[test]
+fn site_shield_diverts_foreign_nets_until_the_ball_commits() {
+    let mut f = fixture();
+    let site = f.winner(5, 2).access.clone().unwrap().geom.via.clone();
+    let at = (site.x_nm, site.y_nm);
+    let foreign = task(&f.board, 6, TaskGoal::Pad(21));
+    let mut tasks = vec![task(&f.board, 5, TaskGoal::Pad(21))];
+    let mut state = CopperState::default();
+    state.committed.push(None);
+    let pending =
+        |cost| SiteShield::for_pending(&f.board, &f.grid, &f.ports, &tasks, &[None], cost);
+    assert!(pending(0).active().is_none());
+    let mut shield = pending(200);
+
+    let grid = RoutingGrid::build(&f.board, 125_000);
+    let gap = |path: &GridPath| {
+        let dist = |&(x, y, _): &(usize, usize, usize)| {
+            let (xn, yn) = grid.cell_to_nm(x, y);
+            ((xn - at.0) as f64).hypot((yn - at.1) as f64)
+        };
+        path.iter().map(dist).fold(f64::INFINITY, f64::min)
+    };
+    let keep = (site.diameter_nm / 2 + 100_000 + WIDTH_NM / 2) as f64;
+    assert!(gap(&path_past(&f, at, &foreign, &pending(0))) < keep);
+    assert!(gap(&path_past(&f, at, &foreign, &shield)) >= keep);
+    let own = path_past(&f, at, &task(&f.board, 5, TaskGoal::Pad(21)), &shield);
+    assert!(gap(&own) < keep, "the owner may use its own site");
+
+    let constraints = CompiledConstraints::empty(&f.board);
+    let mut drc = DrcEngine::new(&f.board);
+    let mut sc = AStarScratch::new(f.grid.total_cells(), f.grid.width * f.grid.height);
+    let mut ctx = Ctx {
+        board: &f.board,
+        grid: &mut f.grid,
+        drc: &mut drc,
+        tasks: &mut tasks,
+        tap_ports: &f.ports,
+        cfg: &Default::default(),
+        constraints: &constraints,
+        scratch: &mut sc,
+        via_cost: 80,
+        p6_stats: &mut Default::default(),
+    };
+    let now = std::time::Instant::now();
+    let (left, progress) = attempt_round(
+        &mut ctx,
+        &mut state,
+        &mut shield,
+        vec![0],
+        0,
+        4,
+        0,
+        0,
+        99,
+        99.0,
+        now,
+    );
+    assert!(left.is_empty() && progress);
+    assert!(shield.active().is_none(), "commit lifts the shield");
+    assert!(gap(&path_past(&f, at, &foreign, &shield)) < keep);
+}
+
+#[test]
+fn released_site_hands_shared_cells_to_pending_neighbours() {
+    let f = fixture();
+    let tasks: Vec<RouteTask> = (0..16)
+        .map(|b| task(&f.board, b, TaskGoal::Pad(16 + b)))
+        .collect();
+    let shield_of =
+        |tasks: &[RouteTask]| SiteShield::for_pending(&f.board, &f.grid, &f.ports, tasks, &[], 7);
+    let mut shield = shield_of(&tasks);
+    for t in &tasks[..8] {
+        shield.release_task(t);
+    }
+    let fresh = shield_of(&tasks[8..]);
+    for col in 0..f.grid.width * f.grid.height {
+        assert_eq!(shield.wire_cost(col, 0), fresh.wire_cost(col, 0));
+        assert_eq!(shield.via_cost(col, 0), fresh.via_cost(col, 0));
+    }
 }

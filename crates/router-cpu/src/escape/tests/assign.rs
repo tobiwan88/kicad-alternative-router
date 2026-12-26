@@ -1,8 +1,6 @@
 use super::*;
 use crate::escape::assign_sites;
-use crate::escape::augment_tap_ports;
 use crate::escape::AssignInput;
-use crate::escape::AugmentCtx;
 use crate::escape::Candidate;
 use crate::phase6::AccessMode;
 use crate::phase6::Phase6Config;
@@ -127,26 +125,13 @@ fn bga_with_partners() -> BoardIR {
     board(4, VIA, pads)
 }
 
-fn augment(
+fn augment_plain(
     b: &BoardIR,
     constraints: &CompiledConstraints,
     access: AccessMode,
 ) -> (Vec<Vec<TapPort>>, crate::phase6::Phase6Stats) {
-    let grid = RoutingGrid::build(b, 125_000);
-    let cfg = Phase6Config {
-        access,
-        ..Default::default()
-    };
-    let ctx = AugmentCtx {
-        board: b,
-        grid: &grid,
-        constraints,
-        cfg: &cfg,
-        via_cost: 80,
-        allow_via_in_pad: false,
-    };
-    let mut ports = vec![vec![TapPort::plain(1, 1, 0, 7)]; b.pads.len()];
-    let stats = augment_tap_ports(&ctx, &mut DrcEngine::new(b), &mut ports);
+    let plain = vec![vec![TapPort::plain(1, 1, 0, 7)]; b.pads.len()];
+    let (ports, stats) = augment_ports(b, constraints, access, plain);
     assert!(ports
         .iter()
         .all(|p| p[0].access.is_none() && p[0].tap_dist_nm == 7));
@@ -157,11 +142,11 @@ fn augment(
 fn access_modes_add_the_documented_ports() {
     let b = bga_with_partners();
     let mut constraints = CompiledConstraints::empty(&b);
-    let (ports, stats) = augment(&b, &constraints, AccessMode::Off);
+    let (ports, stats) = augment_plain(&b, &constraints, AccessMode::Off);
     assert!(ports.iter().all(|p| p.len() == 1));
     assert_eq!(stats.arrays, 0);
 
-    let (ports, stats) = augment(&b, &constraints, AccessMode::Ports);
+    let (ports, stats) = augment_plain(&b, &constraints, AccessMode::Ports);
     assert_eq!(
         (stats.arrays, stats.access_pads, stats.assigned),
         (1, 25, 0)
@@ -169,7 +154,7 @@ fn access_modes_add_the_documented_ports() {
     assert!(ports[25..].iter().all(|p| p.len() == 1));
 
     constraints.net_constraints[3].max_vias = Some(0);
-    let (assigned, stats) = augment(&b, &constraints, AccessMode::Assigned);
+    let (assigned, stats) = augment_plain(&b, &constraints, AccessMode::Assigned);
     assert_eq!(
         (stats.access_pads, stats.assigned, stats.unassigned),
         (24, 24, 0)
@@ -188,7 +173,7 @@ fn access_modes_add_the_documented_ports() {
             let dogbone = ((s.bx_nm - s.ax_nm) as f64).hypot((s.by_nm - s.ay_nm) as f64);
             let (gx, gy) = (p.gx as i64 * 125_000, p.gy as i64 * 125_000);
             let stub = ((gx - a.geom.via.x_nm) as f64).hypot((gy - a.geom.via.y_nm) as f64);
-            assert_eq!(a.stub.is_some(), stub > 0.0);
+            assert_eq!(!a.stub.is_empty(), stub > 0.0);
             let surcharged = mode == AccessMode::Assigned && !a.assigned;
             let want = dogbone + stub + (via_nm * if surcharged { 2 } else { 1 }) as f64;
             assert!((p.tap_dist_nm as f64 - want).abs() <= 2.0);
@@ -217,7 +202,7 @@ fn diff_pair_with_one_blocked_ball_gets_no_site() {
         preferred_layer_mask: u64::MAX,
     });
     let winners = |b: &BoardIR| {
-        let (ports, stats) = augment(b, &constraints, AccessMode::Assigned);
+        let (ports, stats) = augment_plain(b, &constraints, AccessMode::Assigned);
         let won = |i: usize| {
             ports[i]
                 .iter()
@@ -241,15 +226,7 @@ fn augment_ports(
         access,
         ..Default::default()
     };
-    let ctx = AugmentCtx {
-        board: b,
-        grid: &grid,
-        constraints,
-        cfg: &cfg,
-        via_cost: 80,
-        allow_via_in_pad: false,
-    };
-    let stats = augment_tap_ports(&ctx, &mut DrcEngine::new(b), &mut ports);
+    let stats = augment(b, &grid, constraints, &cfg, &mut ports);
     (ports, stats)
 }
 

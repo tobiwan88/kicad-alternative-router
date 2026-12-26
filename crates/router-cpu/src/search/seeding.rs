@@ -66,8 +66,12 @@ impl Seeder<'_> {
         }
     }
 
-    /// Charges `pen` for access ports of either end whose geometry hits removable copper.
-    pub(crate) fn price_occupied(&self, sc: &mut AStarScratch, cells: &HashSet<usize>, pen: u32) {
+    /// Adds `price(port, landing cell)` to every access port of either end.
+    pub(crate) fn price_ports(
+        &self,
+        sc: &mut AStarScratch,
+        price: impl Fn(&TapPort, usize) -> u32,
+    ) {
         let goal_pad = match self.task.goal {
             TaskGoal::Pad(dst) => Some(dst),
             TaskGoal::PlaneDrop { .. } => None,
@@ -75,7 +79,8 @@ impl Seeder<'_> {
         for pad_id in std::iter::once(self.task.src_pad_id).chain(goal_pad) {
             for p in self.ports.get(pad_id).into_iter().flatten() {
                 let idx = self.cell(p);
-                if p.access.is_some() && cells.contains(&idx) {
+                let pen = p.access.as_ref().map_or(0, |_| price(p, idx));
+                if pen > 0 {
                     let extra = sc.goal_extra.entry(idx).or_insert(0);
                     *extra = extra.saturating_add(pen);
                 }

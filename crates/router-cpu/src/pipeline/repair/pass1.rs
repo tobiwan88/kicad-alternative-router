@@ -1,6 +1,7 @@
 use super::Ctx;
 use super::Routed;
 use crate::config::RouterConfig;
+use crate::escape::SiteShield;
 use crate::geometry::commit_geometry;
 use crate::geometry::record_owner;
 use crate::phase6::AccessMode;
@@ -24,6 +25,7 @@ use std::time::Instant;
 pub(crate) fn attempt_round(
     ctx: &mut Ctx<'_, '_>,
     state: &mut CopperState,
+    shield: &mut SiteShield,
     current_pending: Vec<usize>,
     round: usize,
     plane_mult: u32,
@@ -57,6 +59,7 @@ pub(crate) fn attempt_round(
             smd_pen,
             false,
             shrink_nm,
+            shield.active(),
         );
         if let Some((segs, vias, gpath)) = route_res {
             let (seg_ids, via_ids) = commit_geometry(ctx.drc, &segs, &vias);
@@ -80,6 +83,7 @@ pub(crate) fn attempt_round(
                 via_ids,
                 grid_path: gpath,
             });
+            shield.release_task(&ctx.tasks[tid]);
             made_progress = true;
         } else {
             next_pending.push(tid);
@@ -106,6 +110,7 @@ pub(crate) fn route_attempt(
     smd_pen: u32,
     fast: bool,
     shrink_nm: i64,
+    shield: Option<&SiteShield>,
 ) -> Option<Routed> {
     use crate::geometry::steiner_goal_cells;
     use crate::search::committed_pad_exit_stems;
@@ -165,6 +170,7 @@ pub(crate) fn route_attempt(
         &stems,
         rem,
         cfg.enable_crosstalk_halo,
+        shield,
     );
     scratch.steiner_goals.clear();
     res
@@ -197,9 +203,12 @@ pub(crate) fn initial_commit(
                 tap_ports,
                 Some(ctx.drc),
             ) {
-                let rem_vias =
-                    remaining_via_budget(ctx.drc, ctx.constraints, ctx.tasks[tid].net_id);
-                if via_budget_excess_idx(ctx.drc, &vias, rem_vias).is_none()
+                let net_id = ctx.tasks[tid].net_id;
+                let rem_vias = remaining_via_budget(ctx.drc, ctx.constraints, net_id);
+                // Metal batches do not know about via bans.
+                let vias_ok = vias.is_empty() || ctx.constraints.is_via_allowed(net_id);
+                if vias_ok
+                    && via_budget_excess_idx(ctx.drc, &vias, rem_vias).is_none()
                     && try_commit_geometry(ctx.drc, &segs, &vias)
                 {
                     let (seg_ids, via_ids) = commit_geometry(ctx.drc, &segs, &vias);

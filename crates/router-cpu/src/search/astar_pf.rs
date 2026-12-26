@@ -52,7 +52,8 @@ pub(crate) fn astar_pathfinder(
     } else {
         None
     };
-    let vias_allowed = net_c.and_then(|nc| nc.max_vias) != Some(0);
+    let vias_allowed =
+        net_c.and_then(|nc| nc.max_vias) != Some(0) && constraints.is_via_allowed(task.net_id);
     let seeder = Seeder {
         board,
         grid,

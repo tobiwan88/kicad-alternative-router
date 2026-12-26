@@ -141,7 +141,7 @@ fn access_port(segs: Vec<SegmentIR>, v: ViaIR) -> TapPort {
                 segs,
                 via: v,
             }),
-            stub: None,
+            stub: vec![],
             assigned: false,
         })),
     }

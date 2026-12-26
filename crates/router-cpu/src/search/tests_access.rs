@@ -34,6 +34,7 @@ struct Fixture {
     ports: Vec<Vec<TapPort>>,
     sc: AStarScratch,
     remaining_vias: Option<usize>,
+    constraints: CompiledConstraints,
 }
 
 /// Two SMD pads of one net, 12 mm apart, on a 4-layer board. Tests add the ports.
@@ -76,6 +77,7 @@ fn fixture() -> Fixture {
     Fixture {
         ports: vec![vec![]; board.pads.len()],
         remaining_vias: None,
+        constraints: CompiledConstraints::empty(&board),
         board,
         grid,
         task,
@@ -119,7 +121,11 @@ impl Fixture {
                         bottom_layer: self.board.num_layers() - 1,
                     },
                 }),
-                stub: (landing != at).then(|| seg(INNER, at, landing)),
+                stub: if landing == at {
+                    vec![]
+                } else {
+                    vec![seg(INNER, at, landing)]
+                },
                 assigned: true,
             })),
         }
@@ -131,7 +137,7 @@ impl Fixture {
 
     fn search(&mut self, engine: Engine, extra_starts: &[TapPort]) -> Option<GridPath> {
         let (board, grid, task, ports) = (&self.board, &self.grid, &self.task, &self.ports);
-        let none = CompiledConstraints::empty(board);
+        let constraints = &self.constraints;
         let hard = match engine {
             Engine::PathFinder => {
                 return astar_pathfinder(
@@ -140,7 +146,7 @@ impl Fixture {
                     task,
                     ports,
                     &mut self.sc,
-                    &none,
+                    constraints,
                     PRES_FAC,
                     VIA_COST,
                     4,
@@ -165,7 +171,7 @@ impl Fixture {
             task,
             ports,
             &mut self.sc,
-            &none,
+            constraints,
             dgen,
             bgen,
             VIA_COST,
@@ -198,7 +204,7 @@ fn access_both_ends_converts() {
         f.ports = vec![vec![f.access(0, SITE)], vec![f.access(1, MIRRORED)]];
         let [src, dst] = [0, 1].map(|pad| f.ports[pad][0].access.clone().unwrap());
         assert!(
-            src.stub.is_some() && dst.stub.is_some(),
+            !src.stub.is_empty() && !dst.stub.is_empty(),
             "sites are off-grid"
         );
 
@@ -373,10 +379,41 @@ fn via_budget_rejection_marks_access_landing_dead() {
         &[],
         Some(1),
         false,
+        None,
     );
     assert!(res.is_none(), "two access vias exceed the budget of one");
     assert!(
         f.sc.dead_access.contains(&dst_cell),
         "budget rejection marks the dst access landing dead"
     );
+}
+
+/// T31
+#[test]
+fn via_forbidden_nets_never_change_layer() {
+    for engine in ENGINES {
+        let mut f = fixture();
+        let same_layer = TapPort::plain(20, 40, INNER, 0);
+        let across = TapPort::plain(60, 40, 0, 0);
+        let near = TapPort::plain(60, 40, INNER, 900_000);
+        f.ports = vec![vec![same_layer.clone()], vec![across]];
+        let path = f.search(engine, &[]).unwrap();
+        assert!(path.windows(2).any(|w| w[0].2 != w[1].2));
+
+        f.constraints.via_forbidden[0] = true;
+        assert_eq!(f.search(engine, &[]), None, "{engine:?}");
+        f.ports[1].push(near);
+        let path = f.search(engine, &[]).unwrap();
+        assert!(path.iter().all(|c| c.2 == INNER));
+
+        f.ports = vec![vec![f.access(0, SITE)], vec![f.access(1, MIRRORED)]];
+        assert_eq!(f.search(engine, &[]), None, "access ports need a via");
+        f.task.goal = TaskGoal::PlaneDrop { layer_idx: INNER };
+        let plane = f.grid.width * f.grid.height;
+        f.grid.plane_net[INNER * plane..(INNER + 1) * plane].fill(1);
+        f.ports[0].push(TapPort::plain(20, 40, 0, 0));
+        assert_eq!(f.search(engine, &[]), None, "plane drops need a via");
+        f.constraints.via_forbidden[0] = false;
+        assert!(f.search(engine, &[]).is_some());
+    }
 }

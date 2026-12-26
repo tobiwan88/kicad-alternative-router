@@ -5,6 +5,7 @@ pub(crate) mod pass2;
 pub(crate) mod probe;
 
 use crate::config::RouterConfig;
+use crate::escape::SiteShield;
 use crate::phase6::Phase6Stats;
 use crate::pipeline::ripup::stamp_xtalk;
 use crate::transaction::CopperState;
@@ -131,6 +132,15 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
     };
     let mut pending = pass1::initial_commit(&mut ctx, &mut state, pf_paths);
 
+    let mut shield = SiteShield::for_pending(
+        ctx.board,
+        ctx.grid,
+        ctx.tap_ports,
+        ctx.tasks,
+        &state.committed,
+        cfg.phase6.site_shield,
+    );
+
     let max_rounds = cfg.phase6.fixed_rounds.unwrap_or(cfg.max_repair_rounds);
     let mut repair_rounds_used = 0usize;
     let mut memo = evict_memo::EvictMemo::default();
@@ -160,6 +170,7 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
         let (mut next_pending, mut made_progress) = pass1::attempt_round(
             &mut ctx,
             &mut state,
+            &mut shield,
             current_pending,
             round,
             cur_plane_mult,
@@ -201,6 +212,7 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
                 &mut ctx,
                 &mut state,
                 &mut memo,
+                &mut shield,
                 taken,
                 &pass2::Pass2Params {
                     round,

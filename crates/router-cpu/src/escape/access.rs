@@ -13,8 +13,15 @@ pub(crate) struct AccessGeom {
 #[derive(Debug, Clone)]
 pub(crate) struct AccessPort {
     pub(crate) geom: Arc<AccessGeom>,
-    pub(crate) stub: Option<SegmentIR>,
+    /// Off-grid copper from the via to the landing cell; empty when they coincide.
+    pub(crate) stub: Vec<SegmentIR>,
     pub(crate) assigned: bool,
+}
+
+impl AccessPort {
+    pub(crate) fn stub_len_nm(&self) -> i64 {
+        self.stub.iter().map(seg_len_nm).sum()
+    }
 }
 
 /// First copper layer of a pad; the only one for the SMD pads that get accesses.

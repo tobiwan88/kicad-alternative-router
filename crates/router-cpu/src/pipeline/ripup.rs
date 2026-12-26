@@ -1,7 +1,8 @@
 type RoutedGeometry = (Vec<SegmentIR>, Vec<ViaIR>, crate::types::GridPath);
 
+use crate::escape::SiteShield;
 use crate::geometry::path_to_geometry_ex;
-use crate::search::{astar_hard_blocked, HardBlockedOpts};
+use crate::search::{astar_shielded, HardBlockedOpts};
 use crate::search::{committed_pad_exit_stems, intra_path_bad_via, pad_exit_stem_is_legal};
 use crate::search::{remaining_via_budget, via_budget_excess_idx};
 use crate::transaction::{owners_of, CopperState, OwnerSet};
@@ -141,6 +142,7 @@ pub(crate) fn route_task_drc_clean(
         &stems,
         rem,
         enable_crosstalk_halo,
+        None,
     )
 }
 
@@ -247,7 +249,7 @@ pub(crate) fn access_landings(
             };
             let hit = bad_seg.is_some_and(|bs| {
                 ap.geom.segs.iter().any(|s| seg_matches(bs, s))
-                    || ap.stub.as_ref().is_some_and(|s| seg_matches(bs, s))
+                    || ap.stub.iter().any(|s| seg_matches(bs, s))
             }) || bad_via.is_some_and(|bv| {
                 bv.net_id == ap.geom.via.net_id
                     && ((bv.x_nm - ap.geom.via.x_nm) as f64)
@@ -281,6 +283,7 @@ pub(crate) fn route_task_drc_clean_seeded(
     extra_starts: &[TapPort],
     remaining_vias: Option<usize>,
     enable_crosstalk_halo: bool,
+    shield: Option<&SiteShield>,
 ) -> Option<RoutedGeometry> {
     let goal_pad = match task.goal {
         TaskGoal::Pad(d) => Some(d),
@@ -315,7 +318,7 @@ pub(crate) fn route_task_drc_clean_seeded(
     let tries = if fast_mode || round < 2 { 4 } else { 8 };
 
     for _attempt in 0..tries {
-        let gpath = astar_hard_blocked(
+        let gpath = astar_shielded(
             board,
             grid,
             task,
@@ -336,6 +339,7 @@ pub(crate) fn route_task_drc_clean_seeded(
                 extra_starts,
                 remaining_vias,
             },
+            shield,
         )?;
         if let Some((mut segs, vias)) = path_to_geometry_ex(
             board,

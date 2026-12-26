@@ -7,6 +7,7 @@ pub mod phase6;
 pub mod polish;
 pub mod window_opt;
 
+mod capacity;
 pub(crate) mod escape;
 mod geometry;
 mod pipeline;

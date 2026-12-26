@@ -13,9 +13,7 @@ fn geom_is_live(drc: &mut DrcEngine, geom: &AccessGeom) -> bool {
 }
 
 fn stub_is_live(drc: &mut DrcEngine, port: &AccessPort) -> bool {
-    port.stub
-        .as_ref()
-        .is_none_or(|s| drc.is_segment_legal(s, None))
+    port.stub.iter().all(|s| drc.is_segment_legal(s, None))
 }
 
 /// Adds the landing cell of every access port of the task's pads that collides

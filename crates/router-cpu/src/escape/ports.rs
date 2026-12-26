@@ -1,7 +1,10 @@
 use super::access::pad_on_layer;
 use super::access::seg_len_nm;
 use super::assign_sites;
+use super::lanes::add_lane_ports;
+use super::layer_plan::EscapePlan;
 use super::pad_candidates;
+use super::AccessGeom;
 use super::AccessPort;
 use super::AssignInput;
 use super::Candidate;
@@ -45,6 +48,7 @@ impl AugmentCtx<'_> {
                 .for_net(pad.net_id)
                 .and_then(|nc| nc.max_vias)
                 != Some(0)
+            && self.constraints.is_via_allowed(pad.net_id)
     }
 
     fn via_dist_nm(&self) -> i64 {
@@ -52,29 +56,41 @@ impl AugmentCtx<'_> {
     }
 
     /// The net's own plane stays reachable even where ordinary routing is not allowed.
-    fn layer_usable(&self, via: &ViaIR, layer: usize) -> bool {
+    pub(super) fn layer_usable(&self, via: &ViaIR, layer: usize) -> bool {
         !self.constraints.active
             || self.constraints.is_layer_allowed(via.net_id, layer)
             || self.board.plane_owner_at(via.x_nm, via.y_nm, layer) == via.net_id
     }
 
-    /// Nearest routable cell around the via that a legal straight stub reaches.
-    fn landing(
+    /// Layer of the inner plane that plane drops of the via's net aim for.
+    pub(super) fn goal_plane(&self, via: &ViaIR) -> Option<usize> {
+        let (x, y, net_id) = (via.x_nm, via.y_nm, via.net_id);
+        self.board
+            .planes
+            .iter()
+            .filter(|p| p.is_inner && p.net_id == net_id)
+            .map(|p| p.layer_idx)
+            .find(|&l| self.board.plane_owner_at(x, y, l) == net_id)
+    }
+
+    /// Nearest routable cell around `at` that a legal straight stub reaches.
+    pub(super) fn landing(
         &self,
         drc: &mut DrcEngine,
-        via: &ViaIR,
+        net_id: NetId,
+        at: (i64, i64),
         layer: usize,
         taken: &HashSet<(usize, usize, usize)>,
         plain_cols: &HashSet<(usize, usize)>,
     ) -> Option<(usize, usize, Option<SegmentIR>)> {
         let grid = self.grid;
-        let owner = &grid.profile_pad_owner[profile_index(grid, via.net_id)];
-        let (cx, cy) = grid.nm_to_cell_clamped(via.x_nm, via.y_nm);
+        let owner = &grid.profile_pad_owner[profile_index(grid, net_id)];
+        let (cx, cy) = grid.nm_to_cell_clamped(at.0, at.1);
         let mut cells = Vec::with_capacity(9);
         for y in cy.saturating_sub(1)..=(cy + 1).min(grid.height - 1) {
             for x in cx.saturating_sub(1)..=(cx + 1).min(grid.width - 1) {
                 let (xn, yn) = grid.cell_to_nm(x, y);
-                let (dx, dy) = (xn - via.x_nm, yn - via.y_nm);
+                let (dx, dy) = (xn - at.0, yn - at.1);
                 cells.push((dx * dx + dy * dy, y, x));
             }
         }
@@ -84,7 +100,7 @@ impl AugmentCtx<'_> {
             if taken.contains(&(x, y, layer))
                 || plain_cols.contains(&(x, y))
                 || grid.is_blocked(x, y, layer)
-                || (own != 0 && own != via.net_id)
+                || (own != 0 && own != net_id)
             {
                 return None;
             }
@@ -93,11 +109,11 @@ impl AugmentCtx<'_> {
             }
             let (bx_nm, by_nm) = grid.cell_to_nm(x, y);
             let stub = SegmentIR {
-                net_id: via.net_id,
+                net_id,
                 layer_idx: layer,
-                width_nm: self.board.net(via.net_id).width_nm,
-                ax_nm: via.x_nm,
-                ay_nm: via.y_nm,
+                width_nm: self.board.net(net_id).width_nm,
+                ax_nm: at.0,
+                ay_nm: at.1,
                 bx_nm,
                 by_nm,
             };
@@ -106,49 +122,83 @@ impl AugmentCtx<'_> {
         })
     }
 
+    /// Tap port behind `geom`; `base_nm` prices everything but the stub.
+    pub(super) fn port(
+        &self,
+        (gx, gy, layer): (usize, usize, usize),
+        geom: &Arc<AccessGeom>,
+        stub: Vec<SegmentIR>,
+        assigned: bool,
+        base_nm: i64,
+    ) -> TapPort {
+        let access = AccessPort {
+            geom: Arc::clone(geom),
+            stub,
+            assigned,
+        };
+        TapPort {
+            gx,
+            gy,
+            layer,
+            tap_dist_nm: base_nm + access.stub_len_nm(),
+            access: Some(Arc::new(access)),
+        }
+    }
+
     /// Access ports of one pad. The winner goes first and so gets first pick of
     /// landing cells; no two ports share one, which keeps cell lookups unambiguous.
+    /// `layers` lists departure layers, best first.
     fn access_ports(
         &self,
         drc: &mut DrcEngine,
         pad: &PadIR,
         cands: &[Candidate],
         winner: Option<usize>,
+        layers: &[usize],
         plain_cols: &HashSet<(usize, usize)>,
     ) -> Vec<TapPort> {
         let surcharge = match self.cfg.access {
             AccessMode::Assigned => self.via_dist_nm(),
             AccessMode::Off | AccessMode::Ports => 0,
         };
+        let quota = PortQuota::of(self.cfg);
         let rest = (0..cands.len()).filter(|&i| Some(i) != winner);
         let mut taken = HashSet::new();
         let mut out = Vec::new();
+        let mut sites = 0;
         for i in winner.into_iter().chain(rest) {
+            if sites == quota.sites {
+                break;
+            }
+            let max_layers = if sites == 0 {
+                quota.best_layers
+            } else {
+                quota.other_layers
+            };
             let geom = Arc::new(cands[i].geom.clone());
+            let via = &geom.via;
             let assigned = Some(i) == winner;
             let dogbone_nm: i64 = geom.segs.iter().map(seg_len_nm).sum();
             let base = dogbone_nm + self.via_dist_nm() + if assigned { 0 } else { surcharge };
-            for layer in (0..self.grid.layers).filter(|&l| !pad_on_layer(pad, l)) {
-                if !self.layer_usable(&geom.via, layer) {
+            let before = out.len();
+            for &layer in layers {
+                if out.len() - before == max_layers {
+                    break;
+                }
+                if pad_on_layer(pad, layer) || !self.layer_usable(via, layer) {
                     continue;
                 }
-                let Some((gx, gy, stub)) = self.landing(drc, &geom.via, layer, &taken, plain_cols)
+                let at = (via.x_nm, via.y_nm);
+                let Some((gx, gy, stub)) =
+                    self.landing(drc, via.net_id, at, layer, &taken, plain_cols)
                 else {
                     continue;
                 };
                 taken.insert((gx, gy, layer));
-                out.push(TapPort {
-                    gx,
-                    gy,
-                    layer,
-                    tap_dist_nm: base + stub.as_ref().map_or(0, seg_len_nm),
-                    access: Some(Arc::new(AccessPort {
-                        geom: Arc::clone(&geom),
-                        stub,
-                        assigned,
-                    })),
-                });
+                let stub = stub.into_iter().collect();
+                out.push(self.port((gx, gy, layer), &geom, stub, assigned, base));
             }
+            sites += usize::from(out.len() > before);
         }
         out
     }
@@ -173,6 +223,40 @@ impl AugmentCtx<'_> {
             }
         }
         out
+    }
+}
+
+/// How many sites of a pad get ports, and on how many layers each.
+struct PortQuota {
+    sites: usize,
+    best_layers: usize,
+    other_layers: usize,
+}
+
+const RUNNER_UPS: usize = 2;
+const RUNNER_UP_LAYERS: usize = 2;
+
+impl PortQuota {
+    fn of(cfg: &Phase6Config) -> Self {
+        match cfg.depart_layers {
+            0 => Self {
+                sites: usize::MAX,
+                best_layers: usize::MAX,
+                other_layers: usize::MAX,
+            },
+            k => Self {
+                sites: 1 + RUNNER_UPS,
+                best_layers: k,
+                other_layers: RUNNER_UP_LAYERS,
+            },
+        }
+    }
+
+    fn max_ports(cfg: &Phase6Config) -> usize {
+        match cfg.depart_layers {
+            0 => usize::MAX,
+            k => k.saturating_add(RUNNER_UPS * RUNNER_UP_LAYERS),
+        }
     }
 }
 
@@ -217,18 +301,22 @@ pub(crate) fn augment_tap_ports(
     } else {
         vec![None; cands.len()]
     };
+    let plan = EscapePlan::build(ctx, &arrays, &slots, &cands, &winners);
+    let plain_cols: Vec<HashSet<(usize, usize)>> = slots
+        .iter()
+        .map(|pad| {
+            let plain = ports[pad.id].iter().filter(|p| p.access.is_none());
+            plain.map(|p| (p.gx, p.gy)).collect()
+        })
+        .collect();
     let mut added_by_slot: Vec<Vec<TapPort>> = Vec::with_capacity(slots.len());
-    for ((pad, pad_cands), winner) in slots.iter().zip(&cands).zip(&winners) {
-        if !ctx.wants_access(pad) {
-            added_by_slot.push(Vec::new());
-            continue;
-        }
-        let plain_cols: HashSet<(usize, usize)> = ports[pad.id]
-            .iter()
-            .filter(|p| p.access.is_none())
-            .map(|p| (p.gx, p.gy))
-            .collect();
-        added_by_slot.push(ctx.access_ports(drc, pad, pad_cands, *winner, &plain_cols));
+    for (s, pad) in slots.iter().enumerate() {
+        added_by_slot.push(if ctx.wants_access(pad) {
+            let layers = plan.layers(s);
+            ctx.access_ports(drc, pad, &cands[s], winners[s], layers, &plain_cols[s])
+        } else {
+            Vec::new()
+        });
     }
     let has_winner = |ports: &[TapPort]| {
         ports
@@ -241,6 +329,11 @@ pub(crate) fn augment_tap_ports(
                 added_by_slot[slot].retain(|p| !p.access.as_ref().is_some_and(|ac| ac.assigned));
             }
         }
+    }
+    if ctx.cfg.lanes {
+        stats.lane_ports = add_lane_ports(ctx, drc, &plan, &slots, &plain_cols, &mut added_by_slot);
+        let max_ports = PortQuota::max_ports(ctx.cfg);
+        added_by_slot.iter_mut().for_each(|p| p.truncate(max_ports));
     }
     for (pad, added) in slots.iter().zip(added_by_slot) {
         if !ctx.wants_access(pad) {
@@ -255,56 +348,6 @@ pub(crate) fn augment_tap_ports(
         ports[pad.id].extend(added);
     }
     stats
-}
-
-/// Raises congestion history around each pad's assigned site so other nets
-/// route elsewhere. The owner starts past its via and never pays the via part.
-pub(crate) fn reserve_sites(grid: &mut RoutingGrid, ports: &[Vec<TapPort>], cost: u32) {
-    if cost == 0 {
-        return;
-    }
-    for pad_ports in ports {
-        let site = pad_ports
-            .iter()
-            .filter_map(|p| p.access.as_deref())
-            .find(|a| a.assigned);
-        let Some(via) = site.map(|a| &a.geom.via) else {
-            continue;
-        };
-        let pi = profile_index(grid, via.net_id);
-        let (cx, cy) = grid.nm_to_cell_clamped(via.x_nm, via.y_nm);
-        for (x, y) in halo_cells(grid, &grid.profile_via_halo_stamps, pi, (cx, cy)) {
-            if !grid.is_via_blocked(x, y) {
-                let c = grid.col_idx(x, y);
-                grid.via_hist_cost[c] = grid.via_hist_cost[c].saturating_add(cost);
-            }
-        }
-        for (x, y) in halo_cells(grid, &grid.profile_wire_halo_stamps, pi, (cx, cy)) {
-            for l in 0..grid.layers {
-                if !grid.is_blocked(x, y, l) {
-                    let c = grid.cell_idx(x, y, l);
-                    grid.hist_cost[c] = grid.hist_cost[c].saturating_add(cost / 4);
-                }
-            }
-        }
-    }
-}
-
-fn halo_cells(
-    grid: &RoutingGrid,
-    stamps: &[Vec<(i32, i32)>],
-    pi: usize,
-    (cx, cy): (usize, usize),
-) -> Vec<(usize, usize)> {
-    let offsets = stamps.get(pi).map_or(&[][..], Vec::as_slice);
-    offsets
-        .iter()
-        .filter_map(|&(dx, dy)| {
-            let x = cx.checked_add_signed(dx as isize)?;
-            let y = cy.checked_add_signed(dy as isize)?;
-            (x < grid.width && y < grid.height).then_some((x, y))
-        })
-        .collect()
 }
 
 /// A* seed cost of a port. Access ports also pay for present congestion at the

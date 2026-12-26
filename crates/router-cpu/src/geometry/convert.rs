@@ -238,7 +238,7 @@ pub(crate) fn path_to_geometry_ex(
     Some((merge_collinear_segments(segs), vias))
 }
 
-/// Dogbone and stub of an access, ordered from the pad outwards.
+/// Dogbone and stub or escape lane of an access, ordered from the pad outwards.
 fn access_segs(access: &AccessPort) -> impl DoubleEndedIterator<Item = &SegmentIR> {
     access.geom.segs.iter().chain(&access.stub)
 }
