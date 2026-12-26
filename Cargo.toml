@@ -11,6 +11,8 @@ members = [
 ]
 
 [workspace.package]
+repository = "https://github.com/tobiwan88/kicad-alternative-router"
+readme = "README.md"
 edition = "2021"
 version = "0.1.0"
 license = "MIT OR Apache-2.0"
