@@ -54,3 +54,17 @@ With the same wrapper and antmicro_ddr5_testbed, pass the indicated switch via -
 The assigned reference had three GND opens and one each on CS_N, TDQS_N, CA6, DQ7, DQ4, DQ1, DQ3, DQS_P and OTD_CA_A. DQS_P and DQ7 persist with jogs and rows disabled. Treat these modes as independent experiments. A lower total can hide a clock regression, so the next experiment must preserve existing connections during local repair.
 
 Two more serial repetitions per mode reproduced all seven jog opens and all five row-disabled opens by name after a second KiCad refill. All six reports had zero errors and overlaps. Router times were 12.619, 12.642 and 12.677 seconds for jogs and 9.009, 8.543 and 8.976 seconds with rows disabled. Neither mode satisfies connectivity preservation. These are diagnostic times on incomplete boards.
+
+## Verification and blocker accounting
+
+In w72c the final wrapper skipped the retry on the clean face board. On the power board it rejected the 3/1 candidate, reported the two increased open counts by name and retained the 6/5 baseline. Concurrent compilation makes these two runs unsuitable for timing.
+
+The w72d replay counted actual conflicting via sites within the winning arm's crossing checks. A site is keyed by net, center and normalized layer span. A rejected path can touch several sites, and the same site can occur on several paths. Fixed and protected sites are included. These are not counts of movable vias or a replay of the three-site axial screen.
+
+| Configuration | Rejected candidates with via conflicts | Distinct via sites | Opens |
+|---|---:|---:|---:|
+| Assigned | 52 | 78 | 12 |
+| Jogs | 34 | 53 | 7 |
+| Rows disabled | 23 | 54 | 5 |
+
+Each replay reproduced the corresponding initial counts with zero DRC errors and overlaps. Before moving a via, isolate candidates with one movable blocker and no fixed conflicts. Verify every attached segment and the prior pad partition on both nets.

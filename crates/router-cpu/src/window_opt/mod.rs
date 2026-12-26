@@ -78,8 +78,29 @@ impl WindowRejectCounts {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct ViaSite {
+    net: grid_core::NetId,
+    xy: (i64, i64),
+    span: (usize, usize),
+}
+
+impl From<&grid_core::ViaIR> for ViaSite {
+    fn from(v: &grid_core::ViaIR) -> Self {
+        Self {
+            net: v.net_id,
+            xy: (v.x_nm, v.y_nm),
+            span: (
+                v.top_layer.min(v.bottom_layer),
+                v.top_layer.max(v.bottom_layer),
+            ),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct WindowOptStats {
+    blocking_sites: std::collections::BTreeSet<ViaSite>,
     pub windows_scanned: usize,
     pub windows_attempted: usize,
     pub windows_accepted: usize,
@@ -88,6 +109,12 @@ pub struct WindowOptStats {
     pub metal_ms: f64,
     pub before_score: Option<OracleScore>,
     pub after_score: Option<OracleScore>,
+}
+
+impl WindowOptStats {
+    pub(crate) fn unique_blocking_vias(&self) -> usize {
+        self.blocking_sites.len()
+    }
 }
 
 #[derive(Clone, Copy)]

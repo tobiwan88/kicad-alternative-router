@@ -403,6 +403,7 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
             window_opt_accepted,
             window_opt_attempted,
             window_opt_rejects,
+            window_opt_unique_blocking_vias: wo_out.unique_blocking_vias,
             window_opt_ms: round2(window_opt_ms),
             grid_ms: round2(t_grid),
             pathfinder_ms: round2(t_pf),

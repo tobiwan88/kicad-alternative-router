@@ -19,6 +19,23 @@ fn via(net_id: u32, x_nm: i64, y_nm: i64) -> ViaIR {
         bottom_layer: 1,
     }
 }
+#[test]
+fn blocking_vias_use_physical_sites_instead_of_candidate_hits() {
+    let mut stats = WindowOptStats::default();
+    let mut v = via(2, M, M);
+    for _ in 0..5 {
+        stats.blocking_sites.insert((&v).into());
+    }
+    std::mem::swap(&mut v.top_layer, &mut v.bottom_layer);
+    stats.blocking_sites.insert((&v).into());
+    assert_eq!(stats.unique_blocking_vias(), 1);
+    v.top_layer = 2;
+    stats.blocking_sites.insert((&v).into());
+    v.x_nm += M;
+    stats.blocking_sites.insert((&v).into());
+    assert_eq!(stats.unique_blocking_vias(), 3);
+}
+
 fn context<'a>(
     board: &'a BoardIR,
     grid: &'a RoutingGrid,
@@ -271,4 +288,43 @@ fn t49_oracle_rejection_does_not_change_cache() {
             d.remove_segment(id);
         }
     }
+}
+
+#[test]
+fn repeated_crossings_count_the_same_foreign_via_once() {
+    let board = mk_board(
+        2,
+        vec![net(1, "A", vec![]), net(2, "B", vec![])],
+        vec![],
+        vec![],
+    );
+    let grid = RoutingGrid::build(&board, 50_000);
+    let mut drc = DrcEngine::new(&board);
+    drc.add_via(via(2, M, M));
+    let blocker = via(2, 5 * M, 5 * M);
+    drc.add_via(blocker.clone());
+    let cache = WindowOracle::new(&board, &drc);
+    let constraints = CompiledConstraints::empty(&board);
+    let ctx = context(&board, &grid, &constraints, &[], &cache);
+    let mut hot = super::tests::hot_window();
+    hot.kind = "open".into();
+    let mut stats = WindowOptStats::default();
+    let mut scratch = AStarScratch::new(grid.total_cells(), grid.width * grid.height);
+    let mut best = evaluate_board_oracle(&board, &mut drc, &constraints);
+    let protected = HashSet::new();
+    for y in [5 * M, 5 * M + 50_000] {
+        let candidate = seg(1, 0, (3 * M, y), (7 * M, y), 200_000);
+        let crossing = crossing::Crossing {
+            ctx,
+            hot: &hot,
+            protected: &protected,
+            stats: &mut stats,
+            scratch: &mut scratch,
+            best_score: &mut best,
+        };
+        assert!(!crossing.reroute(&mut drc, None, &[candidate], &[]));
+    }
+    assert_eq!(stats.rejects.via_blocker, 2);
+    assert_eq!(stats.unique_blocking_vias(), 1);
+    assert!(stats.blocking_sites.contains(&ViaSite::from(&blocker)));
 }

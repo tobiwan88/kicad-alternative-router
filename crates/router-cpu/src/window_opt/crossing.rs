@@ -64,15 +64,20 @@ impl Crossing<'_> {
         }
         let (mut drc_conflict, mut via_conflict) = (false, false);
         let mut sids: Vec<usize> = Vec::new();
-        let probe = |bs: Option<usize>,
-                     bv: Option<usize>,
-                     dc: &mut bool,
-                     vc: &mut bool,
-                     sids: &mut Vec<usize>,
-                     drc: &DrcEngine| {
+        let mut probe = |bs: Option<usize>,
+                         bv: Option<usize>,
+                         dc: &mut bool,
+                         vc: &mut bool,
+                         sids: &mut Vec<usize>,
+                         drc: &DrcEngine| {
             match (bs, bv) {
                 (None, None) => *dc = true,
-                (None, Some(_)) | (Some(_), Some(_)) => *vc = true,
+                (_, Some(id)) => {
+                    *vc = true;
+                    if let Some(Some(via)) = drc.vias.get(id) {
+                        stats.blocking_sites.insert(via.into());
+                    }
+                }
                 (Some(sid), None)
                     if sid >= drc.fixed_seg_count
                         && matches!(drc.segs.get(sid).and_then(|o| o.as_ref()), Some(s) if s.net_id != 0 && s.net_id != hot.net_id && !protected.contains(&s.net_id)) =>

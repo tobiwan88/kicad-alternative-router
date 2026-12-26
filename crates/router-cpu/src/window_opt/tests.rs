@@ -228,7 +228,7 @@ fn optimizer_closes_disconnected_net_via_metal() {
     assert_eq!(after.hard_drc, 0, "{stats:?}");
 }
 
-fn hot_window() -> candidates::HotWindow {
+pub(super) fn hot_window() -> candidates::HotWindow {
     candidates::HotWindow {
         window_id: 0,
         kind: "starved_thermal".to_string(),
