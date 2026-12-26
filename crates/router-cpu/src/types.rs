@@ -13,7 +13,6 @@ pub(crate) struct TapPort {
     pub(crate) gy: usize,
     pub(crate) layer: usize,
     pub(crate) tap_dist_nm: i64,
-    #[allow(dead_code)]
     pub(crate) access: Option<Arc<AccessPort>>,
 }
 
@@ -105,9 +104,7 @@ pub(crate) struct AStarScratch {
     /// `final_connectivity_rescue` (component B). Empty for ordinary tasks,
     /// where the goal component is just the destination pad. Cleared by callers.
     pub(crate) steiner_goal_pads: Vec<usize>,
-    #[allow(dead_code)]
     pub(crate) dead_access: HashSet<usize>,
-    #[allow(dead_code)]
     pub(crate) goal_extra: HashMap<usize, u32>,
 }
 

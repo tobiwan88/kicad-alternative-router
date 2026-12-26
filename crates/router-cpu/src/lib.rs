@@ -7,7 +7,6 @@ pub mod phase6;
 pub mod polish;
 pub mod window_opt;
 
-#[allow(dead_code)]
 pub(crate) mod escape;
 mod geometry;
 mod pipeline;
@@ -15,7 +14,6 @@ mod portfolio;
 mod post;
 mod search;
 mod tasks;
-#[allow(dead_code)]
 pub(crate) mod transaction;
 mod types;
 

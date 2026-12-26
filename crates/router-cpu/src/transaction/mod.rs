@@ -1,9 +1,7 @@
 mod evict;
 mod owners;
 
-#[allow(unused_imports)]
 pub(crate) use evict::min_access_blockers;
-#[allow(unused_imports)]
 pub(crate) use owners::{owners_of, OwnerSet};
 
 use crate::pipeline::halos::stamp_segs_crosstalk;
@@ -94,6 +92,7 @@ impl<'t, 'b> RouteTxn<'t, 'b> {
         (self.grid, engine)
     }
 
+    #[cfg(test)]
     pub(crate) fn state(&self) -> &CopperState {
         self.state
     }

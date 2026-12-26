@@ -26,6 +26,7 @@ const PERIMETER_SPACING_NM: f64 = 200_000.0;
 pub(crate) struct Candidate {
     pub(crate) geom: AccessGeom,
     pub(crate) cost: u32,
+    #[cfg(test)]
     pub(crate) quadrant: u8,
 }
 
@@ -205,6 +206,7 @@ pub(crate) fn pad_candidates(
             kept.push(Candidate {
                 geom,
                 cost: off.cost,
+                #[cfg(test)]
                 quadrant: q,
             });
         }
