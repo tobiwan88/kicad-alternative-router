@@ -3,7 +3,7 @@ use super::metal_dispatch::within_via_budget;
 use super::open_ripup::bridge_geometry;
 use super::oracle::{evaluate_board_oracle, OracleScore};
 use super::{WindowCtx, WindowOptStats};
-use crate::geometry::connectivity::net_pad_components;
+use crate::geometry::connectivity::{displaced_nets_preserved, snapshot_partitions};
 use crate::geometry::{commit_geometry, try_commit_geometry};
 use crate::pipeline::ripup::{route_task_drc_clean, stamp_committed_into_dyn};
 use crate::post::is_via_in_smd_pad;
@@ -385,7 +385,7 @@ pub(crate) fn try_foreign_reroute_stats(
                 ok = false;
                 break;
             }
-            let comps_before = net_pad_components(board, drc, orig.net_id).len();
+            let parts_before = snapshot_partitions(board, drc, &[orig.net_id]);
             if !remove_geometry(drc, orig) {
                 stats.rejects.no_path += 1;
                 ok = false;
@@ -445,7 +445,7 @@ pub(crate) fn try_foreign_reroute_stats(
                 break;
             }
             committed.push(commit_geometry(drc, &segs, &vias));
-            if net_pad_components(board, drc, orig.net_id).len() > comps_before {
+            if !displaced_nets_preserved(board, drc, &parts_before) {
                 stats.rejects.drc_conflict += 1;
                 ok = false;
                 break;

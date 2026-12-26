@@ -5,7 +5,9 @@ use super::metal_dispatch::{
 };
 use super::oracle::{evaluate_board_oracle, OracleScore};
 use super::{WindowCtx, WindowOptStats};
-use crate::geometry::connectivity::net_pad_components;
+use crate::geometry::connectivity::{
+    displaced_nets_preserved, snapshot_partitions, ContactMode, NetPartition,
+};
 use crate::geometry::{
     commit_geometry, merge_collinear_segments, path_to_geometry_ex, try_commit_geometry,
 };
@@ -418,17 +420,14 @@ pub(crate) fn try_open_window_ripup(
             stats.rejects.blocker_limit += 1;
             continue;
         }
-        let hot_before = net_pad_components(board, drc, hot.net_id).len();
+        let hot_before = NetPartition::of(board, drc, hot.net_id, ContactMode::Exact);
         let mut displaced_nets: Vec<NetId> = sids
             .iter()
             .filter_map(|&sid| drc.segs.get(sid).and_then(|o| o.as_ref()).map(|s| s.net_id))
             .collect();
         displaced_nets.sort_unstable();
         displaced_nets.dedup();
-        let displaced_before: Vec<(NetId, usize)> = displaced_nets
-            .into_iter()
-            .map(|nid| (nid, net_pad_components(board, drc, nid).len()))
-            .collect();
+        let displaced_before = snapshot_partitions(board, drc, &displaced_nets);
         let (pre_segs, pre_vias) = (drc.segs.len(), drc.vias.len());
         let mut removed: Vec<SegmentIR> = Vec::new();
         for &sid in &sids {
@@ -468,10 +467,9 @@ pub(crate) fn try_open_window_ripup(
             }
         }
         if ok && !deadline_passed(t0, max_elapsed_ms) {
-            let hot_improved = net_pad_components(board, drc, hot.net_id).len() < hot_before;
-            let displaced_ok = displaced_before
-                .iter()
-                .all(|&(nid, bc)| net_pad_components(board, drc, nid).len() <= bc);
+            let hot_improved = NetPartition::of(board, drc, hot.net_id, ContactMode::Exact).len()
+                < hot_before.len();
+            let displaced_ok = displaced_nets_preserved(board, drc, &displaced_before);
             if hot_improved && displaced_ok {
                 let cand = evaluate_board_oracle(board, drc, constraints);
                 if cand.is_strictly_better(best_score) {
