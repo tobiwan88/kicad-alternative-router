@@ -236,7 +236,10 @@ impl RoutingGrid {
             if !pad.is_through_hole && pad.net_id != 0 {
                 continue;
             }
-            let pad_hc = board.rules.min_hole_clearance_nm.max(pad.local_clearance_nm);
+            let pad_hc = board
+                .rules
+                .min_hole_clearance_nm
+                .max(pad.local_clearance_nm);
             let pad_cu_clr = board.rules.min_clearance_nm.max(pad.local_clearance_nm);
             let clearance_via = min_via_r + pad_cu_clr;
             let clearance_hole =
@@ -274,8 +277,7 @@ impl RoutingGrid {
                             set_bit(&mut via_block_bits, y * width + x);
                         }
                         if pad.net_id == 0
-                            && d_center
-                                < ((pad.drill_nm / 2) + min_track_half + pad_hc) as f64
+                            && d_center < ((pad.drill_nm / 2) + min_track_half + pad_hc) as f64
                         {
                             for l in 0..layers {
                                 set_bit(&mut static_obs_bits, (l * height + y) * width + x);

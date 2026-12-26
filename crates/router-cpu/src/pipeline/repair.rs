@@ -244,14 +244,21 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
 
         // Wall-clock safety budget: stop further multi-blocker rip-up rounds cleanly
         // after round 8 (preserving round 8 PlaneDrop->Pad fallback + round 9 up to 7.5 s).
-        if !next_pending.is_empty() && round >= 10 && t_rep_start.elapsed().as_secs_f64() > repair_budget_s {
+        if !next_pending.is_empty()
+            && round >= 10
+            && t_rep_start.elapsed().as_secs_f64() > repair_budget_s
+        {
             break;
         }
 
         // Pass 2: bounded local rip-up & reroute with multi-blocker probe and
         // up to 3 blocker orderings; atomic rollback only if all orderings fail.
         if !next_pending.is_empty() {
-            let blocker_slack = if round >= 6 { 14_000_000i64 } else { 10_000_000i64 };
+            let blocker_slack = if round >= 6 {
+                14_000_000i64
+            } else {
+                10_000_000i64
+            };
             let ripup_shrink = grid.pitch_nm / 3;
             let ripup_dogbone = 0u32;
             let mut still_pending = Vec::new();

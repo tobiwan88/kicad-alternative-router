@@ -2,6 +2,7 @@
 pub(crate) mod candidates;
 pub(crate) mod foreign;
 pub(crate) mod metal_dispatch;
+pub(crate) mod open_ripup;
 pub(crate) mod oracle;
 
 #[allow(unused_imports)]

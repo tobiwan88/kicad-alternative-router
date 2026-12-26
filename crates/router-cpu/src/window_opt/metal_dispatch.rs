@@ -10,10 +10,10 @@ use grid_core::{BoardIR, CompiledConstraints, NetId, RoutingGrid, ViaIR};
 use router_metal::{LocalWindowTask, MetalBackend};
 use std::collections::HashSet;
 use std::time::Instant;
-pub(crate) fn tap_cells(
-    tap_ports: &[Vec<TapPort>],
-    ids: &[usize],
-) -> Vec<(usize, usize, usize)> {
+pub(crate) type BlockedCells = Vec<(usize, usize, usize)>;
+pub(crate) type BlockedVias = Vec<(usize, usize)>;
+
+pub(crate) fn tap_cells(tap_ports: &[Vec<TapPort>], ids: &[usize]) -> Vec<(usize, usize, usize)> {
     ids.iter()
         .flat_map(|&pid| tap_ports.get(pid).cloned().unwrap_or_default())
         .map(|p| (p.gx, p.gy, p.layer))
@@ -39,7 +39,7 @@ pub(crate) fn collect_live_blocks(
     own_net: NetId,
     constraints: &CompiledConstraints,
     soft: bool,
-) -> (Vec<(usize, usize, usize)>, Vec<(usize, usize)>) {
+) -> (BlockedCells, BlockedVias) {
     let protected = if soft {
         super::foreign::protected_nets(constraints)
     } else {
@@ -138,14 +138,8 @@ pub(crate) fn build_window_batch(
     if starts.is_empty() || goals.is_empty() {
         return Vec::new();
     }
-    let (blocked_cells, blocked_vias) = collect_live_blocks(
-        grid,
-        drc,
-        hot.roi_cells,
-        hot.net_id,
-        constraints,
-        false,
-    );
+    let (blocked_cells, blocked_vias) =
+        collect_live_blocks(grid, drc, hot.roi_cells, hot.net_id, constraints, false);
     let high_speed = is_high_speed_net(board, hot.net_id);
     let mut out = Vec::new();
     let mut idx = 0usize;
@@ -299,7 +293,6 @@ pub(crate) fn optimize_hot_window(
             .map(|(_, _, g)| g);
         }
     }
-    let via_budget = constraints.for_net(hot.net_id).and_then(|nc| nc.max_vias);
     for path in paths.iter().flatten() {
         if t0.elapsed().as_millis() >= max_elapsed_ms as u128 {
             break;
@@ -322,25 +315,8 @@ pub(crate) fn optimize_hot_window(
         {
             continue;
         }
-        if let Some(max_vias) = via_budget {
-            let used = drc.vias[drc.fixed_via_count..]
-                .iter()
-                .flatten()
-                .filter(|v| v.net_id == hot.net_id)
-                .count();
-            let mut fresh: HashSet<(i64, i64)> = HashSet::new();
-            for v in &vias {
-                let coincident = drc.vias.iter().flatten().any(|o| {
-                    o.net_id == v.net_id
-                        && ((o.x_nm - v.x_nm) as f64).hypot((o.y_nm - v.y_nm) as f64) <= 1_000.0
-                });
-                if !coincident {
-                    fresh.insert((v.x_nm, v.y_nm));
-                }
-            }
-            if used + fresh.len() > max_vias {
-                continue;
-            }
+        if !within_via_budget(drc, constraints, hot.net_id, &vias) {
+            continue;
         }
         if !try_commit_geometry(drc, &segs, &vias) {
             continue;
@@ -363,6 +339,23 @@ pub(crate) fn optimize_hot_window(
                 drc.remove_via(vid);
             }
         }
+    }
+    if hot.kind == "open" && t0.elapsed().as_millis() < max_elapsed_ms as u128 {
+        return super::open_ripup::try_open_window_ripup(
+            board,
+            grid,
+            drc,
+            tap_ports,
+            constraints,
+            hot,
+            &task,
+            metal_backend,
+            stats,
+            allow_via_in_pad,
+            best_score,
+            t0,
+            max_elapsed_ms,
+        );
     }
     false
 }

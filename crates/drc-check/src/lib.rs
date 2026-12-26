@@ -635,7 +635,15 @@ impl<'a> DrcEngine<'a> {
                         return Some((None, None, ViolationKind::ViaPadClearance));
                     }
                     // Also check via drill to pad copper hole_clearance
-                    if dr > 0 && d < (dr + self.board.rules.min_hole_clearance_nm.max(pad.local_clearance_nm)) as f64 - 0.5 {
+                    if dr > 0
+                        && d < (dr
+                            + self
+                                .board
+                                .rules
+                                .min_hole_clearance_nm
+                                .max(pad.local_clearance_nm)) as f64
+                            - 0.5
+                    {
                         self.scratch = scratch;
                         return Some((None, None, ViolationKind::ViaHoleClearance));
                     }
@@ -975,7 +983,15 @@ impl<'a> DrcEngine<'a> {
                     if d < (vr + clr) as f64 - 0.5 {
                         push_unique(&mut out, (None, None, ViolationKind::ViaPadClearance));
                     }
-                    if dr > 0 && d < (dr + self.board.rules.min_hole_clearance_nm.max(pad.local_clearance_nm)) as f64 - 0.5 {
+                    if dr > 0
+                        && d < (dr
+                            + self
+                                .board
+                                .rules
+                                .min_hole_clearance_nm
+                                .max(pad.local_clearance_nm)) as f64
+                            - 0.5
+                    {
                         push_unique(&mut out, (None, None, ViolationKind::ViaHoleClearance));
                     }
                 }
@@ -1177,9 +1193,9 @@ impl<'a> DrcEngine<'a> {
                     }
                     if (pad.layer_mask & (1u64 << seg.layer_idx)) != 0 {
                         let clr = self
-                    .board
-                    .pair_clearance_nm(seg.net_id, pad.net_id)
-                    .max(pad.local_clearance_nm);
+                            .board
+                            .pair_clearance_nm(seg.net_id, pad.net_id)
+                            .max(pad.local_clearance_nm);
                         let d = dist_seg_pad(seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm, pad);
                         if d < (hw + clr) as f64 - 0.5 {
                             out.push(DrcViolation {
@@ -1553,7 +1569,14 @@ impl<'a> DrcEngine<'a> {
                             });
                         }
                         if dr > 0
-                            && d < (dr + self.board.rules.min_hole_clearance_nm.max(pad.local_clearance_nm)) as f64 - 0.5
+                            && d < (dr
+                                + self
+                                    .board
+                                    .rules
+                                    .min_hole_clearance_nm
+                                    .max(pad.local_clearance_nm))
+                                as f64
+                                - 0.5
                             && !reported_pads.contains(&(pid, ViolationKind::ViaHoleClearance))
                         {
                             reported_pads.push((pid, ViolationKind::ViaHoleClearance));
@@ -2183,5 +2206,163 @@ mod tests {
             drc.find_via_conflict(&rim_via, None).map(|c| c.2),
             Some(ViolationKind::KeepoutViolation)
         );
+    }
+
+    #[test]
+    fn npth_local_clearance_rejects_close_copper_on_all_layers() {
+        let mut board = simple_board();
+        let pad = &mut board.pads[0];
+        pad.net_id = 0;
+        pad.layer_mask = 0;
+        pad.is_through_hole = true;
+        pad.drill_nm = 3_200_000;
+        pad.hx_nm = 1_600_000;
+        pad.hy_nm = 1_600_000;
+        pad.corner_r_nm = 1_600_000;
+        pad.bound_r_nm = 2_262_742;
+        pad.local_clearance_nm = 1_550_000;
+
+        let seg_at = |layer_idx: usize, gap_nm: i64| SegmentIR {
+            net_id: 1,
+            layer_idx,
+            width_nm: 200_000,
+            ax_nm: 2_000_000,
+            ay_nm: 5_000_000 + 1_600_000 + 100_000 + gap_nm,
+            bx_nm: 8_000_000,
+            by_nm: 5_000_000 + 1_600_000 + 100_000 + gap_nm,
+        };
+        let via_at = |gap_nm: i64| ViaIR {
+            net_id: 1,
+            x_nm: 5_000_000 + 1_600_000 + 300_000 + gap_nm,
+            y_nm: 5_000_000,
+            diameter_nm: 600_000,
+            drill_nm: 300_000,
+            via_def_idx: 0,
+            top_layer: 0,
+            bottom_layer: 2,
+        };
+
+        for layer in 0..3 {
+            let mut drc = DrcEngine::new(&board);
+            let bad_seg = seg_at(layer, 940_000);
+            assert_eq!(
+                drc.find_segment_conflict(&bad_seg, None).map(|c| c.2),
+                Some(ViolationKind::SegmentHoleClearance),
+                "layer {layer}"
+            );
+            assert!(!drc.find_all_segment_conflicts(&bad_seg, None).is_empty());
+            let mut drc = DrcEngine::new(&board);
+            drc.add_segment(bad_seg);
+            assert!(drc
+                .check_all()
+                .iter()
+                .any(|v| v.kind == ViolationKind::SegmentHoleClearance));
+
+            let mut drc = DrcEngine::new(&board);
+            let ok_seg = seg_at(layer, 1_700_000);
+            assert!(
+                drc.find_segment_conflict(&ok_seg, None).is_none(),
+                "layer {layer}"
+            );
+            assert!(drc.find_all_segment_conflicts(&ok_seg, None).is_empty());
+            let mut drc = DrcEngine::new(&board);
+            drc.add_segment(ok_seg);
+            assert!(!drc
+                .check_all()
+                .iter()
+                .any(|v| v.kind == ViolationKind::SegmentHoleClearance));
+        }
+
+        let mut drc = DrcEngine::new(&board);
+        let bad_via = via_at(940_000);
+        assert_eq!(
+            drc.find_via_conflict(&bad_via, None).map(|c| c.2),
+            Some(ViolationKind::ViaHoleClearance)
+        );
+        assert!(!drc.find_all_via_conflicts(&bad_via, None).is_empty());
+        let mut drc = DrcEngine::new(&board);
+        drc.add_via(bad_via);
+        assert!(drc
+            .check_all()
+            .iter()
+            .any(|v| v.kind == ViolationKind::ViaHoleClearance));
+
+        let mut drc = DrcEngine::new(&board);
+        let ok_via = via_at(1_700_000);
+        assert!(drc.find_via_conflict(&ok_via, None).is_none());
+        assert!(drc.find_all_via_conflicts(&ok_via, None).is_empty());
+        let mut drc = DrcEngine::new(&board);
+        drc.add_via(ok_via);
+        assert!(!drc
+            .check_all()
+            .iter()
+            .any(|v| v.kind == ViolationKind::ViaHoleClearance));
+    }
+
+    #[test]
+    fn smd_fiducial_local_clearance_rejects_close_track_and_via() {
+        let mut board = simple_board();
+        let pad = &mut board.pads[0];
+        pad.net_id = 0;
+        pad.is_through_hole = false;
+        pad.drill_nm = 0;
+        pad.layer_mask = 0b001;
+        pad.hx_nm = 500_000;
+        pad.hy_nm = 500_000;
+        pad.corner_r_nm = 500_000;
+        pad.bound_r_nm = 707_107;
+        pad.local_clearance_nm = 250_000;
+
+        let seg_at = |gap_nm: i64| SegmentIR {
+            net_id: 1,
+            layer_idx: 0,
+            width_nm: 200_000,
+            ax_nm: 2_000_000,
+            ay_nm: 5_000_000 + 500_000 + 100_000 + gap_nm,
+            bx_nm: 8_000_000,
+            by_nm: 5_000_000 + 500_000 + 100_000 + gap_nm,
+        };
+        let via_at = |gap_nm: i64| ViaIR {
+            net_id: 1,
+            x_nm: 5_000_000 + 500_000 + 300_000 + gap_nm,
+            y_nm: 5_000_000,
+            diameter_nm: 600_000,
+            drill_nm: 300_000,
+            via_def_idx: 0,
+            top_layer: 0,
+            bottom_layer: 2,
+        };
+
+        let mut drc = DrcEngine::new(&board);
+        let bad_seg = seg_at(240_000);
+        assert_eq!(
+            drc.find_segment_conflict(&bad_seg, None).map(|c| c.2),
+            Some(ViolationKind::SegmentPadClearance)
+        );
+        let mut drc = DrcEngine::new(&board);
+        drc.add_segment(bad_seg);
+        assert!(drc
+            .check_all()
+            .iter()
+            .any(|v| v.kind == ViolationKind::SegmentPadClearance));
+
+        let mut drc = DrcEngine::new(&board);
+        assert!(drc.find_segment_conflict(&seg_at(260_000), None).is_none());
+
+        let mut drc = DrcEngine::new(&board);
+        let bad_via = via_at(240_000);
+        assert_eq!(
+            drc.find_via_conflict(&bad_via, None).map(|c| c.2),
+            Some(ViolationKind::ViaPadClearance)
+        );
+        let mut drc = DrcEngine::new(&board);
+        drc.add_via(bad_via);
+        assert!(drc
+            .check_all()
+            .iter()
+            .any(|v| v.kind == ViolationKind::ViaPadClearance));
+
+        let mut drc = DrcEngine::new(&board);
+        assert!(drc.find_via_conflict(&via_at(260_000), None).is_none());
     }
 }
