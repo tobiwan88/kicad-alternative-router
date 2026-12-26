@@ -255,6 +255,392 @@ def tessellate_arc_nm(
     return [(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]) for i in range(len(pts) - 1) if pts[i] != pts[i + 1]]
 
 
+def _vec_xy(v: Any) -> tuple[int, int] | None:
+    if v is None:
+        return None
+    if isinstance(v, (tuple, list)) and len(v) >= 2:
+        try:
+            return int(v[0]), int(v[1])
+        except (TypeError, ValueError):
+            return None
+    try:
+        return int(v.x), int(v.y)
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def pad_shape_position_nm(pcbnew: Any, pad: Any, layer_ids: Any = ()) -> tuple[int, int]:
+    """Copper-shape centre of a pad: `ShapePos()` including offset, else rotated `GetOffset()`.
+
+    KiCad 10 needs a layer (`ShapePos(F_Cu)`); some bindings/mocks expose a
+    no-arg form. The anchor/drill position (`GetPosition()`) is deliberately
+    not returned here -- callers preserve it separately.
+    """
+    pos = _vec_xy(pad.GetPosition()) if hasattr(pad, "GetPosition") else None
+    if pos is None:
+        pos = (0, 0)
+    fn = getattr(pad, "ShapePos", None)
+    if callable(fn):
+        layers: list[Any] = []
+        for lay in layer_ids or ():
+            if lay not in layers:
+                layers.append(lay)
+        for name in ("F_Cu", "B_Cu"):
+            lay = getattr(pcbnew, name, None) if pcbnew is not None else None
+            if lay is not None and lay not in layers:
+                layers.append(lay)
+        for lay in layers:
+            try:
+                sp = _vec_xy(fn(lay))
+            except Exception:
+                sp = None
+            if sp is not None:
+                return sp
+        try:
+            sp = _vec_xy(fn())
+        except Exception:
+            sp = None
+        if sp is not None:
+            return sp
+    off_fn = getattr(pad, "GetOffset", None)
+    if callable(off_fn):
+        off = None
+        try:
+            off = _vec_xy(off_fn())
+        except Exception:
+            off = None
+        if off is not None and off != (0, 0):
+            ang = 0.0
+            try:
+                ang = float(pad.GetOrientationDegrees())
+            except Exception:
+                ang = 0.0
+            rad = math.radians(ang)
+            # KiCad board coords (y down): pad-local offset rotates with the pad.
+            rx = off[0] * math.cos(rad) - off[1] * math.sin(rad)
+            ry = off[0] * math.sin(rad) + off[1] * math.cos(rad)
+            return int(round(pos[0] + rx)), int(round(pos[1] + ry))
+    return pos
+
+
+def _rotated_pts(local: list[tuple[float, float]], cx: int, cy: int, angle_deg: float) -> list[tuple[int, int]]:
+    rad = math.radians(angle_deg)
+    cos_a, sin_a = math.cos(rad), math.sin(rad)
+    return [(int(round(cx + x * cos_a - y * sin_a)), int(round(cy + x * sin_a + y * cos_a))) for x, y in local]
+
+
+def pad_polygon_nm(pad: dict[str, Any]) -> list[tuple[int, int]]:
+    """Real-shape outline (nm) for a `pads_out` dict: disc/stadium/rect/rounded-rect."""
+    cx, cy = int(pad.get("x_nm", 0)), int(pad.get("y_nm", 0))
+    sx, sy = float(pad.get("sx_nm", 0) or 0), float(pad.get("sy_nm", 0) or 0)
+    hw, hh = sx / 2.0, sy / 2.0
+    ang = float(pad.get("angle_deg", 0.0) or 0.0)
+    shape = str(pad.get("shape", "rect")).lower()
+    if shape == "circle":
+        r = max(hw, hh)
+        local = [(r * math.cos(2 * math.pi * i / 48), r * math.sin(2 * math.pi * i / 48)) for i in range(48)]
+    elif shape == "oval":
+        if sx >= sy:
+            ax, r = abs(sx - sy) / 2.0, hh
+            local = [(ax + r * math.cos(math.radians(-90 + 180 * i / 12)), r * math.sin(math.radians(-90 + 180 * i / 12))) for i in range(13)]
+            local += [(-ax + r * math.cos(math.radians(90 + 180 * i / 12)), r * math.sin(math.radians(90 + 180 * i / 12))) for i in range(13)]
+        else:
+            ax, r = abs(sy - sx) / 2.0, hw
+            local = [(r * math.cos(math.radians(0 + 180 * i / 12)), ax + r * math.sin(math.radians(0 + 180 * i / 12))) for i in range(13)]
+            local += [(r * math.cos(math.radians(180 + 180 * i / 12)), -ax + r * math.sin(math.radians(180 + 180 * i / 12))) for i in range(13)]
+    elif shape in ("roundrect", "chamfered_rect") and int(pad.get("roundrect_radius_nm", 0) or 0) > 0:
+        r = min(float(pad["roundrect_radius_nm"]), hw, hh)
+        local = []
+        for ccx, ccy, a0 in ((hw - r, hh - r, 0), (-(hw - r), hh - r, 90), (-(hw - r), -(hh - r), 180), (hw - r, -(hh - r), 270)):
+            local += [(ccx + r * math.cos(math.radians(a0 + 90 * i / 4)), ccy + r * math.sin(math.radians(a0 + 90 * i / 4))) for i in range(5)]
+    else:
+        local = [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)]
+    pts = _rotated_pts(local, cx, cy, ang)
+    # Drop a duplicated closing point but keep >=3 distinct points.
+    if len(pts) > 1 and pts[0] == pts[-1]:
+        pts.pop()
+    return pts
+
+
+def _on_segment(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> bool:
+    if abs((bx - ax) * (py - ay) - (by - ay) * (px - ax)) > 1e-9:
+        return False
+    return min(ax, bx) - 1e-9 <= px <= max(ax, bx) + 1e-9 and min(ay, by) - 1e-9 <= py <= max(ay, by) + 1e-9
+
+
+def _point_in_poly(px: float, py: float, poly: list[tuple[int, int]]) -> bool:
+    if len(poly) < 3:
+        return False
+    inside = False
+    n = len(poly)
+    for i in range(n):
+        ax, ay = poly[i]
+        bx, by = poly[(i + 1) % n]
+        if _on_segment(px, py, ax, ay, bx, by):
+            return True
+        if (ay > py) != (by > py) and px < (bx - ax) * (py - ay) / (by - ay) + ax:
+            inside = not inside
+    return inside
+
+
+def _point_strictly_in_poly(px: float, py: float, poly: list[tuple[int, int]]) -> bool:
+    if not _point_in_poly(px, py, poly):
+        return False
+    n = len(poly)
+    return not any(_on_segment(px, py, *poly[i], *poly[(i + 1) % n]) for i in range(n))
+
+
+def _point_in_poly_with_holes(pt: tuple[int, int], outline: list[tuple[int, int]], holes: list[list[tuple[int, int]]]) -> bool:
+    if not _point_in_poly(pt[0], pt[1], outline):
+        return False
+    return not any(_point_strictly_in_poly(pt[0], pt[1], h) for h in holes if len(h) >= 3)
+
+
+def _pt_seg_dist(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> float:
+    dx, dy = bx - ax, by - ay
+    length2 = dx * dx + dy * dy
+    if length2 <= 0:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length2))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def _seg_intersect(a: tuple[int, int], b: tuple[int, int], c: tuple[int, int], d: tuple[int, int]) -> bool:
+    def cross(o: tuple[int, int], p: tuple[int, int], q: tuple[int, int]) -> int:
+        return (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
+    d1, d2, d3, d4 = cross(c, d, a), cross(c, d, b), cross(a, b, c), cross(a, b, d)
+    if ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0)) and d1 and d2 and d3 and d4:
+        return True
+    return (
+        (d1 == 0 and _on_segment(a[0], a[1], c[0], c[1], d[0], d[1]))
+        or (d2 == 0 and _on_segment(b[0], b[1], c[0], c[1], d[0], d[1]))
+        or (d3 == 0 and _on_segment(c[0], c[1], a[0], a[1], b[0], b[1]))
+        or (d4 == 0 and _on_segment(d[0], d[1], a[0], a[1], b[0], b[1]))
+    )
+
+
+def _seg_seg_dist(a: tuple[int, int], b: tuple[int, int], c: tuple[int, int], d: tuple[int, int]) -> float:
+    if _seg_intersect(a, b, c, d):
+        return 0.0
+    return min(
+        _pt_seg_dist(a[0], a[1], c[0], c[1], d[0], d[1]),
+        _pt_seg_dist(b[0], b[1], c[0], c[1], d[0], d[1]),
+        _pt_seg_dist(c[0], c[1], a[0], a[1], b[0], b[1]),
+        _pt_seg_dist(d[0], d[1], a[0], a[1], b[0], b[1]),
+    )
+
+
+def polygons_overlap_nm(
+    a_poly: list[tuple[int, int]],
+    outline: list[tuple[int, int]],
+    holes: list[list[tuple[int, int]]] | None = None,
+    clearance_nm: int = 0,
+) -> bool:
+    """True iff polygon `a_poly` meets the hole-aware fill of outline/holes (within clearance)."""
+    holes = [h for h in (holes or []) if len(h) >= 3]
+    if len(a_poly) < 3 or len(outline) < 3:
+        return False
+    if any(_point_in_poly_with_holes(pt, outline, holes) for pt in a_poly):
+        return True
+    if any(_point_in_poly(pt[0], pt[1], a_poly) for pt in outline):
+        return True
+    graphic_rings = [outline, *holes]
+    a_segs = [(a_poly[i], a_poly[(i + 1) % len(a_poly)]) for i in range(len(a_poly))]
+    for ring in graphic_rings:
+        for i in range(len(ring)):
+            seg = (ring[i], ring[(i + 1) % len(ring)])
+            for a in a_segs:
+                if _seg_intersect(a[0], a[1], seg[0], seg[1]):
+                    return True
+                if clearance_nm > 0 and _seg_seg_dist(a[0], a[1], seg[0], seg[1]) <= clearance_nm:
+                    return True
+    return False
+
+
+def pad_overlaps_graphic_nm(pad: dict[str, Any], outline_nm: Any, holes_nm: Any = (), clearance_nm: int = 0, pad_poly: Any = None) -> bool:
+    outline = [(int(p[0]), int(p[1])) for p in outline_nm if len(p) >= 2]
+    holes = [[(int(p[0]), int(p[1])) for p in h if len(p) >= 2] for h in (holes_nm or ())]
+    if pad_poly is None:
+        pad_poly = pad_polygon_nm(pad)
+    return polygons_overlap_nm(pad_poly, outline, holes, int(clearance_nm or 0))
+
+
+def _any_pad_overlaps_graphic(pads_out: list[dict[str, Any]], pad_polys: list[list[tuple[int, int]]], layer_name: str, outline_nm: Any, holes_nm: Any, clearance_nm: int) -> bool:
+    if not outline_nm:
+        return False
+    xs = [int(p[0]) for p in outline_nm]
+    ys = [int(p[1]) for p in outline_nm]
+    min_x, max_x, min_y, max_y = min(xs), max(xs), min(ys), max(ys)
+    clr = int(clearance_nm or 0)
+    for pad, poly in zip(pads_out, pad_polys):
+        if not pad.get("net_name") or layer_name not in pad.get("layer_names", []):
+            continue
+        reach = math.hypot(float(pad.get("sx_nm", 0) or 0), float(pad.get("sy_nm", 0) or 0)) / 2.0 + clr
+        if (
+            pad["x_nm"] + reach < min_x or pad["x_nm"] - reach > max_x
+            or pad["y_nm"] + reach < min_y or pad["y_nm"] - reach > max_y
+        ):
+            continue
+        if pad_overlaps_graphic_nm(pad, outline_nm, holes_nm, clr, pad_poly=poly):
+            return True
+    return False
+
+
+def shape_is_filled(item: Any) -> bool:
+    """Filled PCB_SHAPE test (KiCad 10: `IsSolidFill()`; fall back to shape kind)."""
+    for name in ("IsSolidFill", "IsFilled", "IsAnyFill"):
+        fn = getattr(item, name, None)
+        if callable(fn):
+            try:
+                return bool(fn())
+            except Exception:
+                continue
+    try:
+        shape = item.GetShape()
+    except Exception:
+        return hasattr(item, "GetPolyShape")
+    if isinstance(shape, str):
+        return shape.lower() in ("circle", "rect", "rectangle", "poly", "polygon")
+    try:
+        return int(shape) in (1, 3, 4)  # SHAPE_T_RECT / _CIRCLE / _POLY
+    except (TypeError, ValueError):
+        return False
+
+
+def circle_polygon_nm(cx: int, cy: int, radius_nm: int) -> list[tuple[int, int]]:
+    r = float(radius_nm)
+    if r <= 0:
+        return []
+    # Chord sagitta <= 5 um, bounded tessellation (mirrors tessellate_arc_nm).
+    step = max(0.02, 2.0 * math.acos(max(-1.0, min(1.0, 1.0 - 5_000.0 / r)))) if r > 5_000 else 0.5
+    n = max(32, min(256, int(math.ceil(2 * math.pi / step))))
+    return [(int(round(cx + r * math.cos(2 * math.pi * i / n))), int(round(cy + r * math.sin(2 * math.pi * i / n)))) for i in range(n)]
+
+
+def _shape_circle_outline(item: Any) -> list[list[int]]:
+    centre = None
+    radius = 0
+    for meth in ("GetCenter", "GetStart"):
+        fn = getattr(item, meth, None)
+        if callable(fn):
+            try:
+                centre = _vec_xy(fn())
+            except Exception:
+                centre = None
+            if centre is not None:
+                break
+    try:
+        radius = int(item.GetRadius())
+    except Exception:
+        radius = 0
+    try:
+        radius += int(item.GetWidth()) // 2
+    except Exception:
+        pass
+    if centre is None or radius <= 0:
+        try:
+            bb = item.GetBoundingBox()
+            radius = max(int(bb.GetWidth()), int(bb.GetHeight())) // 2
+            centre = (int(bb.GetLeft()) + radius, int(bb.GetTop()) + radius) if centre is None else centre
+            if radius <= 0:
+                radius = int(bb.GetWidth()) // 2
+        except Exception:
+            return []
+    if centre is None or radius <= 0:
+        return []
+    return [[x, y] for x, y in circle_polygon_nm(centre[0], centre[1], radius)]
+
+
+Candidate = tuple[list[list[int]], list[list[list[int]]], int, tuple[int, int, int, int]]
+
+
+def _poly_set_candidates(ps: Any, clearance_nm: int) -> list[Candidate]:
+    out: list[Candidate] = []
+    if ps is None or not hasattr(ps, "OutlineCount"):
+        return out
+    for oi in range(ps.OutlineCount()):
+        c = ps.COutline(oi)
+        pts = [[int(c.CPoint(i).x), int(c.CPoint(i).y)] for i in range(c.PointCount())]
+        if len(pts) > 1 and pts[0] == pts[-1]:
+            pts.pop()
+        if len(pts) < 3:
+            continue
+        holes_tmp = []
+        if hasattr(ps, "HoleCount"):
+            for hi in range(ps.HoleCount(oi)):
+                hc = ps.CHole(oi, hi)
+                hpts = [[int(hc.CPoint(i).x), int(hc.CPoint(i).y)] for i in range(hc.PointCount())]
+                if len(hpts) > 1 and hpts[0] == hpts[-1]:
+                    hpts.pop()
+                if len(hpts) >= 3:
+                    holes_tmp.append(hpts)
+        xs = [pt[0] for pt in pts]
+        ys = [pt[1] for pt in pts]
+        out.append((pts, holes_tmp, int(clearance_nm), (min(xs) - clearance_nm, min(ys) - clearance_nm, max(xs) + clearance_nm, max(ys) + clearance_nm)))
+    return out
+
+
+def shape_graphic_candidates(pcbnew: Any, item: Any, inflate_nm: int, exact_only: bool = False) -> list[Candidate]:
+    """Exact-polygon candidates for a PCB_SHAPE graphic; bbox fallback unless `exact_only`."""
+    inflate_nm = int(inflate_nm or 0)
+    candidates: list[Candidate] = []
+    try:
+        shape_val: Any = item.GetShape()
+    except Exception:
+        shape_val = None
+    poly_t = getattr(pcbnew, "SHAPE_T_POLY", 4) if pcbnew is not None else 4
+    circle_t = getattr(pcbnew, "SHAPE_T_CIRCLE", 3) if pcbnew is not None else 3
+    rect_t = getattr(pcbnew, "SHAPE_T_RECT", 1) if pcbnew is not None else 1
+    if shape_val == poly_t and hasattr(item, "GetPolyShape"):
+        try:
+            candidates = _poly_set_candidates(item.GetPolyShape(), inflate_nm)
+        except Exception:
+            candidates = []
+    if not candidates and (shape_val == circle_t or (isinstance(shape_val, str) and shape_val.lower() == "circle")):
+        pts = _shape_circle_outline(item)
+        if len(pts) >= 3:
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            candidates = [(pts, [], inflate_nm, (min(xs) - inflate_nm, min(ys) - inflate_nm, max(xs) + inflate_nm, max(ys) + inflate_nm))]
+    if not candidates and (shape_val == rect_t or (isinstance(shape_val, str) and shape_val.lower() in ("rect", "rectangle"))):
+        try:
+            bb = item.GetBoundingBox()
+            x0, y0, x1, y1 = int(bb.GetLeft()), int(bb.GetTop()), int(bb.GetRight()), int(bb.GetBottom())
+            if x1 > x0 and y1 > y0:
+                candidates = [([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], [], inflate_nm, (x0 - inflate_nm, y0 - inflate_nm, x1 + inflate_nm, y1 + inflate_nm))]
+        except Exception:
+            candidates = []
+    if not candidates and not exact_only:
+        try:
+            bb = item.GetBoundingBox()
+            if bb.GetWidth() > 0 and bb.GetHeight() > 0:
+                x0 = int(bb.GetLeft()) - inflate_nm
+                y0 = int(bb.GetTop()) - inflate_nm
+                x1 = int(bb.GetRight()) + inflate_nm
+                y1 = int(bb.GetBottom()) + inflate_nm
+                candidates.append(([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], [], 0, (x0, y0, x1, y1)))
+        except Exception:
+            pass
+    return candidates
+
+
+def _item_is_netted(item: Any) -> bool:
+    fn = getattr(item, "GetNetCode", None)
+    if callable(fn):
+        try:
+            if int(fn()) != 0:
+                return True
+        except Exception:
+            pass
+    fn = getattr(item, "GetNetname", None)
+    if callable(fn):
+        try:
+            if fn():
+                return True
+        except Exception:
+            pass
+    return False
+
+
 def _pad_shape_name(pcbnew: Any, shape: Any) -> str:
     return {
         pcbnew.PAD_SHAPE_CIRCLE: "circle",
@@ -379,13 +765,15 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
             drill = pad.GetDrillSize()
             lset = pad.GetLayerSet()
             l_names = [board.GetLayerName(l) for l in cu_stack if lset.Contains(l)]
+            # Copper centre includes pad offset; anchor (drill) stays at GetPosition().
+            shape_pos = pad_shape_position_nm(pcbnew, pad, [l for l in cu_stack if lset.Contains(l)])
             attr = pad.GetAttribute()
             is_th = attr in (pcbnew.PAD_ATTRIB_PTH, pcbnew.PAD_ATTRIB_NPTH)
             rr = pad.GetRoundRectCornerRadius() if hasattr(pad, "GetRoundRectCornerRadius") else 0
             pad_lc = int(pad.GetLocalClearance() or 0) if hasattr(pad, "GetLocalClearance") else 0
             fp_lc = int(fp.GetLocalClearance() or 0) if hasattr(fp, "GetLocalClearance") else 0
-            x_nm = int(pos.x)
-            y_nm = int(pos.y)
+            x_nm, y_nm = shape_pos
+            drill_x_nm, drill_y_nm = int(pos.x), int(pos.y)
             sx_nm = int(sz.x)
             sy_nm = int(sz.y)
             angle_deg = round(pad.GetOrientationDegrees(), 4)
@@ -406,6 +794,8 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
                     "net_code": pad.GetNetCode(),
                     "x_nm": x_nm,
                     "y_nm": y_nm,
+                    "drill_x_nm": drill_x_nm,
+                    "drill_y_nm": drill_y_nm,
                     "layer_names": l_names,
                     "shape": _pad_shape_name(pcbnew, pad.GetShape()),
                     "sx_nm": sx_nm,
@@ -465,6 +855,7 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
                     }
                 )
     cu_set = set(cu_stack)
+    pad_polys = [pad_polygon_nm(p) for p in pads_out]
     text_t = getattr(pcbnew, "PCB_TEXT_T", None)
     if text_t is not None and hasattr(board, "GetDrawings"):
         for d in board.GetDrawings():
@@ -483,16 +874,8 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
             y0 = ty0 - inflate
             x1 = tx1 + inflate
             y1 = ty1 + inflate
-            has_active_pad = any(
-                p["net_name"]
-                and layer_name in p["layer_names"]
-                and p["x_nm"] + max(p["sx_nm"], p["sy_nm"]) // 2 >= x0
-                and p["x_nm"] - max(p["sx_nm"], p["sy_nm"]) // 2 <= x1
-                and p["y_nm"] + max(p["sx_nm"], p["sy_nm"]) // 2 >= y0
-                and p["y_nm"] - max(p["sx_nm"], p["sy_nm"]) // 2 <= y1
-                for p in pads_out
-            )
-            if has_active_pad:
+            outline_nm = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+            if _any_pad_overlaps_graphic(pads_out, pad_polys, layer_name, outline_nm, [], 0):
                 continue
             zones_out.append(
                 {
@@ -504,89 +887,70 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
                     "do_not_allow_pads": False,
                     "min_thickness_nm": 0,
                     "clearance_nm": 0,
-                    "outline_nm": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+                    "outline_nm": outline_nm,
                     "holes_nm": [],
                 }
             )
     shape_t = getattr(pcbnew, "PCB_SHAPE_T", None)
     if shape_t is not None:
         inflate = int(ds.m_MinClearance)
+        # Filled F.Mask/B.Mask graphics (e.g. PolarFire board circles) block the
+        # matching outer copper layer; other layers keep the legacy Cu behaviour.
+        mask_to_cu: dict[Any, str] = {}
+        for mask_name, cu_const in (("F_Mask", "F_Cu"), ("B_Mask", "B_Cu")):
+            mask_id = getattr(pcbnew, mask_name, None)
+            cu_id = getattr(pcbnew, cu_const, None)
+            if mask_id is not None and cu_id is not None:
+                mask_to_cu[mask_id] = board.GetLayerName(cu_id)
+        graphic_items: list[Any] = []
+        if hasattr(board, "GetDrawings"):
+            graphic_items.extend(board.GetDrawings())
         for fp in board.GetFootprints():
             if hasattr(fp, "IsNetTie") and fp.IsNetTie():
                 continue
-            for item in fp.GraphicalItems():
-                if (hasattr(item, "GetNetCode") and item.GetNetCode() != 0) or (
-                    hasattr(item, "GetNetname") and item.GetNetname()
-                ):
-                    continue
+            if hasattr(fp, "GraphicalItems"):
+                graphic_items.extend(fp.GraphicalItems())
+        for item in graphic_items:
+            try:
                 if item.Type() != shape_t:
                     continue
                 layer = item.GetLayer()
-                if layer not in cu_set:
+            except Exception:
+                continue
+            is_mask = layer in mask_to_cu
+            if is_mask:
+                if _item_is_netted(item) or not shape_is_filled(item):
+                    continue
+                layer_name = mask_to_cu[layer]
+                candidates = shape_graphic_candidates(pcbnew, item, inflate, exact_only=True)
+            elif layer in cu_set:
+                if _item_is_netted(item):
                     continue
                 layer_name = board.GetLayerName(layer)
-                # Each polygon island is its own keepout; poly keepouts carry
-                # the design-rule clearance (exact graphic edge), bbox fallback
-                # is pre-inflated so its clearance stays 0.
-                candidates: list[tuple[list[list[int]], list[list[list[int]]], int, tuple[int, int, int, int]]] = []
-                if hasattr(item, "GetPolyShape"):
-                    try:
-                        ps = item.GetPolyShape()
-                        if ps is not None and ps.OutlineCount() >= 1:
-                            for oi in range(ps.OutlineCount()):
-                                c = ps.COutline(oi)
-                                pts = [[int(c.CPoint(i).x), int(c.CPoint(i).y)] for i in range(c.PointCount())]
-                                if len(pts) < 3:
-                                    continue
-                                holes_tmp = []
-                                if hasattr(ps, "HoleCount"):
-                                    for hi in range(ps.HoleCount(oi)):
-                                        hc = ps.CHole(oi, hi)
-                                        hpts = [[int(hc.CPoint(i).x), int(hc.CPoint(i).y)] for i in range(hc.PointCount())]
-                                        if len(hpts) >= 3:
-                                            holes_tmp.append(hpts)
-                                xs = [pt[0] for pt in pts]
-                                ys = [pt[1] for pt in pts]
-                                bbox4 = (min(xs) - inflate, min(ys) - inflate, max(xs) + inflate, max(ys) + inflate)
-                                candidates.append((pts, holes_tmp, inflate, bbox4))
-                    except Exception:
-                        candidates = []
-                if not candidates:
-                    bb = item.GetBoundingBox()
-                    if not (bb.GetWidth() > 0 and bb.GetHeight() > 0):
-                        continue
-                    x0 = int(bb.GetLeft()) - inflate
-                    y0 = int(bb.GetTop()) - inflate
-                    x1 = int(bb.GetRight()) + inflate
-                    y1 = int(bb.GetBottom()) + inflate
-                    candidates.append(([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], [], 0, (x0, y0, x1, y1)))
-                for outline_nm, holes_nm, clearance_nm, bbox4 in candidates:
-                    bx0, by0, bx1, by1 = bbox4
-                    has_active_pad = any(
-                        p["net_name"]
-                        and layer_name in p["layer_names"]
-                        and p["x_nm"] + max(p["sx_nm"], p["sy_nm"]) // 2 >= bx0
-                        and p["x_nm"] - max(p["sx_nm"], p["sy_nm"]) // 2 <= bx1
-                        and p["y_nm"] + max(p["sx_nm"], p["sy_nm"]) // 2 >= by0
-                        and p["y_nm"] - max(p["sx_nm"], p["sy_nm"]) // 2 <= by1
-                        for p in pads_out
-                    )
-                    if has_active_pad:
-                        continue
-                    zones_out.append(
-                        {
-                            "net_name": "",
-                            "layer": layer_name,
-                            "is_keepout": True,
-                            "do_not_allow_tracks": True,
-                            "do_not_allow_vias": True,
-                            "do_not_allow_pads": False,
-                            "min_thickness_nm": 0,
-                            "clearance_nm": clearance_nm,
-                            "outline_nm": outline_nm,
-                            "holes_nm": holes_nm,
-                        }
-                    )
+                # Exact islands carry design-rule clearance; bbox fallback is
+                # pre-inflated so its clearance stays 0 (legacy behaviour).
+                candidates = shape_graphic_candidates(pcbnew, item, inflate, exact_only=False)
+            else:
+                continue
+            for outline_nm, holes_nm, clearance_nm, _bbox4 in candidates:
+                # Skip only on a real-shape overlap; the emitted keepout still
+                # carries clearance_nm for downstream DRC expansion.
+                if _any_pad_overlaps_graphic(pads_out, pad_polys, layer_name, outline_nm, holes_nm, 0):
+                    continue
+                zones_out.append(
+                    {
+                        "net_name": "",
+                        "layer": layer_name,
+                        "is_keepout": True,
+                        "do_not_allow_tracks": True,
+                        "do_not_allow_vias": True,
+                        "do_not_allow_pads": False,
+                        "min_thickness_nm": 0,
+                        "clearance_nm": clearance_nm,
+                        "outline_nm": outline_nm,
+                        "holes_nm": holes_nm,
+                    }
+                )
     fixed_tracks, fixed_vias = extract_fixed_copper(pcbnew, board, strip_mode)
     return {
         "cu_layers": cu_names,
