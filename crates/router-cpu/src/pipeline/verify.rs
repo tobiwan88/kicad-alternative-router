@@ -158,7 +158,11 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
     };
 
     // Fix C: Stitch small outer-layer copper pours containing a PTH pad + overlapping inner plane.
-    let stitch_vias_added = stitch_small_outer_pours(board, grid, drc, constraints);
+    let mut stitch_vias_added = if cfg.phase6.plane_islands {
+        0
+    } else {
+        stitch_small_outer_pours(board, grid, drc, constraints)
+    };
 
     // Fix D: 2-layer via-elimination polish (deterministic `tid` order).
     let vias_eliminated_2l = if board.num_layers() == 2 {
@@ -272,6 +276,21 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
         0
     };
 
+    if cfg.phase6.plane_islands {
+        let start = Instant::now();
+        for n in &board.nets {
+            stitch_vias_added += crate::plane::stitch_orphan_islands(
+                board,
+                drc,
+                constraints,
+                n.id,
+                cfg.allow_via_in_pad,
+            );
+        }
+        p6_stats.plane_islands_stitched = stitch_vias_added;
+        p6_stats.finalize_ms += start.elapsed().as_secs_f64() * 1000.0;
+    }
+
     // Emit ONLY newly routed segments/vias (never duplicate preserved fixed copper into .ses!).
     let final_segs: Vec<SegmentIR> = drc.segs[fsc..].iter().filter_map(|s| s.clone()).collect();
     let final_vias: Vec<ViaIR> =
@@ -284,10 +303,10 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
     let t_rep = t_rep_start.elapsed().as_secs_f64() * 1000.0;
 
     let t_drc_start = Instant::now();
-    let (internal_drc_violations, estimated_thermal_risk) =
+    let (internal_drc_violations, mut estimated_thermal_risk) =
         super::metrics::reload_and_check(board, drc, &final_segs, &final_vias);
     let routed_count = committed.iter().filter(|c| c.is_some()).count();
-    let pv = super::metrics::post_verify(super::metrics::PostVerifyArgs {
+    let mut pv = super::metrics::post_verify(super::metrics::PostVerifyArgs {
         board,
         grid,
         constraints,
@@ -301,6 +320,29 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
         metal_batches,
         used_rayon,
     });
+    if cfg.phase6.plane_islands {
+        use crate::geometry::connectivity::{net_pad_components, NetPartition};
+        let start = Instant::now();
+        let mut starved = 0;
+        for n in &board.nets {
+            if !board.planes.iter().any(|p| p.net_id == n.id) {
+                continue;
+            }
+            let map = crate::plane::Islands::build(board, drc, n.id);
+            starved += map.starved;
+            pv.open_components_final -=
+                net_pad_components(board, drc, n.id).len().saturating_sub(1);
+            pv.open_components_final += NetPartition::of_with_islands(board, drc, n.id, &map)
+                .len()
+                .saturating_sub(1);
+        }
+        estimated_thermal_risk =
+            starved + crate::post::thermal_risk::split_risk(board, &final_segs);
+        if starved > 0 {
+            arm_warnings.push(format!("{starved} starved thermal sites"));
+        }
+        p6_stats.finalize_ms += start.elapsed().as_secs_f64() * 1000.0;
+    }
     let t_drc = t_drc_start.elapsed().as_secs_f64() * 1000.0;
 
     let total_ms = t_arm_start.elapsed().as_secs_f64() * 1000.0 + t_grid;

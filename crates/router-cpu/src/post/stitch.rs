@@ -172,3 +172,17 @@ pub(crate) fn stitch_small_outer_pours(
     }
     added
 }
+
+pub(crate) fn legal_stitch(
+    board: &BoardIR,
+    drc: &mut DrcEngine,
+    via: &ViaIR,
+    allow_via_in_pad: bool,
+) -> bool {
+    drc.is_via_legal(via, None)
+        && (allow_via_in_pad
+            || !board.pads.iter().any(|pad| {
+                pad.net_id == via.net_id
+                    && pad_to_point_dist(pad, via.x_nm, via.y_nm) <= (via.diameter_nm / 2) as f64
+            }))
+}

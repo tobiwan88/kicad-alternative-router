@@ -11,6 +11,7 @@ mod capacity;
 pub(crate) mod escape;
 mod geometry;
 mod pipeline;
+pub(crate) mod plane;
 mod portfolio;
 mod post;
 mod search;

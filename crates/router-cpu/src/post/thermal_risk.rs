@@ -1,11 +1,9 @@
-use crate::types::RouteTask;
 use grid_core::geom::dist_pt_seg;
 use grid_core::geom::dist_seg_seg;
 use grid_core::geom::point_in_polygon;
 use grid_core::pad_to_point_dist;
 use grid_core::BoardIR;
 use grid_core::NetId;
-use grid_core::RoutingGrid;
 use grid_core::SegmentIR;
 use grid_core::ViaIR;
 #[inline]
@@ -31,20 +29,6 @@ pub(crate) fn is_via_in_smd_pad(board: &BoardIR, x_nm: i64, y_nm: i64, via_dia_n
             && pad.hx_nm.min(pad.hy_nm) < 1_000_000
             && pad_to_point_dist(pad, x_nm, y_nm) <= (via_dia_nm / 2).min(50_000) as f64
     })
-}
-
-#[allow(dead_code)]
-pub(crate) fn plane_drop_is_dogbone(
-    board: &BoardIR,
-    grid: &RoutingGrid,
-    task: &RouteTask,
-    path: &[(usize, usize, usize)],
-) -> bool {
-    if let Some(&(gx, gy, _)) = path.last() {
-        let (vx, vy) = grid.cell_to_nm(gx, gy);
-        return is_dogbone_ok(board, task.src_pad_id, task.via_dia_nm, vx, vy);
-    }
-    false
 }
 
 /// Returns true if no foreign-net segment on `layer_idx` passes within `clr_nm` of `(ax,ay)-(bx,by)`.
@@ -77,9 +61,6 @@ pub(crate) fn compute_thermal_and_split_risk(
     vias: &[ViaIR],
 ) -> usize {
     let mut risk = 0usize;
-    let board_area = ((board.bbox_nm.2 - board.bbox_nm.0).max(1) as f64)
-        * ((board.bbox_nm.3 - board.bbox_nm.1).max(1) as f64);
-
     // 1. Outer-pour thermal relief spoke blockage check (4 cardinal rays).
     //    Covers PTH pads and outer-pour SMD pads (`!is_through_hole`): starving
     //    the spokes on e.g. U6 Pad 1 / C6 Pad 2 must penalize the arm just like
@@ -167,6 +148,13 @@ pub(crate) fn compute_thermal_and_split_risk(
         }
     }
 
+    risk + split_risk(board, segs)
+}
+
+pub(crate) fn split_risk(board: &BoardIR, segs: &[SegmentIR]) -> usize {
+    let board_area = ((board.bbox_nm.2 - board.bbox_nm.0).max(1) as f64)
+        * ((board.bbox_nm.3 - board.bbox_nm.1).max(1) as f64);
+
     // 2. Foreign track length cutting across small split inner planes (area < 35% of board).
     let mut split_plane_foreign_nm = 0.0f64;
     for p in &board.planes {
@@ -190,6 +178,5 @@ pub(crate) fn compute_thermal_and_split_risk(
             }
         }
     }
-    risk += (split_plane_foreign_nm / 2_000_000.0).floor() as usize;
-    risk
+    (split_plane_foreign_nm / 2_000_000.0).floor() as usize
 }

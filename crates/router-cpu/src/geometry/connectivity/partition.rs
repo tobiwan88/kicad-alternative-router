@@ -1,5 +1,6 @@
 #[cfg(test)]
 use super::graph::net_pad_components;
+use crate::plane::Islands;
 use crate::types::Dsu;
 use drc_check::DrcEngine;
 use grid_core::contact::{pad_pad_touch, pad_seg_gap_nm, pad_via_gap_nm};
@@ -32,8 +33,17 @@ impl NetPartition {
         match mode {
             #[cfg(test)]
             ContactMode::Legacy => Self::new(net_pad_components(board, drc, net)),
-            ContactMode::Exact => Self::new(exact_groups(board, drc, net)),
+            ContactMode::Exact => Self::new(exact_groups(board, drc, net, None).0),
         }
+    }
+
+    pub(crate) fn of_with_islands(
+        board: &BoardIR,
+        drc: &DrcEngine,
+        net: NetId,
+        islands: &Islands,
+    ) -> Self {
+        Self::new(exact_groups(board, drc, net, Some(islands)).0)
     }
 
     pub(crate) fn preserves(&self, before: &Self) -> bool {
@@ -98,18 +108,32 @@ pub(crate) fn displaced_nets_preserved(
         .all(|&(n, ref b)| NetPartition::of(board, drc, n, ContactMode::Exact).preserves(b))
 }
 
-fn exact_groups(board: &BoardIR, drc: &DrcEngine, net_id: NetId) -> Vec<Vec<usize>> {
+pub(crate) fn island_roots(
+    board: &BoardIR,
+    drc: &DrcEngine,
+    net: NetId,
+    islands: &Islands,
+) -> Vec<usize> {
+    exact_groups(board, drc, net, Some(islands)).1
+}
+
+fn exact_groups(
+    board: &BoardIR,
+    drc: &DrcEngine,
+    net_id: NetId,
+    islands: Option<&Islands>,
+) -> (Vec<Vec<usize>>, Vec<usize>) {
     let net = board.net(net_id);
     let pad_ids = net.pad_ids.clone();
     let np = pad_ids.len();
-    if np < 2 {
-        return Vec::new();
+    if np < 2 && islands.is_none() {
+        return (Vec::new(), Vec::new());
     }
     let planes: Vec<usize> = board
         .planes
         .iter()
         .enumerate()
-        .filter(|(_, p)| p.net_id == net_id)
+        .filter(|(_, p)| islands.is_none() && p.net_id == net_id)
         .map(|(i, _)| i)
         .collect();
     let segs: Vec<&SegmentIR> = drc
@@ -124,9 +148,36 @@ fn exact_groups(board: &BoardIR, drc: &DrcEngine, net_id: NetId) -> Vec<Vec<usiz
         .flatten()
         .filter(|v| v.net_id == net_id)
         .collect();
-    let (npl, ns, nv) = (planes.len(), segs.len(), vias.len());
+    let (npl, ns, nv) = (
+        islands.map_or(planes.len(), Islands::len),
+        segs.len(),
+        vias.len(),
+    );
     let (off_pl, off_seg, off_via) = (np, np + npl, np + npl + ns);
     let mut dsu = Dsu::new(np + npl + ns + nv);
+    if let Some(map) = islands {
+        for &(i, j) in &map.overlaps {
+            dsu.union(off_pl + i, off_pl + j);
+        }
+        for &(i, id) in &map.contacts {
+            dsu.union(i, off_pl + id);
+        }
+        for (i, s) in segs.iter().enumerate() {
+            map.along(s, |id| {
+                dsu.union(off_seg + i, off_pl + id);
+            });
+        }
+        for (i, v) in vias.iter().enumerate() {
+            for id in map.at(
+                v.x_nm,
+                v.y_nm,
+                v.top_layer.min(v.bottom_layer),
+                v.top_layer.max(v.bottom_layer),
+            ) {
+                dsu.union(off_via + i, off_pl + id);
+            }
+        }
+    }
     let tol = EXACT_TOL_NM;
     let nl = board.num_layers();
     for i in 0..np {
@@ -254,5 +305,8 @@ fn exact_groups(board: &BoardIR, drc: &DrcEngine, net_id: NetId) -> Vec<Vec<usiz
             }
         }
     }
-    groups
+    let island_roots = (0..islands.map_or(0, Islands::len))
+        .map(|i| dsu.find(off_pl + i))
+        .collect();
+    (groups, island_roots)
 }
