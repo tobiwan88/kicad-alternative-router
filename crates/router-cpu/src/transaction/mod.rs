@@ -1,8 +1,314 @@
+mod evict;
+mod owners;
+
+#[allow(unused_imports)]
+pub(crate) use evict::min_access_blockers;
+#[allow(unused_imports)]
+pub(crate) use owners::{owners_of, OwnerSet};
+
+use crate::pipeline::halos::stamp_segs_crosstalk;
 use crate::types::CommittedTask;
+use crate::types::GridPath;
+use drc_check::edit::DrcTxn;
+use drc_check::edit::Savepoint;
+use drc_check::DrcEngine;
+use grid_core::BoardIR;
+use grid_core::CompiledConstraints;
+use grid_core::CrosstalkField;
+use grid_core::RoutingGrid;
+use grid_core::SegmentIR;
+use grid_core::ViaIR;
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct CopperState {
     pub(crate) committed: Vec<Option<CommittedTask>>,
     pub(crate) seg_to_task: Vec<usize>,
     pub(crate) via_owners: Vec<Vec<usize>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RouteSavepoint {
+    undo_len: usize,
+    drc: Savepoint,
+}
+
+enum Undo {
+    Committed(usize, Option<CommittedTask>, usize),
+    SegToTask(usize, usize, usize),
+    ViaOwners(usize, Vec<usize>, usize),
+    Crosstalk(CrosstalkField),
+}
+
+pub(crate) struct RouteTxn<'t, 'b> {
+    drc: Option<DrcTxn<'t, 'b>>,
+    state: &'t mut CopperState,
+    grid: &'t mut RoutingGrid,
+    board: &'b BoardIR,
+    constraints: &'t CompiledConstraints,
+    enable_crosstalk_halo: bool,
+    undo: Vec<Undo>,
+    done: bool,
+    start: RouteSavepoint,
+}
+
+impl<'t, 'b> RouteTxn<'t, 'b> {
+    pub(crate) fn begin(
+        drc: &'t mut DrcEngine<'b>,
+        state: &'t mut CopperState,
+        grid: &'t mut RoutingGrid,
+        board: &'b BoardIR,
+        constraints: &'t CompiledConstraints,
+        enable_crosstalk_halo: bool,
+    ) -> Self {
+        let txn = DrcTxn::begin(drc);
+        let start = RouteSavepoint {
+            undo_len: 0,
+            drc: txn.savepoint(),
+        };
+        Self {
+            drc: Some(txn),
+            state,
+            grid,
+            board,
+            constraints,
+            enable_crosstalk_halo,
+            undo: Vec::new(),
+            done: false,
+            start,
+        }
+    }
+
+    fn drc_txn(&mut self) -> &mut DrcTxn<'t, 'b> {
+        self.drc
+            .as_mut()
+            .expect("RouteTxn drc present until commit")
+    }
+
+    pub(crate) fn parts(&mut self) -> (&RoutingGrid, &mut DrcEngine<'b>) {
+        let engine = match self.drc.as_mut() {
+            Some(txn) => txn.query(),
+            None => panic!("RouteTxn drc present until commit"),
+        };
+        (self.grid, engine)
+    }
+
+    pub(crate) fn state(&self) -> &CopperState {
+        self.state
+    }
+
+    fn record_committed(&mut self, tid: usize) {
+        let prev_len = self.state.committed.len();
+        let prev = self.state.committed.get(tid).cloned().unwrap_or(None);
+        self.undo.push(Undo::Committed(tid, prev, prev_len));
+    }
+
+    fn record_seg_owner(&mut self, sid: usize) {
+        let prev_len = self.state.seg_to_task.len();
+        let prev = self
+            .state
+            .seg_to_task
+            .get(sid)
+            .copied()
+            .unwrap_or(usize::MAX);
+        self.undo.push(Undo::SegToTask(sid, prev, prev_len));
+    }
+
+    fn record_via_owners(&mut self, vid: usize) {
+        let prev_len = self.state.via_owners.len();
+        let prev = self.state.via_owners.get(vid).cloned().unwrap_or_default();
+        self.undo.push(Undo::ViaOwners(vid, prev, prev_len));
+    }
+
+    fn record_crosstalk(&mut self) {
+        if self.enable_crosstalk_halo {
+            let snap = self.grid.crosstalk.clone();
+            self.undo.push(Undo::Crosstalk(snap));
+        }
+    }
+
+    fn stamp_xtalk(&mut self, segs: &[SegmentIR], add: bool) {
+        if self.enable_crosstalk_halo {
+            stamp_segs_crosstalk(self.grid, self.board, self.constraints, segs, add);
+        }
+    }
+
+    pub(crate) fn remove_task(&mut self, tid: usize) -> bool {
+        let Some(ct) = self.state.committed.get(tid).cloned().unwrap_or_default() else {
+            return false;
+        };
+        let bsegs: Vec<SegmentIR> = ct
+            .seg_ids
+            .iter()
+            .filter_map(|&sid| self.drc_txn().query().segs.get(sid).and_then(|o| o.clone()))
+            .collect();
+        let (fixed_seg, fixed_via) = {
+            let e = self.drc_txn().query();
+            (e.fixed_seg_count, e.fixed_via_count)
+        };
+
+        self.record_crosstalk();
+        for &sid in &ct.seg_ids {
+            self.record_seg_owner(sid);
+        }
+        for &vid in &ct.via_ids {
+            self.record_via_owners(vid);
+        }
+        self.record_committed(tid);
+
+        self.stamp_xtalk(&bsegs, false);
+        for &sid in &ct.seg_ids {
+            if sid >= fixed_seg {
+                self.drc_txn().remove_segment(sid);
+                if sid < self.state.seg_to_task.len() {
+                    self.state.seg_to_task[sid] = usize::MAX;
+                }
+            }
+        }
+        for &vid in &ct.via_ids {
+            if vid < self.state.via_owners.len() {
+                self.state.via_owners[vid].retain(|&o| o != tid);
+            }
+            if vid >= fixed_via {
+                let empty = self.state.via_owners.get(vid).is_none_or(|o| o.is_empty());
+                if empty {
+                    self.drc_txn().remove_via(vid);
+                }
+            }
+        }
+        if tid < self.state.committed.len() {
+            self.state.committed[tid] = None;
+        }
+        true
+    }
+
+    pub(crate) fn commit_task(
+        &mut self,
+        tid: usize,
+        segs: &[SegmentIR],
+        vias: &[ViaIR],
+        path: GridPath,
+    ) {
+        if self.state.committed.get(tid).is_some_and(|o| o.is_some()) {
+            self.remove_task(tid);
+        }
+        let mut seg_ids = Vec::with_capacity(segs.len());
+        for s in segs {
+            let sid = self.drc_txn().add_segment(s.clone());
+            self.record_seg_owner(sid);
+            if sid >= self.state.seg_to_task.len() {
+                self.state.seg_to_task.resize(sid + 1, usize::MAX);
+            }
+            self.state.seg_to_task[sid] = tid;
+            seg_ids.push(sid);
+        }
+        let mut via_ids = Vec::with_capacity(vias.len());
+        for v in vias {
+            let existing = self.drc_txn().query().vias.iter().position(|o| {
+                o.as_ref().is_some_and(|o| {
+                    o.net_id == v.net_id
+                        && ((o.x_nm - v.x_nm) as f64).hypot((o.y_nm - v.y_nm) as f64) <= 1_000.0
+                })
+            });
+            let vid = match existing {
+                Some(vid) => vid,
+                None => self.drc_txn().add_via(v.clone()),
+            };
+            self.record_via_owners(vid);
+            if vid >= self.state.via_owners.len() {
+                self.state.via_owners.resize(vid + 1, Vec::new());
+            }
+            if !self.state.via_owners[vid].contains(&tid) {
+                self.state.via_owners[vid].push(tid);
+            }
+            via_ids.push(vid);
+        }
+        self.record_crosstalk();
+        self.stamp_xtalk(segs, true);
+        self.record_committed(tid);
+        if tid >= self.state.committed.len() {
+            self.state.committed.resize_with(tid + 1, || None);
+        }
+        self.state.committed[tid] = Some(CommittedTask {
+            seg_ids,
+            via_ids,
+            grid_path: path,
+        });
+    }
+
+    pub(crate) fn savepoint(&self) -> RouteSavepoint {
+        RouteSavepoint {
+            undo_len: self.undo.len(),
+            drc: self
+                .drc
+                .as_ref()
+                .expect("RouteTxn drc present until commit")
+                .savepoint(),
+        }
+    }
+
+    pub(crate) fn rollback_to(&mut self, sp: RouteSavepoint) {
+        let target = sp.undo_len.min(self.undo.len());
+        while self.undo.len() > target {
+            let Some(entry) = self.undo.pop() else { break };
+            self.apply_undo(entry);
+        }
+        if let Some(drc) = self.drc.as_mut() {
+            drc.rollback_to(sp.drc);
+        }
+    }
+
+    fn apply_undo(&mut self, entry: Undo) {
+        match entry {
+            Undo::Crosstalk(snap) => self.grid.crosstalk = snap,
+            Undo::Committed(tid, prev, prev_len) => {
+                if tid < prev_len {
+                    if tid >= self.state.committed.len() {
+                        self.state.committed.resize_with(tid + 1, || None);
+                    }
+                    self.state.committed[tid] = prev;
+                } else {
+                    self.state.committed.truncate(prev_len);
+                }
+            }
+            Undo::SegToTask(sid, prev, prev_len) => {
+                if sid < prev_len {
+                    if sid >= self.state.seg_to_task.len() {
+                        self.state.seg_to_task.resize(sid + 1, usize::MAX);
+                    }
+                    self.state.seg_to_task[sid] = prev;
+                } else {
+                    self.state.seg_to_task.truncate(prev_len);
+                }
+            }
+            Undo::ViaOwners(vid, prev, prev_len) => {
+                if vid < prev_len {
+                    if vid >= self.state.via_owners.len() {
+                        self.state.via_owners.resize_with(vid + 1, Vec::new);
+                    }
+                    self.state.via_owners[vid] = prev;
+                } else {
+                    self.state.via_owners.truncate(prev_len);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn commit(mut self) {
+        self.done = true;
+        if let Some(drc) = self.drc.take() {
+            drc.commit();
+        }
+    }
+}
+
+impl Drop for RouteTxn<'_, '_> {
+    fn drop(&mut self) {
+        if !self.done {
+            let start = self.start;
+            self.rollback_to(start);
+        }
+    }
 }
