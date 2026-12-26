@@ -12,6 +12,8 @@ use crate::tasks::build_tap_ports;
 use crate::types::RouteTask;
 use drc_check::DrcEngine;
 use grid_core::choose_grid_pitch_nm;
+use grid_core::grid_snap::snap_grid;
+use grid_core::package::detect_arrays;
 use grid_core::BoardIR;
 use grid_core::CompiledConstraints;
 use grid_core::NetId;
@@ -118,14 +120,25 @@ pub fn route_board_with_constraints(
     };
 
     let pitch_nm = choose_grid_pitch_nm(board, cfg.grid_pitch_um);
-    let base_grid = if let Some(ref p) = pool {
-        p.install(|| RoutingGrid::build(board, pitch_nm))
+    let (base_grid, grid_snapped) = if cfg.phase6.grid_snap {
+        let arrays = detect_arrays(board);
+        let spec = snap_grid(board, pitch_nm, &arrays);
+        let snapped =
+            spec.pitch_nm != pitch_nm || spec.origin_nm != (board.bbox_nm.0, board.bbox_nm.1);
+        let grid = if let Some(ref p) = pool {
+            p.install(|| RoutingGrid::build_at(board, spec))
+        } else {
+            RoutingGrid::build_at(board, spec)
+        };
+        (grid, snapped)
+    } else if let Some(ref p) = pool {
+        (p.install(|| RoutingGrid::build(board, pitch_nm)), false)
     } else {
-        RoutingGrid::build(board, pitch_nm)
+        (RoutingGrid::build(board, pitch_nm), false)
     };
     let mut tap_drc = DrcEngine::new(board);
     let mut tap_ports = build_tap_ports(board, &base_grid, &mut tap_drc);
-    let base_p6_stats = if cfg.phase6.access != AccessMode::Off {
+    let mut base_p6_stats = if cfg.phase6.access != AccessMode::Off {
         augment_tap_ports(
             &AugmentCtx {
                 allow_via_in_pad: cfg.allow_via_in_pad,
@@ -141,6 +154,7 @@ pub fn route_board_with_constraints(
     } else {
         Phase6Stats::default()
     };
+    base_p6_stats.grid_snapped = grid_snapped;
     let t_grid = t_start.elapsed().as_secs_f64() * 1000.0;
 
     let net_priorities: HashMap<NetId, u8> = policy

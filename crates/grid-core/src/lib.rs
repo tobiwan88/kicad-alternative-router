@@ -3,6 +3,7 @@ pub mod contact;
 pub mod crosstalk;
 pub mod geom;
 pub mod grid;
+pub mod grid_snap;
 pub mod impedance;
 pub mod ir;
 pub mod package;

@@ -4,9 +4,12 @@
 //! `(ix, iy)` from the board-minimum corner; `pad_ids[i]` sits at `cells[i]`.
 
 mod lattice;
+mod rows;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_rows;
 
 use crate::ir::BoardIR;
 use std::collections::BTreeMap;
@@ -15,6 +18,7 @@ use std::collections::BTreeMap;
 pub enum ArrayKind {
     Area,
     Perimeter,
+    Rows,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -35,6 +39,7 @@ pub(crate) struct PadPt {
     pub angle: f64,
     pub layer_mask: u64,
     pub through: bool,
+    pub size_nm: (i64, i64),
 }
 
 pub fn detect_arrays(board: &BoardIR) -> Vec<PadArray> {
@@ -53,6 +58,7 @@ pub fn detect_arrays(board: &BoardIR) -> Vec<PadArray> {
             angle: p.angle_deg,
             layer_mask: p.layer_mask,
             through: p.is_through_hole,
+            size_nm: (2 * p.hx_nm, 2 * p.hy_nm),
         };
         match runs.last_mut() {
             Some((r, pts)) if *r == p.reference => pts.push(pt),
@@ -75,6 +81,8 @@ pub fn detect_arrays(board: &BoardIR) -> Vec<PadArray> {
             if let Some(a) = lattice::fit_area(&group) {
                 out.push(a);
             } else if let Some(a) = lattice::fit_perimeter(&group) {
+                out.push(a);
+            } else if let Some(a) = rows::fit_rows(&group) {
                 out.push(a);
             }
         }

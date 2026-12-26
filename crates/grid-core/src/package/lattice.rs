@@ -24,7 +24,7 @@ fn sorted(pts: &[PadPt]) -> Vec<PadPt> {
     v
 }
 
-fn clusters(vals: &[f64]) -> Vec<f64> {
+pub(crate) fn clusters(vals: &[f64]) -> Vec<f64> {
     let mut s: Vec<f64> = vals.to_vec();
     s.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let mut out = Vec::new();
@@ -42,7 +42,7 @@ fn clusters(vals: &[f64]) -> Vec<f64> {
     out
 }
 
-fn median(s: &[f64]) -> f64 {
+pub(crate) fn median(s: &[f64]) -> f64 {
     let mut v = s.to_vec();
     v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let n = v.len();
@@ -72,7 +72,7 @@ fn linfit(idx: &[f64], val: &[f64]) -> (f64, f64) {
 /// (pitch, intercept) fitting cluster centers on integer indices; the
 /// dominant clustered gap seeds indices so depopulated rows/columns keep
 /// their true indices (a centered exposed pad must not halve the seed).
-fn estimate_pitch(centers: &[f64]) -> Option<(f64, f64)> {
+pub(crate) fn estimate_pitch(centers: &[f64]) -> Option<(f64, f64)> {
     if centers.len() < 2 {
         return None;
     }
@@ -134,7 +134,7 @@ fn estimate_pitch(centers: &[f64]) -> Option<(f64, f64)> {
     Some(fit)
 }
 
-fn build(
+pub(crate) fn build(
     kind_pts: Vec<(PadPt, (i32, i32))>,
     origin: (f64, f64),
     pitch: (f64, f64),

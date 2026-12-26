@@ -2,6 +2,7 @@ use crate::crosstalk::CrosstalkField;
 use crate::geom::{
     dist_pt_obb, dist_pt_polygon_boundary, dist_pt_polygon_with_holes, point_in_polygon,
 };
+use crate::grid_snap::GridSpec;
 use crate::ir::{BoardIR, NetId, PadIR, PadShape};
 use rayon::prelude::*;
 
@@ -57,6 +58,15 @@ pub struct RoutingGrid {
     pub crosstalk: CrosstalkField,
 }
 
+pub(crate) fn max_cells(layers: usize) -> i64 {
+    match layers {
+        12.. => 2_400_000,
+        8.. => 2_100_000,
+        6.. => 1_800_000,
+        _ => 1_400_000,
+    }
+}
+
 #[inline]
 pub fn choose_grid_pitch_nm(board: &BoardIR, override_um: Option<u32>) -> i64 {
     if let Some(um) = override_um {
@@ -73,15 +83,7 @@ pub fn choose_grid_pitch_nm(board: &BoardIR, override_um: Option<u32>) -> i64 {
     let base = ((board.rules.min_track_width_nm + board.rules.min_clearance_nm) / 2)
         .clamp(min_pitch, 175_000);
     let mut pitch = base;
-    let max_cells: i64 = if l >= 12 {
-        2_400_000
-    } else if l >= 8 {
-        2_100_000
-    } else if l >= 6 {
-        1_800_000
-    } else {
-        1_400_000
-    };
+    let max_cells = max_cells(l as usize);
     while ((w / pitch) + 2) * ((h / pitch) + 2) * l > max_cells && pitch < 400_000 {
         pitch += 25_000;
     }
@@ -103,10 +105,25 @@ fn make_circle_stamp(radius_cells: i32) -> Vec<(i32, i32)> {
 
 impl RoutingGrid {
     pub fn build(board: &BoardIR, pitch_nm: i64) -> Self {
-        let origin_x_nm = board.bbox_nm.0;
-        let origin_y_nm = board.bbox_nm.1;
-        let width = (((board.bbox_nm.2 - board.bbox_nm.0) + pitch_nm - 1) / pitch_nm) as usize + 1;
-        let height = (((board.bbox_nm.3 - board.bbox_nm.1) + pitch_nm - 1) / pitch_nm) as usize + 1;
+        Self::build_at(
+            board,
+            GridSpec {
+                pitch_nm,
+                origin_nm: (board.bbox_nm.0, board.bbox_nm.1),
+            },
+        )
+    }
+
+    pub fn build_at(board: &BoardIR, spec: GridSpec) -> Self {
+        Self::build_spec(board, spec)
+    }
+
+    fn build_spec(board: &BoardIR, spec: GridSpec) -> Self {
+        let pitch_nm = spec.pitch_nm.max(1);
+        let origin_x_nm = spec.origin_nm.0;
+        let origin_y_nm = spec.origin_nm.1;
+        let width = (((board.bbox_nm.2 - origin_x_nm) + pitch_nm - 1) / pitch_nm) as usize + 1;
+        let height = (((board.bbox_nm.3 - origin_y_nm) + pitch_nm - 1) / pitch_nm) as usize + 1;
         let layers = board.num_layers();
         let plane_cells = width * height;
         let total_cells = plane_cells * layers;

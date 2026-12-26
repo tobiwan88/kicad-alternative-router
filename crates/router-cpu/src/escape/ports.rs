@@ -12,6 +12,7 @@ use crate::types::profile_index;
 use crate::types::TapPort;
 use drc_check::DrcEngine;
 use grid_core::package::detect_arrays;
+use grid_core::package::ArrayKind;
 use grid_core::package::PadArray;
 use grid_core::BoardIR;
 use grid_core::CompiledConstraints;
@@ -186,7 +187,10 @@ pub(crate) fn augment_tap_ports(
     if ctx.cfg.access == AccessMode::Off {
         return stats;
     }
-    let arrays = detect_arrays(ctx.board);
+    let arrays: Vec<PadArray> = detect_arrays(ctx.board)
+        .into_iter()
+        .filter(|a| a.kind != ArrayKind::Rows || ctx.cfg.rows)
+        .collect();
     stats.arrays = arrays.len();
     let mut slots: Vec<&PadIR> = Vec::new();
     let mut cands: Vec<Vec<Candidate>> = Vec::new();

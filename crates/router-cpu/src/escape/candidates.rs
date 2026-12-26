@@ -172,7 +172,7 @@ pub(crate) fn pad_candidates(
     }
     let (mut offsets, spacing) = match arr.kind {
         ArrayKind::Area => (area_offsets(arr.pitch_nm), AREA_SPACING_NM),
-        ArrayKind::Perimeter => (axial_offsets(pad), PERIMETER_SPACING_NM),
+        ArrayKind::Perimeter | ArrayKind::Rows => (axial_offsets(pad), PERIMETER_SPACING_NM),
     };
     offsets.sort_by_key(|o| (o.cost, quadrant(o.dx, o.dy), o.dx, o.dy));
 
