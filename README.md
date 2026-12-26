@@ -39,6 +39,8 @@ See the [next routing experiments](docs/wave6d-research.md) for paired escapes, 
 
 ## Benchmark snapshot
 
+[Wave 6D verification and controls](benchmarks/reports/wave6d.md) found 2/3 local and 0/13 external clean passes. The matched two-layer DSN control reached 2.72× with both routers clean. External Freerouting timeouts preclude a corpus speedup claim. The defaults increased thermal errors on one local board. Use `--p6-off` to compare against the earlier configuration.
+
 The published external benchmark v4 report describes four real-world boards measured on an Apple M4 with KiCad 10.0.7. The router completed all four boards in 34–94 seconds; the report also details DRC and completion gaps and the comparison methodology. See the [full benchmark report](benchmarks/reports/external_benchmark_v4.md) for measurements and caveats.
 
 ## Install and run
