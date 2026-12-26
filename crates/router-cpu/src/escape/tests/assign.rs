@@ -225,7 +225,7 @@ fn augment_ports(
     let grid = RoutingGrid::build(b, 125_000);
     let cfg = Phase6Config {
         access,
-        ..Default::default()
+        ..Phase6Config::off()
     };
     let stats = augment(b, &grid, constraints, &cfg, &mut ports);
     (ports, stats)

@@ -274,7 +274,7 @@ mod tests {
         Phase6Config {
             soft_probe: true,
             crossing_probe,
-            ..Default::default()
+            ..Phase6Config::off()
         }
     }
 
@@ -294,7 +294,7 @@ mod tests {
         }
         let phase6 = Phase6Config {
             soft_probe,
-            ..Default::default()
+            ..Phase6Config::off()
         };
         probe_board(b, &copper, fixed, phase6)
     }

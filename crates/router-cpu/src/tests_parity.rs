@@ -102,81 +102,41 @@ fn dense_parity_board() -> BoardIR {
 
 #[test]
 fn flags_off_parity() {
-    let board = parity_board();
-    let cfg = RouterConfig {
-        threads: 1,
-        portfolio_size: 1,
-        backend: BackendMode::Cpu,
-        phase6: Phase6Config::default(),
-        ..Default::default()
-    };
-    let res = route_board(&board, &cfg);
+    check_parity(
+        parity_board(),
+        Phase6Config::off(),
+        (32, 8, 0xc431_9fff_887e_9a2e, 0x0109_4eba_1b56_4184),
+    );
+}
 
-    let mut segs: Vec<(u32, usize, i64, i64, i64, i64, i64)> = res
-        .segments
-        .iter()
-        .map(|s| {
-            (
-                s.net_id,
-                s.layer_idx,
-                s.ax_nm,
-                s.ay_nm,
-                s.bx_nm,
-                s.by_nm,
-                s.width_nm,
-            )
-        })
-        .collect();
-    segs.sort_unstable();
-
-    let mut vias: Vec<(u32, i64, i64, i64, i64)> = res
-        .vias
-        .iter()
-        .map(|v| (v.net_id, v.x_nm, v.y_nm, v.diameter_nm, v.drill_nm))
-        .collect();
-    vias.sort_unstable();
-
-    let mut seg_hash = 0xcbf2_9ce4_8422_2325_u64;
-    for &(n, l, ax, ay, bx, by, w) in &segs {
-        for v in [
-            u64::from(n),
-            l as u64,
-            ax as u64,
-            ay as u64,
-            bx as u64,
-            by as u64,
-            w as u64,
-        ] {
-            seg_hash = fnv1a_step(seg_hash, v);
-        }
-    }
-
-    let mut via_hash = 0xcbf2_9ce4_8422_2325_u64;
-    for &(n, x, y, d, dr) in &vias {
-        for v in [u64::from(n), x as u64, y as u64, d as u64, dr as u64] {
-            via_hash = fnv1a_step(via_hash, v);
-        }
-    }
-
-    assert_eq!(segs.len(), 32);
-    assert_eq!(vias.len(), 8);
-    assert_eq!(seg_hash, 0xc431_9fff_887e_9a2e);
-    assert_eq!(via_hash, 0x0109_4eba_1b56_4184);
-    assert_eq!(res.metrics.internal_drc_violations, 0);
-    assert_eq!(res.metrics.unrouted_tasks, 0);
+#[test]
+fn default_phase6_parity() {
+    check_parity(
+        parity_board(),
+        Phase6Config::default(),
+        (32, 8, 0xc431_9fff_887e_9a2e, 0x0109_4eba_1b56_4184),
+    );
 }
 
 #[test]
 fn flags_off_parity_dense() {
-    let board = dense_parity_board();
+    check_parity(
+        dense_parity_board(),
+        Phase6Config::off(),
+        (83, 19, 0x4324_f8ef_b98f_ad51, 0x41bd_d10c_d7f4_19b8),
+    );
+}
+
+fn check_parity(board: BoardIR, phase6: Phase6Config, expected: (usize, usize, u64, u64)) {
     let cfg = RouterConfig {
         threads: 1,
         portfolio_size: 1,
         backend: BackendMode::Cpu,
-        phase6: Phase6Config::default(),
+        phase6,
         ..Default::default()
     };
     let res = route_board(&board, &cfg);
+
     let mut segs: Vec<(u32, usize, i64, i64, i64, i64, i64)> = res
         .segments
         .iter()
@@ -193,12 +153,14 @@ fn flags_off_parity_dense() {
         })
         .collect();
     segs.sort_unstable();
+
     let mut vias: Vec<(u32, i64, i64, i64, i64)> = res
         .vias
         .iter()
         .map(|v| (v.net_id, v.x_nm, v.y_nm, v.diameter_nm, v.drill_nm))
         .collect();
     vias.sort_unstable();
+
     let mut seg_hash = 0xcbf2_9ce4_8422_2325_u64;
     for &(n, l, ax, ay, bx, by, w) in &segs {
         for v in [
@@ -213,16 +175,15 @@ fn flags_off_parity_dense() {
             seg_hash = fnv1a_step(seg_hash, v);
         }
     }
+
     let mut via_hash = 0xcbf2_9ce4_8422_2325_u64;
     for &(n, x, y, d, dr) in &vias {
         for v in [u64::from(n), x as u64, y as u64, d as u64, dr as u64] {
             via_hash = fnv1a_step(via_hash, v);
         }
     }
-    assert_eq!(segs.len(), 83);
-    assert_eq!(vias.len(), 19);
-    assert_eq!(seg_hash, 0x4324_f8ef_b98f_ad51);
-    assert_eq!(via_hash, 0x41bd_d10c_d7f4_19b8);
+
+    assert_eq!((segs.len(), vias.len(), seg_hash, via_hash), expected);
     assert_eq!(res.metrics.internal_drc_violations, 0);
     assert_eq!(res.metrics.unrouted_tasks, 0);
 }

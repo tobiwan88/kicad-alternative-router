@@ -11,7 +11,7 @@ pub enum AccessMode {
     Assigned,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Phase6Config {
     pub access: AccessMode,
     pub reserve_cost: u32,
@@ -36,7 +36,61 @@ pub struct Phase6Config {
     pub window_v2: bool,
 }
 
+impl Default for Phase6Config {
+    fn default() -> Self {
+        Self {
+            access: AccessMode::Assigned,
+            reserve_cost: 300,
+            access_evict: false,
+            roi_stamp: true,
+            fixed_rounds: None,
+            rows: true,
+            grid_snap: true,
+            soft_probe: true,
+            spur_prune: true,
+            depart_layers: 0,
+            lanes: true,
+            site_shield: 40,
+            dru_hs: false,
+            fair_pass2: true,
+            crossing_probe: true,
+            hs_pairs: false,
+            tuning_delay: false,
+            plane_islands: true,
+            snap_tracks: true,
+            shove_depth: 3,
+            window_v2: true,
+        }
+    }
+}
+
 impl Phase6Config {
+    pub const fn off() -> Self {
+        Self {
+            access: AccessMode::Off,
+            reserve_cost: 0,
+            access_evict: false,
+            roi_stamp: false,
+            fixed_rounds: None,
+            rows: false,
+            grid_snap: false,
+            soft_probe: false,
+            spur_prune: false,
+            depart_layers: 0,
+            lanes: false,
+            site_shield: 0,
+            dru_hs: false,
+            fair_pass2: false,
+            crossing_probe: false,
+            hs_pairs: false,
+            tuning_delay: false,
+            plane_islands: false,
+            snap_tracks: false,
+            shove_depth: 0,
+            window_v2: false,
+        }
+    }
+
     pub fn clock_s(&self, t: Instant) -> f64 {
         if self.fixed_rounds.is_some() {
             0.0

@@ -10,6 +10,13 @@ use grid_core::{BoardIR, DelayTable, NetId, SegmentIR};
 
 const MIN_AMP_NM: i64 = 80_000;
 
+fn bump_width_nm(width_nm: i64, clr_nm: i64) -> i64 {
+    let req = width_nm + clr_nm;
+    // `hypot(0.75*bw, 0.25*bw) = 0.7906*bw` must clear `width + clr`
+    // between vertical legs and opposite chamfers in `chain_same_net_clear`.
+    (3 * width_nm).max(req * 13 / 10 + 10_000)
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum AmpFit {
     /// One proportional correction from a trial amplitude.
@@ -45,7 +52,7 @@ fn tunable_segments(
         .filter_map(|sid| {
             let s = drc.segs[sid].as_ref()?;
             let l = seg_len_nm(s);
-            let pitch = (3 * s.width_nm).max(s.width_nm + clr_nm + 20_000) as f64 * 2.5;
+            let pitch = bump_width_nm(s.width_nm, clr_nm) as f64 * 2.5;
             (s.net_id == nid && l >= pitch && is_tunable_layer(table, s.layer_idx))
                 .then_some((sid, l))
         })
@@ -87,7 +94,7 @@ fn best_meander(
 ) -> Option<(Vec<SegmentIR>, usize)> {
     let layer = t.seg.layer_idx;
     let deficit_nm = table.ps_to_nm(layer, t.deficit_ps) as f64;
-    let bw = (3 * t.seg.width_nm).max(t.seg.width_nm + t.clr_nm + 20_000);
+    let bw = bump_width_nm(t.seg.width_nm, t.clr_nm);
     let max_k =
         ((t.old_len / (bw as f64 + 2.0 * t.seg.width_nm as f64)).floor() as usize).clamp(1, 10);
     let mut best: Option<(f64, Vec<SegmentIR>)> = None;

@@ -202,7 +202,7 @@ fn lane_ports(b: &BoardIR, depart_layers: usize, lanes: bool) -> (Vec<Vec<TapPor
         access: AccessMode::Assigned,
         depart_layers,
         lanes,
-        ..Default::default()
+        ..Phase6Config::off()
     };
     let grid = RoutingGrid::build(b, 133_300);
     let mut ports = vec![vec![]; b.pads.len()];

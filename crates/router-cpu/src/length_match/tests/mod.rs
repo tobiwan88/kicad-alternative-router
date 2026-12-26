@@ -423,3 +423,49 @@ fn adjacent_meander_bumps_have_non_overlapping_baseline() {
         "adjacent chamfers must not cross: {baseline_xs:?}"
     );
 }
+
+#[test]
+fn tuned_fine_pitch_h616_ddr3_adds_meanders() {
+    let mut board = row_board(&[
+        (1, "DQ0", 14_000_000, 4_000_000, 0),
+        (2, "DQ1", 20_000_000, 10_000_000, 0),
+    ]);
+    board.rules.min_track_width_nm = 90_200;
+    board.rules.min_clearance_nm = 90_000;
+    for n in &mut board.nets {
+        n.width_nm = 90_200;
+        n.clearance_nm = 90_000;
+    }
+    let mut drc = DrcEngine::new(&board);
+    for (nid, x_end, y) in [
+        (1, 14_000_000i64, 4_000_000i64),
+        (2, 20_000_000, 10_000_000),
+    ] {
+        drc.add_segment(SegmentIR {
+            net_id: nid,
+            layer_idx: 0,
+            width_nm: 90_200,
+            ax_nm: 2_000_000,
+            ay_nm: y,
+            bx_nm: x_end,
+            by_nm: y,
+        });
+    }
+    let res = apply_length_matching_ps(
+        &board,
+        &mut drc,
+        &[CompiledLengthGroup {
+            name: "ddr3".into(),
+            net_ids: vec![1, 2],
+            target_nm: None,
+            max_skew_nm: 250_000,
+        }],
+        false,
+        true,
+    );
+    let g = &res[0];
+    let added: usize = g.nets.iter().map(|e| e.meanders_added).sum();
+    assert!(added > 0, "expected meanders added, got {g:?}");
+    assert!(g.achieved_skew_mm < 1.0, "expected skew < 1.0mm, got {g:?}");
+    assert!(drc.check_all().is_empty(), "meanders must stay DRC clean");
+}

@@ -411,7 +411,7 @@ fn t42_portfolio_measures_single_ended_copper_after_hops() {
         grid_pitch_um: Some(125),
         phase6: crate::Phase6Config {
             hs_pairs: true,
-            ..Default::default()
+            ..crate::Phase6Config::off()
         },
         ..Default::default()
     };

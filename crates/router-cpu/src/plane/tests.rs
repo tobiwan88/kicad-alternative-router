@@ -155,7 +155,7 @@ fn connector_starvation_reported_on_all_four_layers() {
         portfolio_size: 1,
         phase6: crate::Phase6Config {
             plane_islands: true,
-            ..Default::default()
+            ..crate::Phase6Config::off()
         },
         ..Default::default()
     };

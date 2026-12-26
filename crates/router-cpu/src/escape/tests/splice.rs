@@ -40,7 +40,7 @@ fn fixture() -> Fixture {
     let grid = RoutingGrid::build(&board, 125_000);
     let cfg = Phase6Config {
         access: AccessMode::Assigned,
-        ..Default::default()
+        ..Phase6Config::off()
     };
     let mut ports = vec![vec![]; board.pads.len()];
     let none = CompiledConstraints::empty(&board);
