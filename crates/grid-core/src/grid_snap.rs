@@ -3,7 +3,8 @@
 use crate::grid::max_cells;
 use crate::ir::BoardIR;
 use crate::package::{ArrayKind, PadArray};
-use std::collections::BTreeSet;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GridSpec {
     pub pitch_nm: i64,
@@ -126,8 +127,113 @@ fn within_cell_budget(board: &BoardIR, spec: GridSpec) -> bool {
         .is_some_and(|(_, _, total)| total <= max_cells(board.num_layers()) as usize)
 }
 
+fn candidate_pitches(areas: &[&PadArray], base_nm: i64) -> BTreeSet<i64> {
+    let hi = (base_nm as f64 * 1.2) as i64;
+    let mut candidates: BTreeSet<i64> = BTreeSet::new();
+    candidates.insert(base_nm);
+    for arr in areas {
+        for p in [arr.pitch_nm.0, arr.pitch_nm.1] {
+            if p <= 0 {
+                continue;
+            }
+            for k in 1..=(p / 100_000 + 1) {
+                let cand = (p as f64 / k as f64 / 100.0).round() as i64 * 100;
+                if (100_000..=hi).contains(&cand) {
+                    candidates.insert(cand);
+                }
+            }
+        }
+    }
+    candidates
+}
+
+fn required_pitch_nm(board: &BoardIR) -> i64 {
+    let mut counts: BTreeMap<i64, usize> = BTreeMap::new();
+    for net in &board.nets {
+        let req = net.width_nm + board.pair_clearance_nm(net.id, net.id);
+        if net.width_nm > 0 && req > 0 {
+            *counts.entry(req).or_insert(0) += 1;
+        }
+    }
+    if let Some((&req, _)) = counts
+        .iter()
+        .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+    {
+        return req;
+    }
+    board
+        .netclasses
+        .first()
+        .map_or(0, |c| c.width_nm + c.clearance_nm)
+        .max(board.rules.min_track_width_nm + board.rules.min_clearance_nm)
+        .max(1)
+}
+
+fn achieved_pitch_nm(req: i64, pitch: i64) -> i64 {
+    let p = pitch.max(1);
+    let k = req.checked_add(p - 1).unwrap_or(i64::MAX) / p;
+    k.checked_mul(p).unwrap_or(i64::MAX)
+}
+
 pub fn snap_grid_tracks(board: &BoardIR, base_nm: i64, arrays: &[PadArray]) -> GridSpec {
-    snap_grid(board, base_nm, arrays)
+    let areas: Vec<&PadArray> = arrays
+        .iter()
+        .filter(|a| a.kind == ArrayKind::Area)
+        .collect();
+    if areas.is_empty() || base_nm <= 0 {
+        return snap_grid(board, base_nm, arrays);
+    }
+    let fallback = GridSpec {
+        pitch_nm: base_nm,
+        origin_nm: (board.bbox_nm.0, board.bbox_nm.1),
+    };
+    let req = required_pitch_nm(board);
+    let mut candidates = candidate_pitches(&areas, base_nm);
+    let hi = (base_nm as f64 * 1.2) as i64;
+    for p in [133_300, 133_400, 125_000, 114_300, 100_000] {
+        if (100_000..=hi).contains(&p) {
+            candidates.insert(p);
+        }
+    }
+    let dominant = *areas
+        .iter()
+        .max_by_key(|a| a.pad_ids.len())
+        .unwrap_or(&areas[0]);
+    let (dxs, dys) = array_centers(board, dominant);
+    let mid_x = first_mid(&dxs, dominant.origin_nm.0);
+    let mid_y = first_mid(&dys, dominant.origin_nm.1);
+    type Key = (i64, Reverse<i64>, usize, Reverse<i64>);
+    let key_of = |spec: GridSpec| -> Option<Key> {
+        let total = checked_grid_dims(board, spec)?.2;
+        Some((
+            achieved_pitch_nm(req, spec.pitch_nm),
+            Reverse(score(board, &areas, spec)),
+            total,
+            Reverse(spec.pitch_nm),
+        ))
+    };
+    let baseline = key_of(fallback);
+    let mut best: Option<(Key, GridSpec)> = None;
+    for pitch in candidates {
+        let spec = GridSpec {
+            pitch_nm: pitch,
+            origin_nm: (
+                anchored(board.bbox_nm.0, mid_x, pitch),
+                anchored(board.bbox_nm.1, mid_y, pitch),
+            ),
+        };
+        if !within_cell_budget(board, spec) {
+            continue;
+        }
+        let Some(key) = key_of(spec) else { continue };
+        if best.as_ref().is_none_or(|(bk, _)| key < *bk) {
+            best = Some((key, spec));
+        }
+    }
+    match best {
+        Some((key, spec)) if baseline.is_none_or(|b| key < b) => spec,
+        _ => snap_grid(board, base_nm, arrays),
+    }
 }
 
 pub fn snap_grid(board: &BoardIR, base_nm: i64, arrays: &[PadArray]) -> GridSpec {
@@ -151,22 +257,7 @@ pub fn snap_grid(board: &BoardIR, base_nm: i64, arrays: &[PadArray]) -> GridSpec
     let mid_x = first_mid(&dxs, dominant.origin_nm.0);
     let mid_y = first_mid(&dys, dominant.origin_nm.1);
 
-    let hi = (base_nm as f64 * 1.2) as i64;
-    let mut candidates: BTreeSet<i64> = BTreeSet::new();
-    candidates.insert(base_nm);
-    for arr in &areas {
-        for p in [arr.pitch_nm.0, arr.pitch_nm.1] {
-            if p <= 0 {
-                continue;
-            }
-            for k in 1..=(p / 100_000 + 1) {
-                let cand = (p as f64 / k as f64 / 100.0).round() as i64 * 100;
-                if (100_000..=hi).contains(&cand) {
-                    candidates.insert(cand);
-                }
-            }
-        }
-    }
+    let candidates = candidate_pitches(&areas, base_nm);
 
     let baseline = score(board, &areas, fallback);
     let mut best: Option<(i64, GridSpec)> = None;
@@ -200,7 +291,7 @@ pub fn snap_grid(board: &BoardIR, base_nm: i64, arrays: &[PadArray]) -> GridSpec
 mod tests {
     use super::*;
     use crate::grid::choose_grid_pitch_nm;
-    use crate::ir::{DesignRules, LayerIR, PadIR, PadShape};
+    use crate::ir::{DesignRules, LayerIR, NetClassIR, PadIR, PadShape};
     use crate::package::detect_arrays;
     use dsn_ses_io::dsn::DsnViaDef;
     use std::collections::HashMap;
@@ -330,6 +421,47 @@ mod tests {
         let arrays = detect_arrays(&board);
         let base = choose_grid_pitch_nm(&board, None);
         let spec = snap_grid(&board, base, &arrays);
+        assert!(within_cell_budget(&board, spec), "{spec:?}");
+    }
+
+    #[test]
+    fn track_snap_prefers_tightest_achieved_pitch() {
+        let mut board = test_board();
+        let names: Vec<String> = (0..6)
+            .map(|i| match i {
+                0 => "F.Cu".into(),
+                5 => "B.Cu".into(),
+                _ => format!("In{i}.Cu"),
+            })
+            .collect();
+        board.layers = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| LayerIR {
+                index: i,
+                name: n.clone(),
+                is_power_plane: false,
+            })
+            .collect();
+        board.dominant_inner_plane_net = vec![None; 6];
+        board.stackup = crate::impedance::StackupIR::default_fr4(&names);
+        board.via_defs[0].layers = names;
+        board.rules.min_track_width_nm = 127_000;
+        board.rules.min_clearance_nm = 127_000;
+        board.netclasses = vec![NetClassIR {
+            id: 0,
+            name: "Default".into(),
+            width_nm: 127_000,
+            clearance_nm: 127_000,
+            via_def_idx: 0,
+        }];
+        let arrays = detect_arrays(&board);
+        assert_eq!(required_pitch_nm(&board), 254_000);
+        let spec = snap_grid_tracks(&board, 125_000, &arrays);
+        assert!(
+            (133_300..=133_400).contains(&spec.pitch_nm),
+            "expected ~133300 over 114300/125000, got {spec:?}"
+        );
         assert!(within_cell_budget(&board, spec), "{spec:?}");
     }
 }
