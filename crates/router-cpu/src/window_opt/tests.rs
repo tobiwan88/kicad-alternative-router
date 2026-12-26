@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(target_os = "macos")]
 use crate::tasks::build_tap_ports;
 use drc_check::DrcEngine;
 use dsn_ses_io::dsn::DsnViaDef;
