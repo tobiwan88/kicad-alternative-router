@@ -14,6 +14,7 @@ use drc_check::DrcEngine;
 use grid_core::geom::point_in_polygon;
 use grid_core::{BoardIR, CompiledConstraints, NetId, RoutingGrid, SegmentIR, ViaIR};
 use std::collections::HashSet;
+#[cfg(test)]
 use std::time::Instant;
 pub(crate) fn goal_cell_idxs(
     grid: &RoutingGrid,
@@ -319,6 +320,7 @@ fn remove_geometry(drc: &mut DrcEngine, seg: &SegmentIR) -> bool {
     drc.remove_segment(sid);
     true
 }
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn try_foreign_reroute(
     board: &BoardIR,
@@ -342,6 +344,7 @@ pub(crate) fn try_foreign_reroute(
         allow_via_in_pad,
         t0,
         max_elapsed_ms,
+        window_v2: None,
     };
     try_foreign_reroute_stats(ctx, drc, hot, scratch, best_score, &mut stats)
 }
@@ -361,6 +364,7 @@ pub(crate) fn try_foreign_reroute_stats(
         allow_via_in_pad,
         t0,
         max_elapsed_ms,
+        ..
     } = ctx;
     let cands = candidates(board, grid, drc, hot, constraints);
     if cands.is_empty() {
@@ -452,9 +456,24 @@ pub(crate) fn try_foreign_reroute_stats(
             }
         }
         if ok {
-            let cand = evaluate_board_oracle(board, drc, constraints);
-            if cand.is_strictly_better(best_score) {
-                *best_score = cand;
+            let accepted = if let Some(cache) = ctx.window_v2 {
+                cache.accept(
+                    board,
+                    drc,
+                    originals.iter().map(|s| s.net_id).collect(),
+                    None,
+                    best_score,
+                )
+            } else {
+                let cand = evaluate_board_oracle(board, drc, constraints);
+                if cand.is_strictly_better(best_score) {
+                    *best_score = cand;
+                    true
+                } else {
+                    false
+                }
+            };
+            if accepted {
                 return true;
             }
             stats.rejects.oracle_rejected += 1;

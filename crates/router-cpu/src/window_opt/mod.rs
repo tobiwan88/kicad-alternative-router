@@ -1,16 +1,19 @@
-#![allow(dead_code)]
+mod bridge;
 pub(crate) mod candidates;
+mod crossing;
+#[cfg(test)]
+mod fixtures;
 pub(crate) mod foreign;
+mod legacy_raster;
 pub(crate) mod metal_dispatch;
 pub(crate) mod open_ripup;
 pub(crate) mod oracle;
+mod raster;
+mod v2;
 
-#[allow(unused_imports)]
+use candidates::discover_hot_windows;
 pub use candidates::FocusWindow;
-#[allow(unused_imports)]
-use candidates::{discover_hot_windows, HotWindow};
-#[allow(unused_imports)]
-use metal_dispatch::{build_window_batch, optimize_hot_window};
+use metal_dispatch::optimize_hot_window;
 pub use oracle::{evaluate_board_oracle, OracleScore};
 
 use crate::types::{AStarScratch, TapPort};
@@ -25,6 +28,7 @@ pub struct WindowOptConfig {
     pub max_windows: usize,
     pub max_elapsed_ms: u64,
     pub allow_via_in_pad: bool,
+    pub window_v2: bool,
 }
 
 impl Default for WindowOptConfig {
@@ -33,6 +37,7 @@ impl Default for WindowOptConfig {
             max_windows: 12,
             max_elapsed_ms: 1800,
             allow_via_in_pad: false,
+            window_v2: false,
         }
     }
 }
@@ -92,6 +97,7 @@ pub(crate) struct WindowCtx<'a> {
     pub tap_ports: &'a [Vec<TapPort>],
     pub constraints: &'a CompiledConstraints,
     pub allow_via_in_pad: bool,
+    pub window_v2: Option<&'a oracle::WindowOracle>,
     pub t0: Instant,
     pub max_elapsed_ms: u64,
 }
@@ -126,12 +132,16 @@ pub(crate) fn run_window_optimizer(
     let mut best = before;
     let mut scratch = AStarScratch::new(grid.total_cells(), grid.width * grid.height);
     let mut metal_backend = metal_backend;
+    let cache = config
+        .window_v2
+        .then(|| oracle::WindowOracle::new(board, drc));
     let ctx = WindowCtx {
         board,
         grid,
         tap_ports,
         constraints,
         allow_via_in_pad: config.allow_via_in_pad,
+        window_v2: cache.as_ref(),
         t0: start,
         max_elapsed_ms: config.max_elapsed_ms,
     };
@@ -161,5 +171,7 @@ pub(crate) fn run_window_optimizer(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_v2;
 #[cfg(test)]
 mod tests_w5;

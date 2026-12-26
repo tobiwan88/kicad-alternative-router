@@ -111,6 +111,7 @@ pub(crate) fn run_window_opt(args: WindowOptArgs<'_, '_>) -> WindowOptOut {
     }
     let t_wo = Instant::now();
     let wo_config = crate::window_opt::WindowOptConfig {
+        window_v2: cfg.phase6.window_v2,
         max_windows: if task_count >= 400 { 24 } else { 12 },
         max_elapsed_ms: if task_count >= 400 { 5000 } else { 1800 },
         allow_via_in_pad: cfg.allow_via_in_pad,

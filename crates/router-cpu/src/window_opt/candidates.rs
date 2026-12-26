@@ -60,22 +60,6 @@ fn mk(
         roi_cells: roi,
     }
 }
-fn pad_bbox(board: &BoardIR, ids: &[usize]) -> (i64, i64, i64, i64) {
-    let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
-    for &i in ids {
-        if let Some(p) = board.pads.get(i) {
-            x0 = x0.min(p.x_nm);
-            y0 = y0.min(p.y_nm);
-            x1 = x1.max(p.x_nm);
-            y1 = y1.max(p.y_nm);
-        }
-    }
-    if x0 == i64::MAX {
-        board.bbox_nm
-    } else {
-        (x0, y0, x1, y1)
-    }
-}
 fn split_pads(board: &BoardIR, nid: NetId) -> (Vec<usize>, Vec<usize>) {
     let pads: Vec<usize> = board
         .nets

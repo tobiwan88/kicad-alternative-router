@@ -102,6 +102,17 @@ pub fn evaluate_board_oracle(
         let comps = net_pad_components(board, drc, net.id);
         open_components += comps.len().saturating_sub(1);
     }
+    let mut score = local_score(board, &segs, &vias, open_components);
+    score.hard_drc = hard_drc;
+    score.thermal_spoke_risk = compute_thermal_and_split_risk(board, &segs, &vias);
+    score
+}
+fn local_score(
+    board: &BoardIR,
+    segs: &[SegmentIR],
+    vias: &[ViaIR],
+    open_components: usize,
+) -> OracleScore {
     let signal_vias = vias
         .iter()
         .filter(|v| {
@@ -114,16 +125,115 @@ pub fn evaluate_board_oracle(
         })
         .count();
     OracleScore {
-        hard_drc,
+        hard_drc: 0,
         open_components,
-        thermal_spoke_risk: compute_thermal_and_split_risk(board, &segs, &vias),
-        inner_plane_cuts_um: inner_plane_cuts_um(board, &segs),
+        thermal_spoke_risk: 0,
+        inner_plane_cuts_um: inner_plane_cuts_um(board, segs),
         small_smd_vip: vias
             .iter()
             .filter(|v| is_via_in_smd_pad(board, v.x_nm, v.y_nm, v.diameter_nm))
             .count(),
-        acute_corners: acute_corners(&segs),
+        acute_corners: acute_corners(segs),
         signal_vias,
         total_wl_um: segs.iter().map(seg_len_um).sum(),
+    }
+}
+
+use crate::geometry::connectivity::{ContactMode, NetPartition};
+use std::{cell::RefCell, collections::HashSet};
+
+struct NetScore {
+    exact: NetPartition,
+    score: OracleScore,
+}
+impl NetScore {
+    fn new(board: &BoardIR, drc: &DrcEngine, id: NetId) -> Self {
+        let segs: Vec<_> = drc
+            .segs
+            .iter()
+            .flatten()
+            .filter(|s| s.net_id == id)
+            .cloned()
+            .collect();
+        let vias: Vec<_> = drc
+            .vias
+            .iter()
+            .flatten()
+            .filter(|v| v.net_id == id)
+            .cloned()
+            .collect();
+        // Keep the public oracle's connectivity metric independent of the exact safety gate.
+        let open = net_pad_components(board, drc, id).len().saturating_sub(1);
+        Self {
+            exact: NetPartition::of(board, drc, id, ContactMode::Exact),
+            score: local_score(board, &segs, &vias, open),
+        }
+    }
+}
+
+pub(crate) struct WindowOracle(RefCell<HashMap<NetId, NetScore>>);
+impl WindowOracle {
+    pub fn new(board: &BoardIR, drc: &DrcEngine) -> Self {
+        Self(RefCell::new(
+            board
+                .nets
+                .iter()
+                .map(|n| (n.id, NetScore::new(board, drc, n.id)))
+                .collect(),
+        ))
+    }
+
+    pub fn accept(
+        &self,
+        board: &BoardIR,
+        drc: &mut DrcEngine,
+        touched: HashSet<NetId>,
+        hot: Option<NetId>,
+        best: &mut OracleScore,
+    ) -> bool {
+        let mut cache = self.0.borrow_mut();
+        let mut score = *best;
+        let mut updates = Vec::new();
+        for id in touched {
+            let Some(old) = cache.get(&id) else {
+                return false;
+            };
+            let new = NetScore::new(board, drc, id);
+            if !new.exact.preserves(&old.exact)
+                || (Some(id) == hot && new.exact.len() >= old.exact.len())
+            {
+                return false;
+            }
+            macro_rules! replace {
+                ($($field:ident),*) => {
+                    $(score.$field = score.$field - old.score.$field + new.score.$field;)*
+                };
+            }
+            replace!(
+                open_components,
+                inner_plane_cuts_um,
+                small_smd_vip,
+                acute_corners,
+                signal_vias,
+                total_wl_um
+            );
+            updates.push((id, new));
+        }
+        // Thermal spokes and DRC depend on interactions between different nets.
+        score.hard_drc = drc.check_all().len();
+        let segs: Vec<_> = drc.segs.iter().flatten().cloned().collect();
+        let vias: Vec<_> = drc.vias.iter().flatten().cloned().collect();
+        score.thermal_spoke_risk = compute_thermal_and_split_risk(board, &segs, &vias);
+        #[cfg(test)]
+        assert_eq!(
+            score,
+            evaluate_board_oracle(board, drc, &CompiledConstraints::empty(board))
+        );
+        if !score.is_strictly_better(best) {
+            return false;
+        }
+        cache.extend(updates);
+        *best = score;
+        true
     }
 }
