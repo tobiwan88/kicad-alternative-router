@@ -17,6 +17,7 @@ pub(crate) type Roi = (usize, usize, usize, usize);
 pub(crate) fn tap_cells(tap_ports: &[Vec<TapPort>], ids: &[usize]) -> Vec<(usize, usize, usize)> {
     ids.iter()
         .flat_map(|&pid| tap_ports.get(pid).cloned().unwrap_or_default())
+        .filter(|p| p.access.is_none())
         .map(|p| (p.gx, p.gy, p.layer))
         .collect()
 }

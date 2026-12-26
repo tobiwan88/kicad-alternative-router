@@ -1,5 +1,6 @@
 use super::route_attempt;
 use super::Ctx;
+use crate::phase6::AccessMode;
 use crate::pipeline::ripup::find_blocking_tasks;
 use crate::pipeline::ripup::BlockerProbe;
 use crate::search::smd_pen_for_round;
@@ -176,10 +177,13 @@ pub(crate) fn run_pass2(
             continue;
         }
 
-        if ctx.cfg.phase6.access_evict && either_pad_bare(ctx, tid) {
-            ctx.p6_stats.evict_tried += 1;
+        if ctx.cfg.phase6.access_evict
+            && ctx.cfg.phase6.access != AccessMode::Off
+            && either_pad_bare(ctx, tid)
+        {
             let evict = min_access_blockers(ctx.drc, state, ctx.tasks, ctx.tap_ports, tid, 2);
             if let Some(blockers) = evict {
+                ctx.p6_stats.evict_tried += 1;
                 if try_txn(
                     ctx,
                     state,

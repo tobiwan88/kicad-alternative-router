@@ -6,9 +6,12 @@ use grid_core::RoutingGrid;
 use grid_core::SegmentIR;
 use grid_core::ViaIR;
 
+pub(crate) const MAX_CROSSTALK_RADIUS: i32 = 5;
+
 #[inline]
 fn crosstalk_radius(grid: &RoutingGrid, width_nm: i64) -> i32 {
-    (((3 * width_nm + grid.pitch_nm - 1) / grid.pitch_nm).clamp(2, 5)) as i32
+    (((3 * width_nm + grid.pitch_nm - 1) / grid.pitch_nm).clamp(2, i64::from(MAX_CROSSTALK_RADIUS)))
+        as i32
 }
 
 #[inline]
@@ -133,21 +136,6 @@ pub(crate) fn stamp_segs_crosstalk(
         let w = segment_crosstalk_weight(board, constraints, seg);
         stamp_segment_crosstalk(grid, seg, w, add);
     }
-}
-
-pub(crate) fn stamp_drc_segs_crosstalk(
-    grid: &mut RoutingGrid,
-    board: &BoardIR,
-    constraints: &CompiledConstraints,
-    drc: &drc_check::DrcEngine,
-    seg_ids: &[usize],
-    add: bool,
-) {
-    let segs: Vec<SegmentIR> = seg_ids
-        .iter()
-        .filter_map(|&sid| drc.segs.get(sid).and_then(|o| o.clone()))
-        .collect();
-    stamp_segs_crosstalk(grid, board, constraints, &segs, add);
 }
 
 #[inline]

@@ -1,3 +1,4 @@
+#[cfg(test)]
 use super::graph::net_pad_components;
 use crate::types::Dsu;
 use drc_check::DrcEngine;
@@ -9,8 +10,8 @@ use std::collections::HashMap;
 const EXACT_TOL_NM: f64 = 1_000.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub(crate) enum ContactMode {
+    #[cfg(test)]
     Legacy,
     Exact,
 }
@@ -29,6 +30,7 @@ impl NetPartition {
 
     pub(crate) fn of(board: &BoardIR, drc: &DrcEngine, net: NetId, mode: ContactMode) -> Self {
         match mode {
+            #[cfg(test)]
             ContactMode::Legacy => Self::new(net_pad_components(board, drc, net)),
             ContactMode::Exact => Self::new(exact_groups(board, drc, net)),
         }
@@ -57,12 +59,11 @@ impl NetPartition {
         self.groups.len()
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.groups.is_empty()
     }
 
-    #[allow(dead_code)]
     pub(crate) fn groups(&self) -> &[Vec<usize>] {
         &self.groups
     }

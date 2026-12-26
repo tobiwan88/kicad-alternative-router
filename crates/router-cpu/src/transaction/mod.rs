@@ -5,6 +5,7 @@ pub(crate) use evict::min_access_blockers;
 pub(crate) use owners::{owners_of, OwnerSet};
 
 use crate::pipeline::halos::stamp_segs_crosstalk;
+use crate::pipeline::halos::MAX_CROSSTALK_RADIUS;
 use crate::types::CommittedTask;
 use crate::types::GridPath;
 use drc_check::edit::DrcTxn;
@@ -124,7 +125,7 @@ impl<'t, 'b> RouteTxn<'t, 'b> {
         if !self.enable_crosstalk_halo {
             return;
         }
-        const RAD: usize = 5;
+        const RAD: usize = MAX_CROSSTALK_RADIUS as usize;
         let f = &self.grid.crosstalk;
         let (w, h, layers) = (f.width, f.height, f.layers);
         if w == 0 || h == 0 || layers == 0 {

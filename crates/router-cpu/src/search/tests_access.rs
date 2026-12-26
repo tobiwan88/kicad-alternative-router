@@ -3,6 +3,9 @@ use super::{astar_hard_blocked, astar_pathfinder, HardBlockedOpts};
 use crate::escape::{port_cost, AccessGeom, AccessPort};
 use crate::geometry::connectivity::{ContactMode, NetPartition};
 use crate::geometry::{commit_geometry, path_to_geometry};
+use crate::pipeline::ripup::{
+    access_landings, route_task_drc_clean_seeded, seg_matches, stamp_committed_into_dyn,
+};
 use crate::types::{AStarScratch, GridPath, RouteTask, TapPort, TaskGoal};
 use drc_check::DrcEngine;
 use dsn_ses_io::parse_dsn;
@@ -317,4 +320,63 @@ fn plane_drop_prefers_free_live_access() {
         }
         assert!(f.search(engine, &[]).is_some_and(|p| p != direct));
     }
+}
+
+#[test]
+fn merged_collinear_access_stub_maps_to_dead_access() {
+    let mut f = fixture();
+    f.ports[0] = vec![f.access(0, SITE)];
+    let ap_seg = f.ports[0][0].access.as_deref().unwrap().geom.segs[0].clone();
+    let (dx, dy) = (ap_seg.bx_nm - ap_seg.ax_nm, ap_seg.by_nm - ap_seg.ay_nm);
+    let merged = SegmentIR {
+        ax_nm: ap_seg.ax_nm - dx / 4,
+        ay_nm: ap_seg.ay_nm - dy / 4,
+        bx_nm: ap_seg.bx_nm + dx / 2,
+        by_nm: ap_seg.by_nm + dy / 2,
+        ..ap_seg.clone()
+    };
+    assert!(seg_matches(&merged, &ap_seg));
+    assert_eq!(
+        access_landings(&f.grid, &f.task, &f.ports, Some(&merged), None),
+        vec![f.cell(&f.ports[0][0])]
+    );
+    let other_layer = SegmentIR {
+        layer_idx: INNER,
+        ..merged
+    };
+    assert!(access_landings(&f.grid, &f.task, &f.ports, Some(&other_layer), None).is_empty());
+}
+
+#[test]
+fn via_budget_rejection_marks_access_landing_dead() {
+    let mut f = fixture();
+    f.ports = vec![vec![f.access(0, SITE)], vec![f.access(1, MIRRORED)]];
+    let dst_cell = f.cell(&f.ports[1][0]);
+    let constraints = CompiledConstraints::empty(&f.board);
+    let mut drc = DrcEngine::new(&f.board);
+    stamp_committed_into_dyn(&f.grid, &f.board, &drc, &f.task, &mut f.sc, 0);
+    let res = route_task_drc_clean_seeded(
+        &f.board,
+        &f.grid,
+        &mut drc,
+        &f.task,
+        &f.ports,
+        &mut f.sc,
+        &constraints,
+        VIA_COST,
+        4,
+        0,
+        0,
+        None,
+        0,
+        false,
+        &[],
+        Some(1),
+        false,
+    );
+    assert!(res.is_none(), "two access vias exceed the budget of one");
+    assert!(
+        f.sc.dead_access.contains(&dst_cell),
+        "budget rejection marks the dst access landing dead"
+    );
 }

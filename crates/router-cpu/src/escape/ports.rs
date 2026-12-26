@@ -64,6 +64,7 @@ impl AugmentCtx<'_> {
         via: &ViaIR,
         layer: usize,
         taken: &HashSet<(usize, usize, usize)>,
+        plain_cols: &HashSet<(usize, usize)>,
     ) -> Option<(usize, usize, Option<SegmentIR>)> {
         let grid = self.grid;
         let owner = &grid.profile_pad_owner[profile_index(grid, via.net_id)];
@@ -80,6 +81,7 @@ impl AugmentCtx<'_> {
         cells.into_iter().find_map(|(d2, y, x)| {
             let own = owner[grid.cell_idx(x, y, layer)];
             if taken.contains(&(x, y, layer))
+                || plain_cols.contains(&(x, y))
                 || grid.is_blocked(x, y, layer)
                 || (own != 0 && own != via.net_id)
             {
@@ -111,6 +113,7 @@ impl AugmentCtx<'_> {
         pad: &PadIR,
         cands: &[Candidate],
         winner: Option<usize>,
+        plain_cols: &HashSet<(usize, usize)>,
     ) -> Vec<TapPort> {
         let surcharge = match self.cfg.access {
             AccessMode::Assigned => self.via_dist_nm(),
@@ -128,7 +131,8 @@ impl AugmentCtx<'_> {
                 if !self.layer_usable(&geom.via, layer) {
                     continue;
                 }
-                let Some((gx, gy, stub)) = self.landing(drc, &geom.via, layer, &taken) else {
+                let Some((gx, gy, stub)) = self.landing(drc, &geom.via, layer, &taken, plain_cols)
+                else {
                     continue;
                 };
                 taken.insert((gx, gy, layer));
@@ -209,11 +213,35 @@ pub(crate) fn augment_tap_ports(
     } else {
         vec![None; cands.len()]
     };
-    for ((pad, pad_cands), winner) in slots.iter().zip(&cands).zip(winners) {
+    let mut added_by_slot: Vec<Vec<TapPort>> = Vec::with_capacity(slots.len());
+    for ((pad, pad_cands), winner) in slots.iter().zip(&cands).zip(&winners) {
+        if !ctx.wants_access(pad) {
+            added_by_slot.push(Vec::new());
+            continue;
+        }
+        let plain_cols: HashSet<(usize, usize)> = ports[pad.id]
+            .iter()
+            .filter(|p| p.access.is_none())
+            .map(|p| (p.gx, p.gy))
+            .collect();
+        added_by_slot.push(ctx.access_ports(drc, pad, pad_cands, *winner, &plain_cols));
+    }
+    let has_winner = |ports: &[TapPort]| {
+        ports
+            .iter()
+            .any(|p| p.access.as_ref().is_some_and(|a| a.assigned))
+    };
+    for &[a, b] in &groups {
+        if !(has_winner(&added_by_slot[a]) && has_winner(&added_by_slot[b])) {
+            for slot in [a, b] {
+                added_by_slot[slot].retain(|p| !p.access.as_ref().is_some_and(|ac| ac.assigned));
+            }
+        }
+    }
+    for (pad, added) in slots.iter().zip(added_by_slot) {
         if !ctx.wants_access(pad) {
             continue;
         }
-        let added = ctx.access_ports(drc, pad, pad_cands, winner);
         let has_winner = added
             .iter()
             .any(|p| p.access.as_ref().is_some_and(|a| a.assigned));

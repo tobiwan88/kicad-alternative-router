@@ -156,7 +156,7 @@ pub(crate) fn route_task_drc_clean(
     )
 }
 
-fn seg_matches(a: &SegmentIR, b: &SegmentIR) -> bool {
+pub(crate) fn seg_matches(a: &SegmentIR, b: &SegmentIR) -> bool {
     let close =
         |x1: i64, y1: i64, x2: i64, y2: i64| ((x1 - x2) as f64).hypot((y1 - y2) as f64) <= 1_000.0;
     a.net_id == b.net_id
@@ -164,10 +164,12 @@ fn seg_matches(a: &SegmentIR, b: &SegmentIR) -> bool {
         && ((close(a.ax_nm, a.ay_nm, b.ax_nm, b.ay_nm)
             && close(a.bx_nm, a.by_nm, b.bx_nm, b.by_nm))
             || (close(a.ax_nm, a.ay_nm, b.bx_nm, b.by_nm)
-                && close(a.bx_nm, a.by_nm, b.ax_nm, b.ay_nm)))
+                && close(a.bx_nm, a.by_nm, b.ax_nm, b.ay_nm))
+            || (dist_pt_seg(b.ax_nm, b.ay_nm, a.ax_nm, a.ay_nm, a.bx_nm, a.by_nm) <= 2_000.0
+                && dist_pt_seg(b.bx_nm, b.by_nm, a.ax_nm, a.ay_nm, a.bx_nm, a.by_nm) <= 2_000.0))
 }
 
-fn access_landings(
+pub(crate) fn access_landings(
     grid: &RoutingGrid,
     task: &RouteTask,
     tap_ports: &[Vec<TapPort>],
@@ -224,6 +226,21 @@ pub(crate) fn route_task_drc_clean_seeded(
     remaining_vias: Option<usize>,
     enable_crosstalk_halo: bool,
 ) -> Option<RoutedGeometry> {
+    let goal_pad = match task.goal {
+        TaskGoal::Pad(d) => Some(d),
+        TaskGoal::PlaneDrop { .. } => None,
+    };
+    let has_access = [Some(task.src_pad_id), goal_pad]
+        .into_iter()
+        .flatten()
+        .any(|pid| {
+            tap_ports
+                .get(pid)
+                .is_some_and(|ps| ps.iter().any(|p| p.access.is_some()))
+        });
+    if has_access {
+        crate::escape::mark_dead_access(grid, drc, task, tap_ports, scratch);
+    }
     let bgen = scratch.next_ban_gen();
     let dgen = scratch.dyn_gen;
     let slack = if matches!(task.goal, TaskGoal::PlaneDrop { .. }) {
@@ -289,12 +306,12 @@ pub(crate) fn route_task_drc_clean_seeded(
                     break;
                 }
             }
-            let mut bad_via_is_legal = false;
+            let mut bad_via_failed_drc = false;
             if bad_seg_idx.is_none() {
                 for (i, v) in vias.iter().enumerate() {
                     if !drc.is_via_legal(v, None) {
                         bad_via_idx = Some(i);
-                        bad_via_is_legal = true;
+                        bad_via_failed_drc = true;
                         break;
                     }
                 }
@@ -310,15 +327,15 @@ pub(crate) fn route_task_drc_clean_seeded(
             }
             if let Some(vi) = bad_via_idx {
                 let v = &vias[vi];
-                let landings = if bad_via_is_legal {
-                    access_landings(grid, task, tap_ports, None, Some(v))
-                } else {
-                    Vec::new()
-                };
+                let landings = access_landings(grid, task, tap_ports, None, Some(v));
                 if landings.is_empty() {
                     let (cx, cy) = grid.nm_to_cell_clamped(v.x_nm, v.y_nm);
                     scratch.ban_via_stamp[grid.col_idx(cx, cy)] = bgen;
                 } else {
+                    if !bad_via_failed_drc {
+                        let (cx, cy) = grid.nm_to_cell_clamped(v.x_nm, v.y_nm);
+                        scratch.ban_via_stamp[grid.col_idx(cx, cy)] = bgen;
+                    }
                     scratch.dead_access.extend(landings);
                 }
             } else if let Some(si) = bad_seg_idx {
@@ -413,20 +430,5 @@ pub(crate) fn stamp_xtalk(
 ) {
     if on {
         super::halos::stamp_segs_crosstalk(g, b, c, segs, add);
-    }
-}
-
-#[allow(dead_code)]
-pub(crate) fn stamp_xtalk_ids(
-    g: &mut RoutingGrid,
-    b: &BoardIR,
-    c: &CompiledConstraints,
-    on: bool,
-    drc: &DrcEngine,
-    ids: &[usize],
-    add: bool,
-) {
-    if on {
-        super::halos::stamp_drc_segs_crosstalk(g, b, c, drc, ids, add);
     }
 }
