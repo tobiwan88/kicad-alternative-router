@@ -1294,6 +1294,7 @@ impl MetalBackend {
     pub fn new() -> Result<Self, MetalError> {
         Err(MetalError::UnsupportedPlatform)
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn run_packed_fields(
         &mut self,
         w: usize,
@@ -1334,7 +1335,7 @@ impl MetalBackend {
         _pres_fac: f32,
         _via_cost: u32,
         _plane_layer_mult: u32,
-    ) -> Result<Vec<Option<Vec<(usize, usize, usize)>>>, MetalError> {
+    ) -> Result<BatchPaths, MetalError> {
         Err(MetalError::UnsupportedPlatform)
     }
     pub fn solve_local_window_batch(

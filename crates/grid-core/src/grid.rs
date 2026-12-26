@@ -65,15 +65,20 @@ pub fn choose_grid_pitch_nm(board: &BoardIR, override_um: Option<u32>) -> i64 {
     let w = (board.bbox_nm.2 - board.bbox_nm.0).max(1);
     let h = (board.bbox_nm.3 - board.bbox_nm.1).max(1);
     let l = board.num_layers() as i64;
+    let min_pitch = if board.pads.len() > 1_200 {
+        125_000
+    } else {
+        100_000
+    };
     let base = ((board.rules.min_track_width_nm + board.rules.min_clearance_nm) / 2)
-        .clamp(100_000, 175_000);
+        .clamp(min_pitch, 175_000);
     let mut pitch = base;
     let max_cells: i64 = if l >= 12 {
-        4_000_000
+        2_400_000
     } else if l >= 8 {
-        3_200_000
+        2_100_000
     } else if l >= 6 {
-        2_200_000
+        1_800_000
     } else {
         1_400_000
     };
@@ -1267,5 +1272,26 @@ mod tests {
         let pitch = choose_grid_pitch_nm(&board, None);
         let cells = ((100_000_000 / pitch) + 2) * ((100_000_000 / pitch) + 2) * 12;
         assert!(cells <= 4_000_000, "pitch {pitch} cells {cells}");
+    }
+
+    #[test]
+    fn choose_grid_pitch_uses_125um_floor_on_mega_board_within_cell_budget() {
+        let pads: Vec<PadIR> = (0..1_201)
+            .map(|i| pad(i, 1_000_000, 1_000_000, 200_000, 200_000, false))
+            .collect();
+        let mut board = make_board(14, pads, Vec::new());
+        board.rules.min_track_width_nm = 100_000;
+        board.rules.min_clearance_nm = 100_000;
+        board.outline_nm = vec![
+            (0, 0),
+            (55_000_000, 0),
+            (55_000_000, 40_000_000),
+            (0, 40_000_000),
+        ];
+        board.bbox_nm = (0, 0, 55_000_000, 40_000_000);
+        let pitch = choose_grid_pitch_nm(&board, None);
+        assert_eq!(pitch, 125_000);
+        let cells = ((55_000_000 / pitch) + 2) * ((40_000_000 / pitch) + 2) * 14;
+        assert!(cells <= 2_400_000, "pitch {pitch} cells {cells}");
     }
 }

@@ -209,17 +209,31 @@ pub(crate) fn final_connectivity_rescue(
     via_cost: u32,
     scratch: &mut AStarScratch,
 ) -> usize {
+    let t_rescue = std::time::Instant::now();
+    let rescue_budget_s = if board.pads.len() >= 1_200 {
+        15.0
+    } else {
+        10.0
+    };
+    let fast_rescue = board.pads.len() >= 1_000;
+    let max_pairs = if fast_rescue { 3 } else { 8 };
     let mut bridges = 0usize;
     if board.via_defs.is_empty() {
         return 0;
     }
     let net_ids: Vec<NetId> = board.nets.iter().map(|n| n.id).collect();
     for net_id in net_ids {
+        if t_rescue.elapsed().as_secs_f64() > rescue_budget_s {
+            break;
+        }
         let net = board.net(net_id);
         if net.pad_ids.len() < 2 {
             continue;
         }
         for _attempt in 0..32 {
+            if t_rescue.elapsed().as_secs_f64() > rescue_budget_s {
+                break;
+            }
             let comps = net_pad_components(board, drc, net_id);
             if comps.len() < 2 {
                 break;
@@ -277,7 +291,10 @@ pub(crate) fn final_connectivity_rescue(
             }
             pairs.sort_unstable();
             let mut bridged = false;
-            for &(dist, pa, pb) in pairs.iter().take(8) {
+            for &(dist, pa, pb) in pairs.iter().take(max_pairs) {
+                if t_rescue.elapsed().as_secs_f64() > rescue_budget_s {
+                    break;
+                }
                 let vd_idx = net.via_def_idx.min(board.via_defs.len() - 1);
                 let vd = &board.via_defs[vd_idx];
                 let a = &board.pads[pa];
@@ -317,7 +334,7 @@ pub(crate) fn final_connectivity_rescue(
                     0,
                     None,
                     180,
-                    false,
+                    fast_rescue,
                     true,
                 );
                 scratch.steiner_goals.clear();

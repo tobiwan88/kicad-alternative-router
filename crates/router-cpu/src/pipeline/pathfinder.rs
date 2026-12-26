@@ -67,6 +67,7 @@ pub(crate) fn run_phase_b(args: PhaseBArgs<'_>) -> PhaseBOut {
     // Default inside each arm is immediate-commit sequential (matches M1's fast convergence);
     // intra-pass batching is enabled only when Metal is requested or explicitly turned on.
     let t_pf_start = Instant::now();
+    let pf_budget_s = (18.0 + (tasks.len() as f64 / 200.0) * 5.0).clamp(18.0, 50.0);
     let mut pf_paths: Vec<Option<Vec<(usize, usize, usize)>>> = vec![None; tasks.len()];
     let mut pf_iters = 0usize;
     let task_order: Vec<usize> = (0..tasks.len()).collect();
@@ -78,6 +79,11 @@ pub(crate) fn run_phase_b(args: PhaseBArgs<'_>) -> PhaseBOut {
     let plane_cells = grid.width * grid.height;
     let smd_via_pen_pf: u32 = if cfg.allow_via_in_pad { 0 } else { 750 };
     for iter in 0..cfg.max_iterations {
+        let elapsed_pf = t_pf_start.elapsed().as_secs_f64();
+        if (iter >= 2 && elapsed_pf > pf_budget_s) || (iter == 1 && elapsed_pf > pf_budget_s * 0.9)
+        {
+            break;
+        }
         pf_iters = iter + 1;
         let to_reroute: Vec<usize> = if iter == 0 {
             task_order.clone()

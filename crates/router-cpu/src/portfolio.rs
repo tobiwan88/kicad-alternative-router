@@ -149,7 +149,13 @@ pub fn route_board_with_constraints(
 
     let desired_n = if cfg.portfolio_size == 0 {
         if threads_used > 1 && cfg.backend != BackendMode::Metal {
-            arms_source.len().min(4)
+            if board.pads.len() >= 1_800 {
+                1
+            } else if board.pads.len() >= 1_000 {
+                arms_source.len().min(2)
+            } else {
+                arms_source.len().min(4)
+            }
         } else {
             1
         }
@@ -185,7 +191,9 @@ pub fn route_board_with_constraints(
             present_mult: arm.present_mult,
             net_order_mode: arm.net_order_mode,
             portfolio_size: 1,
-            intra_pass_batching: cfg.intra_pass_batching || use_metal_arm,
+            intra_pass_batching: cfg.intra_pass_batching
+                || use_metal_arm
+                || (n_arms == 1 && threads_used > 1 && board.pads.len() >= 1_200),
             policy_arms: None,
             threads: if n_arms > 1 { 1 } else { threads_used },
             backend: if use_metal_arm {

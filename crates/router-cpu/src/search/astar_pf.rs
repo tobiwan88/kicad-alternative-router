@@ -144,10 +144,17 @@ pub(crate) fn astar_pathfinder(
     let plane_sz = w * h_grid;
     let mut expanded = 0usize;
     let roi_cells = (gx1 - gx0 + 1) * (gy1 - gy0 + 1) * grid.layers;
-    let max_expand = if is_plane_drop {
-        (roi_cells / 2).clamp(20_000, 80_000)
+    let (pad_cap, plane_cap) = if board.pads.len() >= 1_800 {
+        (180_000, 45_000)
+    } else if board.pads.len() >= 1_000 {
+        (280_000, 60_000)
     } else {
-        (roi_cells * 2).clamp(120_000, 450_000)
+        (450_000, 80_000)
+    };
+    let max_expand = if is_plane_drop {
+        (roi_cells / 2).clamp(20_000, plane_cap)
+    } else {
+        (roi_cells * 2).clamp(120_000, pad_cap)
     };
 
     while let Some(cur) = scratch.heap.pop() {

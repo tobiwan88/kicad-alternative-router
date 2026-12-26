@@ -206,10 +206,17 @@ pub(crate) fn astar_hard_blocked(
     let plane_sz = w * h_grid;
     let mut expanded = 0usize;
     let roi_cells = (gx1 - gx0 + 1) * (gy1 - gy0 + 1) * grid.layers;
-    let computed_max_expand = if is_plane_drop {
-        (roi_cells / 2).clamp(30_000, 120_000)
+    let (pad_cap, plane_cap) = if board.pads.len() >= 1_800 {
+        (220_000, 60_000)
+    } else if board.pads.len() >= 1_000 {
+        (300_000, 80_000)
     } else {
-        (roi_cells * 2).clamp(180_000, 420_000)
+        (420_000, 120_000)
+    };
+    let computed_max_expand = if is_plane_drop {
+        (roi_cells / 2).clamp(30_000, plane_cap)
+    } else {
+        (roi_cells * 2).clamp(180_000, pad_cap)
     };
     let max_expand =
         max_expand_override.map_or(computed_max_expand, |cap| cap.min(computed_max_expand));
