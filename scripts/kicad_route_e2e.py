@@ -293,6 +293,12 @@ def main() -> int:
     ap.add_argument("--max-iter", type=int, default=16)
     ap.add_argument("--dru", type=Path, default=None, help="Override .kicad_dru rules path")
     ap.add_argument("--router-bin", default=None, help="Override path to kicad-router binary")
+    ap.add_argument(
+        "--router-arg",
+        action="append",
+        default=[],
+        help="Extra argument appended verbatim to the kicad-router command (repeatable)",
+    )
     ap.add_argument("--export-trace", type=Path, default=None)
     ap.add_argument("--report-json", type=Path, default=None)
     ap.add_argument("--allow-via-in-pad", action="store_true", help="Allow vias inside small SMD pads (default: avoid)")
@@ -488,6 +494,7 @@ def main() -> int:
             cmd.append("--no-window-opt")
         if args.focus_windows is not None:
             cmd.extend(["--focus-windows", str(args.focus_windows.resolve())])
+        cmd.extend(args.router_arg)
         if args.export_dru:
             # Stage inside the temp dir; published atomically after DRC/publish
             # checks below so a failed run cannot clobber an input-side file.

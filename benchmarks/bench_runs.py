@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""Isolated benchmark run directories (Batch 6A-0).
+
+A run lives under ``benchmarks/runs/<run_id>/`` with all generated outputs
+below it.  The frozen ``wave5_baseline`` snapshot and the prepared corpus
+inputs are never written to by run code.
+"""
+
+from __future__ import annotations
+
+import collections
+import hashlib
+import json
+import subprocess
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_RUNS_ROOT = Path(__file__).resolve().parent / "runs"
+REFUSED_RUN_ID = "wave5_baseline"
+
+
+@dataclass(frozen=True)
+class RunContext:
+    run_id: str
+    root: Path
+    router_bin: Path
+    router_args: tuple[str, ...]
+
+    def board_dir(self, name: str) -> Path:
+        return self.root / "boards" / name
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _git_state() -> tuple[str, bool]:
+    try:
+        sha = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        dirty = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        return (sha.stdout.strip() if sha.returncode == 0 else ""), bool(
+            dirty.stdout.strip()
+        )
+    except Exception:
+        return "", False
+
+
+def _validate_run_id(run_id: str) -> None:
+    if not run_id or not run_id.strip():
+        raise ValueError("run_id must not be empty")
+    if run_id == REFUSED_RUN_ID:
+        raise ValueError(f"run_id {REFUSED_RUN_ID!r} is a frozen snapshot and is refused")
+    if (
+        run_id in (".", "..")
+        or ".." in run_id
+        or "/" in run_id
+        or "\\" in run_id
+        or "\x00" in run_id
+    ):
+        raise ValueError(f"run_id {run_id!r} contains path traversal or separators")
+
+
+def hash_unrouted_files(directory: Path) -> dict[str, str]:
+    """SHA-256 of every ``unrouted.*`` file in *directory* (read-only)."""
+    directory = Path(directory)
+    if not directory.is_dir():
+        return {}
+    return {
+        p.name: _sha256_file(p)
+        for p in sorted(directory.glob("unrouted.*"))
+        if p.is_file()
+    }
+
+
+# Alias with a more explicit name.
+def hash_prepared_inputs(directory: Path) -> dict[str, str]:
+    return hash_unrouted_files(directory)
+
+
+def compute_prepared_input_hashes(
+    corpus_root: Path, board_names: list[str] | tuple[str, ...] | None = None
+) -> dict[str, dict[str, str]]:
+    """Hash ``unrouted.*`` for each board under *corpus_root* (read-only)."""
+    corpus_root = Path(corpus_root)
+    if board_names is None:
+        if not corpus_root.is_dir():
+            return {}
+        board_names = sorted(p.name for p in corpus_root.iterdir() if p.is_dir())
+    out: dict[str, dict[str, str]] = {}
+    for name in board_names:
+        hashes = hash_unrouted_files(corpus_root / name)
+        if hashes:
+            out[name] = hashes
+    return out
+
+
+def _violations(drc: Any) -> list[dict[str, Any]]:
+    if isinstance(drc, list):
+        return [v for v in drc if isinstance(v, dict)]
+    if not isinstance(drc, dict):
+        return []
+    if isinstance(drc.get("violations"), list):
+        return [v for v in drc["violations"] if isinstance(v, dict)]
+    if "type" in drc:
+        return [drc]
+    # Dict whose items are already violation lists: flatten list values
+    # that hold violation dicts (entries carrying a "type" key).
+    out: list[dict[str, Any]] = []
+    for value in drc.values():
+        if isinstance(value, list):
+            for item in value:
+                if isinstance(item, dict) and "type" in item:
+                    out.append(item)
+    return out
+
+
+def _error_counter(drc: Any) -> collections.Counter[tuple[str, str]]:
+    counter: collections.Counter[tuple[str, str]] = collections.Counter()
+    for v in _violations(drc):
+        severity = v.get("severity")
+        if severity is not None and severity != "error":
+            continue
+        counter[(str(v.get("type", "")), str(v.get("description", "")))] += 1
+    return counter
+
+
+def compute_new_error_instances_by_type(
+    cand_drc: Any, orig_drc: Any
+) -> dict[str, int]:
+    """Multiset difference of error violations, aggregated by type.
+
+    Counts are per-instance: a ``solder_mask_bridge`` present ``n`` times in
+    the original offsets at most ``n`` candidate instances.
+    """
+    diff = _error_counter(cand_drc) - _error_counter(orig_drc)
+    by_type: collections.Counter[str] = collections.Counter()
+    for (vtype, _desc), count in diff.items():
+        if count > 0:
+            by_type[vtype] += count
+    return dict(sorted(by_type.items()))
+
+
+def _manifest_path(root: Path) -> Path:
+    return root / "manifest.json"
+
+
+def _write_manifest(root: Path, manifest: dict[str, Any]) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    tmp = root / ".manifest.json.tmp"
+    tmp.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(_manifest_path(root))
+
+
+def record_prepared_inputs(
+    ctx: RunContext, input_hashes: dict[str, dict[str, str]] | None
+) -> dict[str, dict[str, str]]:
+    """Merge *input_hashes* into the run manifest (refusing conflicts)."""
+    if not input_hashes:
+        return {}
+    path = _manifest_path(ctx.root)
+    manifest = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    existing: dict[str, dict[str, str]] = dict(manifest.get("prepared_input_sha256") or {})
+    for board, hashes in input_hashes.items():
+        if board in existing:
+            for fname, digest in hashes.items():
+                if fname in existing[board] and existing[board][fname] != digest:
+                    raise ValueError(
+                        f"prepared_input_sha256 mismatch for {board}/{fname}: "
+                        f"manifest {existing[board][fname]} != new {digest}"
+                    )
+            existing[board] = {**existing[board], **hashes}
+        else:
+            existing[board] = dict(hashes)
+    manifest["prepared_input_sha256"] = existing
+    manifest.setdefault("run_id", ctx.run_id)
+    _write_manifest(ctx.root, manifest)
+    return existing
+
+
+def open_run(
+    run_id: str | None,
+    router_bin: Path,
+    router_args: tuple[str, ...],
+    resume: bool,
+    runs_root: Path = DEFAULT_RUNS_ROOT,
+    input_hashes: dict[str, dict[str, str]] | None = None,
+) -> RunContext:
+    """Open (or, with ``resume``, reopen) an isolated run directory."""
+    if run_id is None:
+        run_id = datetime.now().strftime("%Y%m%d-%H%M%S")
+    _validate_run_id(run_id)
+
+    router_bin = Path(router_bin) if router_bin is not None else Path("")
+    router_args = tuple(router_args or ())
+    runs_root = Path(runs_root)
+    root = runs_root / run_id
+
+    git_sha, git_dirty = _git_state()
+    bin_sha = _sha256_file(router_bin) if router_bin.is_file() else ""
+
+    new_hashes: dict[str, dict[str, str]] = {
+        str(k): dict(v) for k, v in (input_hashes or {}).items()
+    }
+
+    if root.exists():
+        if not resume:
+            raise ValueError(
+                f"run directory {root} already exists; pass --resume to reopen it"
+            )
+        mpath = _manifest_path(root)
+        if not mpath.exists():
+            raise ValueError(f"cannot resume run {run_id!r}: no manifest.json in {root}")
+        manifest = json.loads(mpath.read_text(encoding="utf-8"))
+        mismatches: list[str] = []
+        if manifest.get("git_sha", "") != git_sha:
+            mismatches.append(
+                f"git_sha manifest={manifest.get('git_sha')!r} current={git_sha!r}"
+            )
+        if bool(manifest.get("git_dirty", False)) != git_dirty:
+            mismatches.append(
+                f"git_dirty manifest={manifest.get('git_dirty')!r} current={git_dirty!r}"
+            )
+        if manifest.get("router_bin_sha256", "") != bin_sha:
+            mismatches.append("router_bin_sha256 mismatch")
+        if list(manifest.get("router_args") or []) != list(router_args):
+            mismatches.append(
+                f"router_args manifest={manifest.get('router_args')!r} "
+                f"current={list(router_args)!r}"
+            )
+        existing_hashes: dict[str, dict[str, str]] = dict(
+            manifest.get("prepared_input_sha256") or {}
+        )
+        for board, hashes in new_hashes.items():
+            if board in existing_hashes:
+                for fname, digest in hashes.items():
+                    if fname in existing_hashes[board] and existing_hashes[board][fname] != digest:
+                        mismatches.append(
+                            f"prepared_input_sha256 mismatch for {board}/{fname}"
+                        )
+        if mismatches:
+            raise ValueError(
+                f"refusing to resume run {run_id!r}: " + "; ".join(mismatches)
+            )
+        merged = dict(existing_hashes)
+        for board, hashes in new_hashes.items():
+            merged[board] = {**merged.get(board, {}), **hashes}
+        manifest["prepared_input_sha256"] = merged
+        _write_manifest(root, manifest)
+        return RunContext(
+            run_id=run_id, root=root, router_bin=router_bin, router_args=router_args
+        )
+
+    manifest = {
+        "run_id": run_id,
+        "git_sha": git_sha,
+        "git_dirty": git_dirty,
+        "router_bin": str(router_bin),
+        "router_bin_sha256": bin_sha,
+        "router_args": list(router_args),
+        "prepared_input_sha256": new_hashes,
+    }
+    _write_manifest(root, manifest)
+    return RunContext(
+        run_id=run_id, root=root, router_bin=router_bin, router_args=router_args
+    )
