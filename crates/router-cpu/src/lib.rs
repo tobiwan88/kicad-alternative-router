@@ -28,3 +28,5 @@ pub use window_opt::{FocusWindow, WindowOptConfig, WindowOptStats};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_parity;
