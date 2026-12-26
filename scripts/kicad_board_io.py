@@ -819,13 +819,68 @@ def _safe_zone_int(obj: Any, names: tuple[str, ...], default: int = 0) -> int:
     return default
 
 
-def zone_thermal_fields(z: Any) -> dict[str, int]:
+_ZONE_CONNECTION_BY_INT = {
+    -1: "inherited",
+    0: "none",
+    1: "thermal",
+    2: "solid",
+    3: "tht_thermal",
+}
+
+_ZONE_CONNECTION_BY_NAME = {
+    "inherited": "inherited",
+    "inherit": "inherited",
+    "none": "none",
+    "thermal": "thermal",
+    "solid": "solid",
+    "tht_thermal": "tht_thermal",
+    "thtthermal": "tht_thermal",
+    "tht_thermal_relief": "tht_thermal",
+}
+
+
+def zone_connection_name(value: Any, default: str) -> str:
+    if isinstance(value, str):
+        key = value.strip().lower().rsplit(".", 1)[-1].replace(" ", "_").replace("-", "_")
+        if key in _ZONE_CONNECTION_BY_NAME:
+            return _ZONE_CONNECTION_BY_NAME[key]
+        try:
+            ivalue = int(key)
+        except Exception:
+            return default
+        return _ZONE_CONNECTION_BY_INT.get(ivalue, default)
+    if isinstance(value, bool):
+        return default
+    try:
+        return _ZONE_CONNECTION_BY_INT.get(int(value), default)
+    except Exception:
+        return default
+
+
+def _safe_zone_connection(obj: Any, names: tuple[str, ...], default: str) -> str:
+    for name in names:
+        try:
+            v = getattr(obj, name, None)
+            if v is None:
+                continue
+            if callable(v):
+                v = v()
+            if v is None:
+                continue
+            return zone_connection_name(v, default)
+        except Exception:
+            continue
+    return default
+
+
+def zone_thermal_fields(z: Any) -> dict[str, Any]:
     return {
         "thermal_gap_nm": _safe_zone_int(z, ("GetThermalReliefGap",)),
         "thermal_bridge_width_nm": _safe_zone_int(z, ("GetThermalReliefWidth",)),
         "min_thickness_nm": _safe_zone_int(z, ("GetMinThickness",)),
         "priority": _safe_zone_int(z, ("GetAssignedPriority", "GetPriority")),
         "thermal_min_spokes": 2,
+        "pad_connection": _safe_zone_connection(z, ("GetPadConnection",), "thermal"),
     }
 
 
@@ -906,7 +961,7 @@ def parse_tuning_profiles(
                 data = json.loads(cand.read_text(encoding="utf-8"))
                 break
         except Exception:
-            return [], {}
+            continue
     if not isinstance(data, dict):
         return [], {}
     try:
@@ -1029,6 +1084,7 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
                     "is_through_hole": bool(is_th),
                     "roundrect_radius_nm": int(rr),
                     "local_clearance_nm": max(pad_lc, fp_lc),
+                    "zone_connection": _safe_zone_connection(pad, ("GetZoneConnection",), "inherited"),
                 }
             )
     bbox = board.GetBoardEdgesBoundingBox()

@@ -122,6 +122,17 @@ pub struct KeepoutIR {
     pub clearance_nm: i64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ZoneConnection {
+    #[default]
+    Inherited,
+    None,
+    Thermal,
+    Solid,
+    ThtThermal,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlaneIR {
     pub id: usize,
@@ -143,6 +154,8 @@ pub struct PlaneIR {
     pub priority: i32,
     #[serde(default)]
     pub thermal_min_spokes: u8,
+    #[serde(default)]
+    pub pad_connection: ZoneConnection,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -205,6 +218,8 @@ pub struct BoardIR {
     pub fixed_vias: Vec<ViaIR>,
     #[serde(default)]
     pub tuning_profiles: TuningProfiles,
+    #[serde(default)]
+    pub pad_zone_connections: Vec<ZoneConnection>,
 }
 
 // Optional KiCad `board_meta.json` deserialization structs.
@@ -289,6 +304,8 @@ pub struct MetaPadJson {
     pub roundrect_radius_nm: i64,
     #[serde(default)]
     pub local_clearance_nm: i64,
+    #[serde(default)]
+    pub zone_connection: ZoneConnection,
 }
 
 #[derive(Debug, Deserialize)]
@@ -316,6 +333,8 @@ pub struct MetaZoneJson {
     pub priority: i32,
     #[serde(default)]
     pub thermal_min_spokes: u8,
+    #[serde(default)]
+    pub pad_connection: ZoneConnection,
 }
 
 /// Extract corner radius (nm) from KiCad DSN padstack names like
@@ -620,6 +639,7 @@ impl BoardIR {
 
         // Pads: prefer KiCad board_meta.json when present (exact OBB, roundrect radius, PTH drills, NPTH holes).
         let mut pads = Vec::new();
+        let mut pad_zone_connections: Vec<ZoneConnection> = Vec::new();
         if let Some(m) = meta {
             for mp in &m.pads {
                 let nid =
@@ -654,6 +674,7 @@ impl BoardIR {
                 if nid > 0 {
                     nets[(nid - 1) as usize].pad_ids.push(pid);
                 }
+                pad_zone_connections.push(mp.zone_connection);
                 pads.push(PadIR {
                     id: pid,
                     reference: mp.reference.clone(),
@@ -774,6 +795,7 @@ impl BoardIR {
                     if nid > 0 {
                         nets[(nid - 1) as usize].pad_ids.push(pid);
                     }
+                    pad_zone_connections.push(ZoneConnection::Inherited);
                     let angle_deg = if pl.front {
                         pl.rotation_deg + pin.rotate_deg
                     } else {
@@ -878,6 +900,10 @@ impl BoardIR {
                         } else {
                             z.thermal_min_spokes
                         },
+                        pad_connection: match z.pad_connection {
+                            ZoneConnection::Inherited => ZoneConnection::Thermal,
+                            other => other,
+                        },
                     });
                 }
             }
@@ -969,6 +995,7 @@ impl BoardIR {
                     min_thickness_nm: 0,
                     priority: 0,
                     thermal_min_spokes: 2,
+                    pad_connection: ZoneConnection::Thermal,
                 });
             }
         }
@@ -1343,6 +1370,7 @@ impl BoardIR {
                 profiles: m.tuning_profiles.clone(),
                 netclass_profiles: m.netclass_tuning_profiles.clone(),
             }),
+            pad_zone_connections,
         }
     }
 
@@ -1449,6 +1477,31 @@ impl BoardIR {
             }
         }
         self.pair_clearance_nm(p1.net_id, p2.net_id)
+    }
+
+    pub fn effective_zone_connection(&self, pad: &PadIR, plane: &PlaneIR) -> ZoneConnection {
+        let raw = self
+            .pad_zone_connections
+            .get(pad.id)
+            .copied()
+            .unwrap_or(ZoneConnection::Inherited);
+        let eff = match raw {
+            ZoneConnection::Inherited => match plane.pad_connection {
+                ZoneConnection::Inherited => ZoneConnection::Thermal,
+                other => other,
+            },
+            other => other,
+        };
+        match eff {
+            ZoneConnection::ThtThermal => {
+                if pad.is_through_hole {
+                    ZoneConnection::Thermal
+                } else {
+                    ZoneConnection::Solid
+                }
+            }
+            other => other,
+        }
     }
 
     /// Effective plane owner net at `(x_nm, y_nm)` on `layer_idx` (smallest-area polygon wins).

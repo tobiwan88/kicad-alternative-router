@@ -302,6 +302,7 @@ mod tests {
             local_clearance_nm: 0,
         };
         BoardIR {
+            pad_zone_connections: Vec::new(),
             name: "search_test".into(),
             layers: (0..2)
                 .map(|i| LayerIR {

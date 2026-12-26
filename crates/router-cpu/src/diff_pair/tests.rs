@@ -100,6 +100,7 @@ fn fixture() -> (BoardIR, CompiledConstraints) {
         fixed_segments: vec![],
         fixed_vias: vec![],
         tuning_profiles: Default::default(),
+        pad_zone_connections: Vec::new(),
     };
 
     let mut constraints = CompiledConstraints::empty(&board);
@@ -194,6 +195,7 @@ fn asymmetric_fixed_pair_is_not_coupled() {
         by_nm: b.1,
     };
     let board = BoardIR {
+        pad_zone_connections: Vec::new(),
         name: "asym_dp".into(),
         layers: (0..2)
             .map(|i| LayerIR {
@@ -310,6 +312,35 @@ fn run(b: &BoardIR, c: &CompiledConstraints) -> (DiffPairResult, Vec<(NetId, usi
     });
     assert!(!HS_PAIRS.get());
     (results.remove(0), joined)
+}
+
+#[test]
+fn wider_inner_gap_marks_pair_coupled() {
+    let (board, _) = fixture();
+    let dp = CompiledDiffPair {
+        name: "USB".into(),
+        pos_net: 1,
+        neg_net: 2,
+        width_nm: 150_000,
+        gap_nm: 150_000,
+        layer_gaps_nm: vec![(1, 600_000)],
+        max_skew_nm: 250_000,
+        allowed_layer_mask: 0b11,
+        preferred_layer_mask: 0b11,
+    };
+    let seg = |net_id, y| SegmentIR {
+        net_id,
+        layer_idx: 1,
+        width_nm: 150_000,
+        ax_nm: 0,
+        bx_nm: 10_000_000,
+        ay_nm: y,
+        by_nm: y,
+    };
+    let segs = [seg(1, 0), seg(2, 800_000)];
+    let (result, fraction) =
+        report::measure(&board, &dp, segs.iter(), std::iter::empty::<&ViaIR>());
+    assert!(result.coupled, "{result:?} fraction={fraction}");
 }
 
 #[test]

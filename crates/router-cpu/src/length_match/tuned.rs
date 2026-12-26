@@ -87,8 +87,11 @@ pub(super) fn apply(
                 target_mm: to_mm(sg.target_ps.unwrap_or(0.0).max(longest_ps)),
                 max_skew_mm: round_mm(g.max_skew_nm as f64),
                 achieved_skew_mm: to_mm(skew_ps),
-                met: !g.net_ids.is_empty()
-                    && g.net_ids.iter().all(|id| routed.contains(id))
+                met: !sg.ids.is_empty()
+                    && sg.ids.iter().all(|id| routed.contains(id))
+                    && g.net_ids
+                        .iter()
+                        .all(|id| sg.ids.contains(id) || sg.wildcard_exempt.contains(id))
                     && skew_ps <= sg.tol_ps + EPS_PS,
                 nets: length_entries(board, &g.net_ids, &lens0, &lens1, added),
             }

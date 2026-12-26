@@ -156,6 +156,7 @@ fn meander_matches_two_net_group_within_tolerance() {
         fixed_segments: vec![],
         fixed_vias: vec![],
         tuning_profiles: Default::default(),
+        pad_zone_connections: Vec::new(),
     };
     let mut drc = DrcEngine::new(&board);
     drc.add_segment(SegmentIR {
@@ -272,6 +273,7 @@ fn row_board(rows: &[(NetId, &str, i64, i64, i64)]) -> BoardIR {
         fixed_segments: vec![],
         fixed_vias: vec![],
         tuning_profiles: Default::default(),
+        pad_zone_connections: Vec::new(),
     }
 }
 

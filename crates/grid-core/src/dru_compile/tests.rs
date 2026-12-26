@@ -30,6 +30,7 @@ fn nc(id: usize, name: &str) -> NetClassIR {
 fn hs_board() -> BoardIR {
     let names = ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"];
     BoardIR {
+        pad_zone_connections: Vec::new(),
         name: "hs".into(),
         layers: names
             .iter()
@@ -109,6 +110,7 @@ fn layer_specific_gaps_merge_into_one_pair() {
         "F.Cu", "In1.Cu", "In2.Cu", "In3.Cu", "In4.Cu", "In5.Cu", "In6.Cu", "B.Cu",
     ];
     let board = BoardIR {
+        pad_zone_connections: Vec::new(),
         name: "hs8".into(),
         layers: names
             .iter()

@@ -71,6 +71,7 @@ fn board() -> BoardIR {
         })
         .collect();
     BoardIR {
+        pad_zone_connections: Vec::new(),
         name: "spurs_test".into(),
         layers,
         outline_nm: vec![
@@ -115,6 +116,7 @@ fn board() -> BoardIR {
         ],
         keepouts: vec![],
         planes: vec![PlaneIR {
+            pad_connection: Default::default(),
             id: 0,
             net_id: 1,
             layer_idx: 0,

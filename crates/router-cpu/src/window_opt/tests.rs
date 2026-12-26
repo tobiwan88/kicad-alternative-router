@@ -38,6 +38,7 @@ fn make_board(starved: bool) -> grid_core::BoardIR {
     };
     let planes = if starved {
         vec![PlaneIR {
+            pad_connection: Default::default(),
             id: 0,
             net_id: 2,
             layer_idx: 0,
@@ -61,6 +62,7 @@ fn make_board(starved: bool) -> grid_core::BoardIR {
         Vec::new()
     };
     grid_core::BoardIR {
+        pad_zone_connections: Vec::new(),
         name: "window_opt_test".to_string(),
         layers: vec![
             LayerIR {

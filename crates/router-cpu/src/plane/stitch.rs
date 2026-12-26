@@ -95,7 +95,7 @@ pub(crate) fn stitch_orphan_islands(
         {
             return added;
         }
-        allow_spoke_overlap = added == before;
+        allow_spoke_overlap |= added == before;
     }
 }
 fn groups_complete(groups: &mut Dsu, main: usize, count: usize) -> bool {

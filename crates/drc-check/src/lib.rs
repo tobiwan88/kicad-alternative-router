@@ -1786,6 +1786,7 @@ mod tests {
 
     fn simple_board() -> BoardIR {
         BoardIR {
+            pad_zone_connections: Vec::new(),
             name: "test".into(),
             layers: vec![
                 LayerIR {

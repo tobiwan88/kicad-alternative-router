@@ -26,6 +26,7 @@ fn pad(id: usize, x: i64, y: i64, hx: i64) -> PadIR {
 fn board(pads: Vec<PadIR>) -> BoardIR {
     let layer_names = vec!["F.Cu".to_string(), "B.Cu".to_string()];
     BoardIR {
+        pad_zone_connections: Vec::new(),
         name: "test".into(),
         layers: layer_names
             .iter()

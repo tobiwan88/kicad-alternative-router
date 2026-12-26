@@ -2,7 +2,7 @@ use super::raster::Raster;
 use drc_check::DrcEngine;
 use grid_core::{
     contact::pad_seg_gap_nm,
-    geom::{dist_pt_seg, dist_seg_seg},
+    geom::{dist_pt_polygon_boundary, dist_pt_seg, dist_seg_seg, point_in_polygon},
     BoardIR, PadIR, PlaneIR, SegmentIR,
 };
 
@@ -33,6 +33,12 @@ impl ThermalSite {
         } else {
             p.thermal_min_spokes as usize
         };
+        if board.effective_zone_connection(pad, p) != grid_core::ZoneConnection::Thermal {
+            return Self {
+                spokes: Vec::new(),
+                minimum,
+            };
+        }
         let mut spokes = Vec::new();
         let (sin, cos) = (-pad.angle_deg).to_radians().sin_cos();
         for (dx, dy, half) in [
@@ -61,12 +67,42 @@ impl ThermalSite {
                 bx_nm,
                 by_nm,
             };
-            if clear(board, drc, p, &ray) {
+            if contained(board, p, &ray) && clear(board, drc, p, &ray) {
                 spokes.push((id, ray))
             }
         }
         Self { spokes, minimum }
     }
+}
+fn contained(b: &BoardIR, p: &PlaneIR, s: &SegmentIR) -> bool {
+    let half = s.width_nm / 2;
+    let (dx, dy) = ((s.bx_nm - s.ax_nm) as f64, (s.by_nm - s.ay_nm) as f64);
+    let len = dx.hypot(dy);
+    if len <= 0.0 {
+        return false;
+    }
+    let (px, py) = (-dy / len, dx / len);
+    let steps = ((len / 25_000.0).ceil() as i64).clamp(1, 256);
+    let edge = b.rules.min_copper_edge_clearance_nm as f64 + half as f64;
+    for k in 0..=steps {
+        let t = k as f64 / steps as f64;
+        let cx = s.ax_nm as f64 + dx * t;
+        let cy = s.ay_nm as f64 + dy * t;
+        for off in [-half as f64, 0.0, half as f64] {
+            let x = (cx + px * off).round() as i64;
+            let y = (cy + py * off).round() as i64;
+            if !point_in_polygon(x, y, &p.polygon_nm) {
+                return false;
+            }
+            if !b.outline_nm.is_empty()
+                && (!point_in_polygon(x, y, &b.outline_nm)
+                    || dist_pt_polygon_boundary(x, y, &b.outline_nm) < edge)
+            {
+                return false;
+            }
+        }
+    }
+    true
 }
 fn clear(b: &BoardIR, d: &DrcEngine, p: &PlaneIR, s: &SegmentIR) -> bool {
     let l = p.layer_idx;

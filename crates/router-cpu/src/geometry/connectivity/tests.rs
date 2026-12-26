@@ -63,6 +63,7 @@ fn long_pad_false_contact() {
         bound_r_nm: bound(50_000, 50_000),
     };
     let board = BoardIR {
+        pad_zone_connections: Vec::new(),
         name: "long_pad".into(),
         layers: (0..2)
             .map(|i| LayerIR {
@@ -131,6 +132,7 @@ fn long_pad_false_contact() {
 #[test]
 fn tangential_cap_kiss_is_not_connected() {
     let mut board = BoardIR {
+        pad_zone_connections: Vec::new(),
         name: "cap_kiss".into(),
         layers: (0..2)
             .map(|i| LayerIR {

@@ -1079,6 +1079,7 @@ mod tests {
     fn make_board(n_layers: usize, pads: Vec<PadIR>, planes: Vec<PlaneIR>) -> BoardIR {
         let layer_names: Vec<String> = (0..n_layers).map(|i| layer_name(i, n_layers)).collect();
         BoardIR {
+            pad_zone_connections: Vec::new(),
             name: "test".to_string(),
             layers: (0..n_layers)
                 .map(|i| LayerIR {
@@ -1167,6 +1168,7 @@ mod tests {
             4,
             vec![pad(0, 4_000_000, 5_000_000, 400_000, 400_000, true)],
             vec![PlaneIR {
+                pad_connection: Default::default(),
                 id: 0,
                 net_id: 1,
                 layer_idx: 1,
@@ -1257,6 +1259,7 @@ mod tests {
 
     fn outer_plane() -> PlaneIR {
         PlaneIR {
+            pad_connection: Default::default(),
             id: 0,
             net_id: 1,
             layer_idx: 0,

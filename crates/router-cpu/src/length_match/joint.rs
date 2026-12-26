@@ -11,6 +11,7 @@ pub(super) struct SkewGroup {
     pub ids: Vec<NetId>,
     pub tol_ps: f64,
     pub target_ps: Option<f64>,
+    pub wildcard_exempt: Vec<NetId>,
 }
 
 impl SkewGroup {
@@ -84,6 +85,12 @@ pub(super) fn governed_groups(
                     .zip(&tol)
                     .any(|(o, &t)| t > tol[gi] + EPS_PS && o.net_ids.contains(&id))
             };
+            let wildcard_exempt: Vec<NetId> = g
+                .net_ids
+                .iter()
+                .copied()
+                .filter(|&id| pair.is_some_and(|p| !p.contains(&id)) && looser_covers(id))
+                .collect();
             let ids: BTreeSet<NetId> = g
                 .net_ids
                 .iter()
@@ -95,6 +102,7 @@ pub(super) fn governed_groups(
                 ids: ids.into_iter().collect(),
                 tol_ps: tol[gi],
                 target_ps: g.target_nm.map(&to_ps),
+                wildcard_exempt,
             }
         })
         .collect()

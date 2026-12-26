@@ -3,7 +3,7 @@ use super::{
     thermal::ThermalSite,
 };
 use drc_check::DrcEngine;
-use grid_core::{geom::point_in_polygon, BoardIR, NetId, SegmentIR};
+use grid_core::{geom::point_in_polygon, BoardIR, NetId, SegmentIR, ZoneConnection};
 
 pub(super) struct PlaneIsland {
     pub area: f64,
@@ -35,11 +35,21 @@ impl Islands {
                 {
                     continue;
                 }
-                let site = ThermalSite::new(b, d, p, pad, &r);
-                out.starved += usize::from(site.starved());
-                for (id, ray) in site.spokes {
-                    out.contacts.push((pi, id));
-                    out.envelopes.push(ray);
+                match b.effective_zone_connection(pad, p) {
+                    ZoneConnection::None => {}
+                    ZoneConnection::Solid => {
+                        if let Some(id) = r.at(pad.x_nm, pad.y_nm) {
+                            out.contacts.push((pi, id));
+                        }
+                    }
+                    _ => {
+                        let site = ThermalSite::new(b, d, p, pad, &r);
+                        out.starved += usize::from(site.starved());
+                        for (id, ray) in site.spokes {
+                            out.contacts.push((pi, id));
+                            out.envelopes.push(ray);
+                        }
+                    }
                 }
             }
             for (l, other) in &out.pours {
@@ -54,6 +64,17 @@ impl Islands {
                     let (x, y) = r.point(i);
                     if let Some(id) = other.at(x, y) {
                         seen.insert((label - 1, id));
+                    }
+                }
+                if other.pitch < r.pitch {
+                    for (i, &label) in other.cells.iter().enumerate() {
+                        if label == 0 || label == COPPER {
+                            continue;
+                        }
+                        let (x, y) = other.point(i);
+                        if let Some(id) = r.at(x, y) {
+                            seen.insert((id, label - 1));
+                        }
                     }
                 }
                 out.overlaps.extend(seen);

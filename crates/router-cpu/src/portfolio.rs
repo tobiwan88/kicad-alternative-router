@@ -306,7 +306,7 @@ pub fn route_board_with_constraints(
         }
     };
 
-    if cfg.phase6.hs_pairs || cfg.phase6.dru_hs {
+    if cfg.phase6.hs_pairs {
         for (_, r) in &mut arm_results {
             crate::diff_pair::refresh(board, constraints, r);
         }
@@ -353,12 +353,25 @@ pub fn route_board_with_constraints(
         };
         let inner_plane_foreign_mm_bucket = (inner_foreign_mm / 2.0).round() as usize;
         // Array key: 13 fields exceed tuple `Ord` arity (12).
+        let (rank_open, rank_unrouted, rank_uncoupled) = if cfg.phase6.hs_pairs {
+            (
+                r.metrics.open_components_final,
+                r.metrics.unrouted_tasks,
+                uncoupled_dp,
+            )
+        } else {
+            (
+                uncoupled_dp,
+                r.metrics.open_components_final,
+                r.metrics.unrouted_tasks,
+            )
+        };
         [
             r.metrics.internal_drc_violations,
             r.metrics.constraint_violations,
-            r.metrics.open_components_final,
-            r.metrics.unrouted_tasks,
-            uncoupled_dp,
+            rank_open,
+            rank_unrouted,
+            rank_uncoupled,
             r.metrics.strict_plane_foreign_segs,
             unmatched_lg,
             r.metrics.estimated_thermal_risk,

@@ -4,7 +4,7 @@ use crate::{
     geometry::connectivity::NetPartition,
 };
 use drc_check::DrcEngine;
-use grid_core::{BoardIR, CompiledConstraints, PlaneIR, SegmentIR};
+use grid_core::{BoardIR, CompiledConstraints, PlaneIR, SegmentIR, ZoneConnection};
 
 fn fixture() -> BoardIR {
     let mut pads = ball_grid(2, 4_000_000, 250_000);
@@ -17,6 +17,7 @@ fn fixture() -> BoardIR {
     let mut b = board(4, (500_000, 250_000), pads);
     for l in 0..2 {
         b.planes.push(PlaneIR {
+            pad_connection: Default::default(),
             id: l,
             net_id: 1,
             layer_idx: l,
@@ -166,4 +167,94 @@ fn connector_starvation_reported_on_all_four_layers() {
         .warnings
         .iter()
         .any(|w| w == "4 starved thermal sites"));
+}
+
+#[test]
+fn concave_pour_gap_rejects_crossing_spoke() {
+    let mut b = fixture();
+    b.planes.truncate(1);
+    let p = &mut b.planes[0];
+    p.polygon_nm = vec![
+        (0, 0),
+        (5_300_000, 0),
+        (5_300_000, 6_000_000),
+        (5_500_000, 6_000_000),
+        (5_500_000, 0),
+        (8_000_000, 0),
+        (8_000_000, 14_000_000),
+        (0, 14_000_000),
+    ];
+    p.bbox_nm = (0, 0, 8_000_000, 14_000_000);
+    let d = DrcEngine::new(&b);
+    let r = raster::Raster::new(&b, &d, &b.planes[0]).unwrap();
+    assert!(r.at(5_600_000, 5_000_000).is_some());
+    let site = thermal::ThermalSite::new(&b, &d, &b.planes[0], &b.pads[0], &r);
+    assert_eq!(
+        site.spokes.len(),
+        3,
+        "{:?}",
+        site.spokes
+            .iter()
+            .map(|(_, s)| (s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm))
+            .collect::<Vec<_>>()
+    );
+    assert!(site
+        .spokes
+        .iter()
+        .all(|(_, s)| !(s.ay_nm == s.by_nm && s.bx_nm > s.ax_nm)));
+}
+
+fn single_pour(mode: ZoneConnection, pad_override: Option<ZoneConnection>) -> BoardIR {
+    let mut b = fixture();
+    b.planes.truncate(1);
+    b.planes[0].pad_connection = mode;
+    b.pad_zone_connections = vec![pad_override.unwrap_or_default(); b.pads.len()];
+    b
+}
+
+#[test]
+fn solid_connection_contacts_without_spokes_or_carve() {
+    let b = single_pour(ZoneConnection::Solid, None);
+    let map = Islands::build(&b, &DrcEngine::new(&b), 1);
+    assert!(map.pours[0].1.at(b.pads[0].x_nm, b.pads[0].y_nm).is_some());
+    assert!(
+        map.contacts.iter().any(|&(pi, _)| pi == 0),
+        "{:?}",
+        map.contacts
+    );
+    assert!(map.envelopes.is_empty());
+    assert_eq!(map.starved, 0);
+}
+
+#[test]
+fn none_connection_stays_disconnected() {
+    let b = single_pour(ZoneConnection::Thermal, Some(ZoneConnection::None));
+    let map = Islands::build(&b, &DrcEngine::new(&b), 1);
+    assert!(map.pours[0].1.at(b.pads[0].x_nm, b.pads[0].y_nm).is_none());
+    assert!(
+        map.contacts.iter().all(|&(pi, _)| pi != 0),
+        "{:?}",
+        map.contacts
+    );
+    assert!(map.envelopes.is_empty());
+    assert_eq!(map.starved, 0);
+}
+
+#[test]
+fn tht_thermal_is_thermal_for_pth_and_solid_for_smd() {
+    let b = single_pour(ZoneConnection::ThtThermal, None);
+    assert!(b.pads[0].is_through_hole);
+    let map = Islands::build(&b, &DrcEngine::new(&b), 1);
+    assert!(map.contacts.iter().any(|&(pi, _)| pi == 0));
+    assert!(!map.envelopes.is_empty(), "PTH must get thermal spokes");
+
+    let mut b = single_pour(ZoneConnection::ThtThermal, None);
+    b.pads[0].is_through_hole = false;
+    let map = Islands::build(&b, &DrcEngine::new(&b), 1);
+    assert!(map.pours[0].1.at(b.pads[0].x_nm, b.pads[0].y_nm).is_some());
+    assert!(map.contacts.iter().any(|&(pi, _)| pi == 0));
+    assert!(
+        map.envelopes.is_empty(),
+        "SMD must connect solidly, no spokes"
+    );
 }

@@ -71,6 +71,7 @@ fn mk_board(n_layers: usize, nets: Vec<NetIR>, pads: Vec<PadIR>, planes: Vec<Pla
         })
         .collect();
     BoardIR {
+        pad_zone_connections: Vec::new(),
         name: "w5_test".to_string(),
         layers,
         outline_nm: vec![
@@ -208,6 +209,7 @@ fn multi_pad_open_window_resolves_reachable_second_pad() {
 #[test]
 fn plane_cut_window_selects_offending_net_and_reroutes() {
     let plane = PlaneIR {
+        pad_connection: Default::default(),
         id: 0,
         net_id: 2,
         layer_idx: 1,
@@ -445,6 +447,7 @@ fn rejection_telemetry_counts_attempts_and_deadline_skips() {
 fn local_endpoint_reroute_same_pad_stub_never_teleports() {
     const M: i64 = 10_000_000;
     let plane = PlaneIR {
+        pad_connection: Default::default(),
         id: 0,
         net_id: 2,
         layer_idx: 1,

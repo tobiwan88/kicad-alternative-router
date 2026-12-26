@@ -3,7 +3,7 @@ use grid_core::geom::{
     dist_pt_polygon, dist_pt_polygon_boundary, dist_pt_polygon_with_holes, dist_pt_seg,
     point_in_polygon,
 };
-use grid_core::{pad_to_point_dist, BoardIR, PlaneIR};
+use grid_core::{pad_to_point_dist, BoardIR, PlaneIR, ZoneConnection};
 
 type Bounds = (i64, i64, i64, i64);
 pub(super) struct Raster {
@@ -158,7 +158,7 @@ impl Raster {
                 (a, c, a, c),
                 (clr(v.net_id) + v.diameter_nm / 2)
                     .max(b.rules.min_hole_clearance_nm + v.drill_nm / 2),
-                |x, y| ((x - a) as f64).hypot((y - c) as f64),
+                |x, y| (x as f64 - a as f64).hypot(y as f64 - c as f64),
             );
         }
         for pad in b.pads.iter().filter(|a| a.layer_mask & mask != 0) {
@@ -167,7 +167,11 @@ impl Raster {
                 if !point_in_polygon(a, c, &p.polygon_nm) {
                     continue;
                 }
-                super::thermal::gap(p)
+                match b.effective_zone_connection(pad, p) {
+                    ZoneConnection::Solid => continue,
+                    ZoneConnection::None => clr(pad.net_id).max(pad.local_clearance_nm),
+                    _ => super::thermal::gap(p),
+                }
             } else {
                 clr(pad.net_id).max(pad.local_clearance_nm)
             };
@@ -187,7 +191,7 @@ impl Raster {
             };
             self.cut(k.bbox_nm, margin.max(k.clearance_nm), |x, y| {
                 match k.circle {
-                    Some((a, c, r)) => ((x - a) as f64).hypot((y - c) as f64) - r as f64,
+                    Some((a, c, r)) => (x as f64 - a as f64).hypot(y as f64 - c as f64) - r as f64,
                     None => dist_pt_polygon_with_holes(x, y, &k.polygon_nm, &k.holes_nm),
                 }
             });

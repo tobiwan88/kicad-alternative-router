@@ -215,6 +215,24 @@ fn overlapping_groups_keep_tight_pair_and_leave_clock_enable_loose() {
 }
 
 #[test]
+fn governed_membership_ignores_wildcard_only_unrouted_net() {
+    let b = profiled_board(&[
+        (1, "/SCKP", 16 * MM, 3 * MM, 0),
+        (2, "/SCKN", 16 * MM, 8 * MM, 0),
+        (3, "/SCKE0", 14 * MM, 13 * MM, 0),
+        (4, "/SA0", 26 * MM, 17 * MM, 0),
+    ]);
+    let mut drc = DrcEngine::new(&b);
+    for (net, y, end) in [(1, 3, 16), (2, 8, 16), (4, 17, 26)] {
+        route_row(&mut drc, net, y * MM, &[(F_CU, end * MM)]);
+    }
+    let pair = group(&b, "clk", &[1, 2, 3], 1.5);
+    let addr = group(&b, "addr", &[1, 2, 3, 4], 35.0);
+    let res = tune(&b, &mut drc, &[pair, addr]);
+    assert!(res[0].met, "governed SCK pair is matched: {res:?}");
+}
+
+#[test]
 fn looser_group_never_breaks_a_pair_that_cannot_follow() {
     // SCKN is hemmed in by foreign tracks, so lengthening SCKP alone would break the pair.
     let b = profiled_board(&[

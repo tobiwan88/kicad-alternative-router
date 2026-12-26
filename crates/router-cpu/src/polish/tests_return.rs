@@ -71,6 +71,7 @@ fn test_board(num_layers: usize, size_nm: i64) -> BoardIR {
         })
         .collect();
     BoardIR {
+        pad_zone_connections: Vec::new(),
         name: "polish_test".into(),
         layers,
         outline_nm: vec![(0, 0), (size_nm, 0), (size_nm, size_nm), (0, size_nm)],
@@ -125,6 +126,7 @@ fn gnd_plane_board(size_nm: i64) -> BoardIR {
     let mut board = test_board(4, size_nm);
     board.dominant_inner_plane_net = vec![None, Some(2), None, None];
     board.planes.push(PlaneIR {
+        pad_connection: Default::default(),
         id: 0,
         net_id: 2,
         layer_idx: 1,
@@ -151,6 +153,7 @@ fn gnd_plane_board(size_nm: i64) -> BoardIR {
     });
     // Second GND inner plane (layer 2) so return vias stitch >= 2 layers.
     board.planes.push(PlaneIR {
+        pad_connection: Default::default(),
         id: 1,
         net_id: 2,
         layer_idx: 2,
@@ -282,6 +285,7 @@ fn return_via_skips_single_layer_gnd_plane() {
     let mut board = test_board(4, 20_000_000);
     board.dominant_inner_plane_net = vec![None, Some(2), None, None];
     board.planes.push(PlaneIR {
+        pad_connection: Default::default(),
         id: 0,
         net_id: 2,
         layer_idx: 1,
@@ -323,6 +327,7 @@ fn is_gnd_plane_point_rejects_embedded_foreign_split_plane() {
     board.planes.insert(
         0,
         PlaneIR {
+            pad_connection: Default::default(),
             id: 99,
             net_id: 1,
             layer_idx: 1,

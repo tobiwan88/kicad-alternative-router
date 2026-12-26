@@ -4,14 +4,15 @@ pub(super) fn seg_len_nm(s: &SegmentIR) -> f64 {
     ((s.bx_nm - s.ax_nm) as f64).hypot((s.by_nm - s.ay_nm) as f64)
 }
 
-/// Fraction of `pos` length lying within `thresh_nm` of a same-layer `neg` segment.
-fn coupled_length_fraction(pos: &[SegmentIR], neg: &[SegmentIR], thresh_nm: f64) -> f64 {
+/// Fraction of `pos` length lying within the per-layer threshold of a same-layer `neg` segment.
+fn coupled_length_fraction(pos: &[SegmentIR], neg: &[SegmentIR], dp: &CompiledDiffPair) -> f64 {
     let total: f64 = pos.iter().map(seg_len_nm).sum();
     if total <= 0.0 || neg.is_empty() {
         return 0.0;
     }
     let mut coupled = 0.0f64;
     for s in pos {
+        let thresh_nm = (dp.width_nm + dp.gap_for_layer(s.layer_idx) + 150000) as f64;
         let len = seg_len_nm(s);
         if len <= 0.0 {
             continue;
@@ -58,9 +59,8 @@ pub(super) fn measure<'a>(
     }
     let pl = pos.iter().map(seg_len_nm).sum::<f64>();
     let nl = neg.iter().map(seg_len_nm).sum::<f64>();
-    let threshold = (dp.width_nm + dp.gap_nm + 150000) as f64;
-    let fraction = coupled_length_fraction(&pos, &neg, threshold)
-        .min(coupled_length_fraction(&neg, &pos, threshold));
+    let fraction =
+        coupled_length_fraction(&pos, &neg, dp).min(coupled_length_fraction(&neg, &pos, dp));
     let mut counts = [0usize; 2];
     for v in vias {
         counts[0] += usize::from(v.net_id == dp.pos_net);

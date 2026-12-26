@@ -160,6 +160,7 @@ mod tests {
     fn board_with_stackup(stackup: StackupIR) -> BoardIR {
         let names = ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"];
         BoardIR {
+            pad_zone_connections: Vec::new(),
             name: "t".into(),
             layers: names
                 .iter()

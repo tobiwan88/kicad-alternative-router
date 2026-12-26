@@ -82,6 +82,7 @@ fn test_board(num_layers: usize, size_nm: i64) -> BoardIR {
         })
         .collect();
     BoardIR {
+        pad_zone_connections: Vec::new(),
         name: "polish_test".into(),
         layers,
         outline_nm: vec![(0, 0), (size_nm, 0), (size_nm, size_nm), (0, size_nm)],
@@ -225,6 +226,7 @@ fn plane_connected_hop_via_is_preserved() {
     // Same-net (SIG) inner plane on In1.Cu (layer 1 = l_hop) covering both
     // hop vias. Removing either via would disconnect the plane.
     board.planes.push(PlaneIR {
+        pad_connection: Default::default(),
         id: 0,
         net_id: 1,
         layer_idx: 1,

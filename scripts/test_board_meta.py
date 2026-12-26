@@ -70,7 +70,8 @@ def make_pcbnew():
 class FakePad:
     def __init__(self, *, pos, shape_pos=None, offset=None, angle=0.0, size=(MM, MM),
                  shape=1, net="SIG", layers=(0,), number="1", drill=(0, 0), bbox=None,
-                 shape_pos_noarg=False, attribute=0):
+                 shape_pos_noarg=False, attribute=0, zone_connection=None):
+        self._zone_connection = zone_connection
         self._attribute = attribute
         self._pos, self._shape_pos, self._offset = V(*pos), shape_pos, offset
         self._angle, self._size, self._shape = angle, size, shape
@@ -127,6 +128,11 @@ class FakePad:
         if self._offset is None:
             raise AttributeError("no offset")
         return V(*self._offset)
+
+    def GetZoneConnection(self):
+        if self._zone_connection is None:
+            raise AttributeError("no zone connection")
+        return self._zone_connection
 
 
 class FakeRing:
@@ -233,8 +239,9 @@ class FakeFootprint:
 
 class FakeZone:
     def __init__(self, *, net="GND", is_rule_area=False, thermal_gap=0, thermal_width=0,
-                 min_thickness=0, priority=None, priority_fallback=None,
+                 min_thickness=0, priority=None, priority_fallback=None, pad_connection=None,
                  outline=((0, 0), (10 * MM, 0), (10 * MM, 10 * MM), (0, 10 * MM)), clearance=200_000):
+        self._pad_connection = pad_connection
         self._net, self._ko = net, is_rule_area
         self._gap, self._width, self._min_th = thermal_gap, thermal_width, min_thickness
         self._priority, self._priority_fb = priority, priority_fallback
@@ -280,6 +287,11 @@ class FakeZone:
         if self._priority_fb is None:
             raise AttributeError("no GetPriority")
         return self._priority_fb
+
+    def GetPadConnection(self):
+        if self._pad_connection is None:
+            raise AttributeError("no pad connection")
+        return self._pad_connection
 
 
 def _zone_with_assigned_priority(zone, value):
@@ -603,10 +615,49 @@ class TuningProfileAndThermalTests(unittest.TestCase):
         # by defaults path in zone_thermal_fields via a bare object:
         fields = bio.zone_thermal_fields(object())
         self.assertEqual(fields, {"thermal_gap_nm": 0, "thermal_bridge_width_nm": 0,
-                                  "min_thickness_nm": 0, "priority": 0, "thermal_min_spokes": 2})
+                                  "min_thickness_nm": 0, "priority": 0, "thermal_min_spokes": 2,
+                                  "pad_connection": "thermal"})
         result = meta(FakeBoard(zones=[z]))
         zone = [zz for zz in result["zones"] if not zz["is_keepout"]][0]
         self.assertEqual(zone["thermal_min_spokes"], 2)
+        self.assertEqual(zone["pad_connection"], "thermal")
+
+    def test_zone_pad_connection_mapping(self):
+        cases = [(-1, "inherited"), (0, "none"), (1, "thermal"), (2, "solid"),
+                 (3, "tht_thermal"), ("solid", "solid"), ("THT_THERMAL", "tht_thermal"),
+                 ("bogus", "thermal"), (99, "thermal")]
+        zones = [FakeZone(net=f"Z{i}", pad_connection=value)
+                 for i, (value, _) in enumerate(cases)]
+        result = meta(FakeBoard(zones=zones))
+        got = {z["net_name"]: z["pad_connection"] for z in result["zones"] if not z["is_keepout"]}
+        for i, (_, want) in enumerate(cases):
+            self.assertEqual(got[f"Z{i}"], want)
+
+    def test_pad_zone_connection_mapping(self):
+        pads = [FakePad(pos=(MM, MM), zone_connection=v, number=str(i))
+                for i, v in enumerate([-1, 0, 2, "thermal", "bogus"])]
+        pads.append(FakePad(pos=(2 * MM, MM), number="9"))
+        result = meta(FakeBoard([FakeFootprint("J1", pads)]))
+        got = [p["zone_connection"] for p in result["pads"]]
+        self.assertEqual(got, ["inherited", "none", "solid", "thermal", "inherited", "inherited"])
+
+    def test_kicad_pro_fallback_after_malformed_first_candidate(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bad = root / "bad"
+            good = root / "good"
+            bad.mkdir()
+            good.mkdir()
+            (bad / "board.kicad_pro").write_text("{not json", encoding="utf-8")
+            (bad / "board.kicad_pcb").write_text("(kicad_pcb)", encoding="utf-8")
+            (good / "board.kicad_pro").write_text(json.dumps({
+                "tuning_profiles": {"tuning_profiles_impedance_geometric": [{
+                    "profile_name": "GOOD", "enable_time_domain_tuning": True,
+                    "layer_entries": [{"signal_layer": "F.Cu", "delay": 6000}]}]},
+            }), encoding="utf-8")
+            board = FakeBoard(file_name=str(good / "board.kicad_pcb"))
+            profiles, _ = bio.parse_tuning_profiles(board, bad / "board.kicad_pcb")
+            self.assertEqual([p["profile_name"] for p in profiles], ["GOOD"])
 
 
 if __name__ == "__main__":

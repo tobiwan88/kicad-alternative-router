@@ -105,6 +105,7 @@ fn outer_pour_smd_pad_starved_thermals_add_risk() {
         local_clearance_nm: 0,
     };
     let pour = |id: usize, net_id: NetId, half: i64| PlaneIR {
+        pad_connection: Default::default(),
         id,
         net_id,
         layer_idx: 0,
@@ -132,6 +133,7 @@ fn outer_pour_smd_pad_starved_thermals_add_risk() {
     // Smaller foreign polygon listed first would shadow `plane_owner_at`;
     // the explicit per-layer outer-pour check must still see the SMD pad.
     let board = BoardIR {
+        pad_zone_connections: Vec::new(),
         name: "thermal_smd_test".into(),
         layers: (0..2)
             .map(|i| LayerIR {
@@ -206,6 +208,7 @@ fn outer_pour_smd_pad_starved_thermals_add_risk() {
 fn minimal_board() -> BoardIR {
     use grid_core::{LayerIR, NetClassIR, NetIR, StackupIR};
     BoardIR {
+        pad_zone_connections: Vec::new(),
         name: "minimal_test".into(),
         layers: (0..2)
             .map(|i| LayerIR {

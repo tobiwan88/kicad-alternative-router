@@ -69,6 +69,7 @@ fn test_board(num_layers: usize, size_nm: i64) -> BoardIR {
         })
         .collect();
     BoardIR {
+        pad_zone_connections: Vec::new(),
         name: "polish_test".into(),
         layers,
         outline_nm: vec![(0, 0), (size_nm, 0), (size_nm, size_nm), (0, size_nm)],
