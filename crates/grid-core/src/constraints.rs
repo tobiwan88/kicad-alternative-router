@@ -949,6 +949,30 @@ pub fn compile_constraints(
         }
     }
 
+    // 6. DRU disallowed layers (native .kicad_dru `disallow track`).
+    if !board.rules.dru_disallowed_layers.is_empty() {
+        comp.active = true;
+        for &(net_id, layer_idx) in &board.rules.dru_disallowed_layers {
+            if net_id == 0 || layer_idx >= 64 {
+                continue;
+            }
+            let idx = (net_id - 1) as usize;
+            if idx >= comp.net_constraints.len() {
+                comp.net_constraints.resize_with(idx + 1, || NetConstraint {
+                    allowed_layer_mask: comp.all_layers_mask,
+                    preferred_layer_mask: comp.all_layers_mask,
+                    non_preferred_penalty: 0,
+                    via_cost_override: None,
+                    via_cost_mult: 1,
+                    max_vias: None,
+                    width_nm_override: None,
+                    clearance_nm_override: None,
+                });
+            }
+            comp.net_constraints[idx].allowed_layer_mask &= !(1u64 << layer_idx);
+        }
+    }
+
     Ok(comp)
 }
 
@@ -1262,5 +1286,24 @@ mod tests {
             dru.contains(r#"(condition "A.NetName == '/S\\'\"CL\\\\x'")"#),
             "net name with ', \" and \\ not two-level escaped:\n{dru}"
         );
+    }
+
+    #[test]
+    fn dru_disallowed_layers_compiled_by_apply_constraints() {
+        let mut board = sample_4l_board();
+        let dram_id = board.nets.iter().find(|n| n.name == "/SCL").unwrap().id;
+        let in1 = board
+            .layers
+            .iter()
+            .position(|l| l.name == "In1.Cu")
+            .unwrap();
+        // Name the layer In6.Cu semantics aside: use the In1 slot as the disallowed layer.
+        board.rules.dru_disallowed_layers = vec![(dram_id, in1)];
+        let comp = board
+            .apply_constraints(&RoutingConstraints::default())
+            .unwrap();
+        assert!(comp.active);
+        assert!(!comp.is_layer_allowed(dram_id, in1));
+        assert!(comp.is_layer_allowed(dram_id, 0));
     }
 }

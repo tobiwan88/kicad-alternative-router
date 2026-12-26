@@ -202,8 +202,9 @@ impl RoutingGrid {
 
         // 2. Mark keepouts (wire & via).
         for ko in &board.keepouts {
-            let pad_w = min_track_half;
-            let pad_v = min_via_r;
+            let ko_clr = ko.clearance_nm.max(0);
+            let pad_w = min_track_half + ko_clr;
+            let pad_v = min_via_r + ko_clr;
             let pad_max = pad_w.max(pad_v);
             let gx0 = (((ko.bbox_nm.0 - pad_max - origin_x_nm) / pitch_nm).max(0)) as usize;
             let gy0 = (((ko.bbox_nm.1 - pad_max - origin_y_nm) / pitch_nm).max(0)) as usize;
@@ -243,10 +244,17 @@ impl RoutingGrid {
             if !pad.is_through_hole && pad.net_id != 0 {
                 continue;
             }
-            let pad_hc = board
+            let max_net_hole_clr = board
                 .rules
-                .min_hole_clearance_nm
-                .max(pad.local_clearance_nm);
+                .net_hole_clearances
+                .values()
+                .copied()
+                .max()
+                .unwrap_or(0);
+            let pad_hc = board
+                .hole_clearance_for_net(pad.net_id)
+                .max(pad.local_clearance_nm)
+                .max(max_net_hole_clr);
             let pad_cu_clr = board.rules.min_clearance_nm.max(pad.local_clearance_nm);
             let clearance_via = min_via_r + pad_cu_clr;
             let clearance_hole =
@@ -396,37 +404,69 @@ impl RoutingGrid {
         let crosstalk_occ = vec![0u16; total_cells];
 
         // 5. Precompute per-netclass clearance halo stamps + O(1) pad ownership tables per distinct rule profile.
+        // Profiles are grouped by (width, own clearance, class, own hole clearance, via def);
+        // `profile_rep_nets[pi]` is a representative net whose own pair clearance drives
+        // the halo stamps, while pad/segment stamping uses exact pair clearances.
+        // Using the own-net clearance (never the max over foreign classes) keeps dense
+        // Default<->Default corridors at the Default clearance instead of exploding to
+        // e.g. a Default<->PoE clearance.
         let mut wire_halo_stamps = Vec::with_capacity(board.netclasses.len());
         let mut via_halo_stamps = Vec::with_capacity(board.netclasses.len());
-        let mut profiles: Vec<(i64, i64, i64, i64)> = Vec::new();
+        let mut profiles: Vec<(i64, i64, usize, i64, usize)> = Vec::new();
+        let mut profile_rep_nets: Vec<NetId> = Vec::new();
         let mut class_to_profile = Vec::with_capacity(board.netclasses.len());
         for nc in &board.netclasses {
-            let w_r = nc.width_nm / 2 + nc.clearance_nm;
+            let rep = board.nets.iter().find(|n| n.class_id == nc.id);
+            let rep_net = rep.map(|n| n.id).unwrap_or(0);
+            let own_clr = if rep_net > 0 {
+                board.pair_clearance_nm(rep_net, rep_net)
+            } else {
+                nc.clearance_nm.max(board.rules.min_clearance_nm)
+            };
+            let own_hole = if rep_net > 0 {
+                board.hole_clearance_for_net(rep_net)
+            } else {
+                board.rules.min_hole_clearance_nm
+            };
+            let track_w = rep.map(|n| n.width_nm).unwrap_or(nc.width_nm);
+            let via_idx = rep
+                .map(|n| n.via_def_idx)
+                .unwrap_or(nc.via_def_idx)
+                .min(board.via_defs.len() - 1);
+            let w_r = nc.width_nm / 2 + own_clr;
             let r_cells_w = ((w_r + pitch_nm - 1) / pitch_nm).max(0) as i32;
             wire_halo_stamps.push(make_circle_stamp(r_cells_w.min(3)));
-            let vd = &board.via_defs[nc.via_def_idx.min(board.via_defs.len() - 1)];
-            let v_r = vd.diameter_nm / 2 + nc.clearance_nm;
+            let vd = &board.via_defs[via_idx];
+            let v_r = vd.diameter_nm / 2 + own_clr;
             let r_cells_v = ((v_r + pitch_nm - 1) / pitch_nm).max(1) as i32;
             via_halo_stamps.push(make_circle_stamp(r_cells_v.min(4)));
 
-            let key = (nc.width_nm, nc.clearance_nm, vd.diameter_nm, vd.drill_nm);
+            let key = (track_w, own_clr, nc.id, own_hole, via_idx);
             if let Some(pos) = profiles.iter().position(|&k| k == key) {
                 class_to_profile.push(pos);
             } else {
                 class_to_profile.push(profiles.len());
                 profiles.push(key);
+                profile_rep_nets.push(rep_net);
             }
         }
-        // Extend profiles with unique per-net (width, clearance, via) overrides so wide/HV nets get exact pad maps.
+        // Extend profiles with unique per-net overrides so wide/HV nets get exact pad maps.
         let mut net_to_profile = Vec::with_capacity(board.nets.len());
         for net in &board.nets {
-            let vd = &board.via_defs[net.via_def_idx.min(board.via_defs.len() - 1)];
-            let key = (net.width_nm, net.clearance_nm, vd.diameter_nm, vd.drill_nm);
+            let via_idx = net.via_def_idx.min(board.via_defs.len() - 1);
+            let key = (
+                net.width_nm,
+                board.pair_clearance_nm(net.id, net.id),
+                net.class_id,
+                board.hole_clearance_for_net(net.id),
+                via_idx,
+            );
             if let Some(pos) = profiles.iter().position(|&k| k == key) {
                 net_to_profile.push(pos);
             } else {
                 net_to_profile.push(profiles.len());
                 profiles.push(key);
+                profile_rep_nets.push(net.id);
             }
         }
 
@@ -438,13 +478,18 @@ impl RoutingGrid {
         let inner_hole_clr = board.rules.inner_pth_hole_clearance_nm;
         let min_hole_to_hole = board.rules.min_hole_to_hole_nm;
 
-        for (pi, &(track_w, nc_clr, via_dia, via_drill)) in profiles.iter().enumerate() {
+        for (pi, &(track_w, own_clr, _class_id, hole_clr_prof, via_idx)) in
+            profiles.iter().enumerate()
+        {
+            let rep_net = profile_rep_nets[pi];
+            let via_dia = board.via_defs[via_idx].diameter_nm;
+            let via_drill = board.via_defs[via_idx].drill_nm;
             let mut pad_owner = vec![0u32; total_cells];
             let mut via_owner = vec![0u32; plane_cells];
             let track_half = track_w / 2;
             let via_r = via_dia / 2;
             let via_drill_r = via_drill / 2;
-            let clr = nc_clr.max(board.rules.min_clearance_nm);
+            let clr = own_clr.max(board.rules.min_clearance_nm);
             let wire_r_cells = (((track_w / 2 + clr + pitch_nm - 1) / pitch_nm).clamp(1, 3)) as i32;
             let via_r_cells = (((via_dia / 2 + clr + pitch_nm - 1) / pitch_nm).clamp(1, 4)) as i32;
             profile_wire_halo_stamps.push(make_circle_stamp(wire_r_cells));
@@ -458,8 +503,19 @@ impl RoutingGrid {
                 } else {
                     550_000.0
                 };
-                let pad_clr = clr.max(pad.local_clearance_nm);
-                let pad_ihc = inner_hole_clr.max(pad.local_clearance_nm);
+                let exact_clr = if pad.net_id == 0 {
+                    board.hole_clearance_for_net(rep_net)
+                } else {
+                    board.pair_clearance_nm(rep_net, pad.net_id)
+                };
+                let pad_clr = exact_clr.max(pad.local_clearance_nm);
+                let mut pad_ihc = inner_hole_clr
+                    .max(pad.local_clearance_nm)
+                    .max(hole_clr_prof)
+                    .max(board.hole_clearance_for_net(pad.net_id));
+                if pad.net_id == 0 {
+                    pad_ihc = pad_ihc.max(board.hole_clearance_for_net(rep_net));
+                }
                 let reach = pad.bound_r_nm
                     + via_r.max(track_half)
                     + pad_clr.max(pad_ihc)
@@ -565,9 +621,13 @@ impl RoutingGrid {
                 } else {
                     seg.net_id
                 };
-                let r_wire = (seg.width_nm / 2 + track_half + clr).max(0);
-                let r_via =
-                    (seg.width_nm / 2 + via_r + clr.max(board.rules.min_hole_clearance_nm)).max(0);
+                let seg_clr = if seg.net_id == 0 {
+                    board.hole_clearance_for_net(rep_net)
+                } else {
+                    board.pair_clearance_nm(rep_net, seg.net_id)
+                };
+                let r_wire = (seg.width_nm / 2 + track_half + seg_clr).max(0);
+                let r_via = (seg.width_nm / 2 + via_r + seg_clr).max(0);
                 let r_max = r_wire.max(r_via);
                 let gx0 =
                     (((seg.ax_nm.min(seg.bx_nm) - r_max - origin_x_nm) / pitch_nm).max(0)) as usize;
@@ -610,12 +670,19 @@ impl RoutingGrid {
             }
             for v in &board.fixed_vias {
                 let owner_val = if v.net_id == 0 { u32::MAX } else { v.net_id };
-                let r_wire =
-                    (v.diameter_nm / 2 + track_half + clr.max(board.rules.min_hole_clearance_nm))
-                        .max(0);
-                let r_via = (v.diameter_nm / 2 + via_r + clr)
+                let via_clr = if v.net_id == 0 {
+                    board.hole_clearance_for_net(rep_net)
+                } else {
+                    board.pair_clearance_nm(rep_net, v.net_id)
+                };
+                let r_wire = (v.diameter_nm / 2 + track_half + via_clr).max(0);
+                let r_via = (v.diameter_nm / 2 + via_r + via_clr)
                     .max(v.drill_nm / 2 + via_drill_r + min_hole_to_hole)
-                    .max(v.drill_nm / 2 + via_r + board.rules.min_hole_clearance_nm);
+                    .max(
+                        v.drill_nm / 2
+                            + via_r
+                            + board.hole_clearance_for_net(v.net_id).max(hole_clr_prof),
+                    );
                 let r_max = r_wire.max(r_via);
                 let gx0 = (((v.x_nm - r_max - origin_x_nm) / pitch_nm).max(0)) as usize;
                 let gy0 = (((v.y_nm - r_max - origin_y_nm) / pitch_nm).max(0)) as usize;
@@ -1226,6 +1293,85 @@ mod tests {
             grid.profile_wire_halo_stamps
         );
         assert_eq!(clean.profile_via_halo_stamps, grid.profile_via_halo_stamps);
+    }
+
+    #[test]
+    fn default_corridor_uses_own_clearance_not_class_pair_max() {
+        // Default<->PoE = 0.50 mm but Default own clearance = 0.125 mm.
+        // Row A (y=3mm): two Default pads, 0.30 mm edge gap; the midpoint cell is
+        // 0.15 mm from each edge = track_half(0.025) + own(0.125) => not blocked.
+        // Row B (y=7mm): Default/PoE pads, 0.35 mm edge gap; midpoint cell is
+        // 0.175 mm from the PoE edge < 0.025 + 0.50 => blocked for Default.
+        let mut a1 = pad(0, 4_750_000, 3_000_000, 100_000, 100_000, false);
+        a1.net_id = 1;
+        let mut a2 = pad(1, 5_250_000, 3_000_000, 100_000, 100_000, false);
+        a2.net_id = 2;
+        let mut b1 = pad(2, 4_625_000, 7_000_000, 100_000, 100_000, false);
+        b1.net_id = 1;
+        let mut b2 = pad(3, 5_175_000, 7_000_000, 100_000, 100_000, false);
+        b2.net_id = 3;
+        let mut board = make_board(2, vec![a1, a2, b1, b2], Vec::new());
+        board.rules.min_clearance_nm = 125_000;
+        board.rules.min_track_width_nm = 50_000;
+        board.rules.class_pair_clearances.insert((0, 1), 500_000);
+        board.netclasses = vec![
+            NetClassIR {
+                id: 0,
+                name: "Default".to_string(),
+                width_nm: 50_000,
+                clearance_nm: 125_000,
+                via_def_idx: 0,
+            },
+            NetClassIR {
+                id: 1,
+                name: "PoE".to_string(),
+                width_nm: 50_000,
+                clearance_nm: 125_000,
+                via_def_idx: 0,
+            },
+        ];
+        board.nets = vec![
+            NetIR {
+                id: 1,
+                name: "SIG_A".to_string(),
+                class_id: 0,
+                width_nm: 50_000,
+                clearance_nm: 125_000,
+                via_def_idx: 0,
+                pad_ids: vec![0, 2],
+            },
+            NetIR {
+                id: 2,
+                name: "SIG_B".to_string(),
+                class_id: 0,
+                width_nm: 50_000,
+                clearance_nm: 125_000,
+                via_def_idx: 0,
+                pad_ids: vec![1],
+            },
+            NetIR {
+                id: 3,
+                name: "POE_NET".to_string(),
+                class_id: 1,
+                width_nm: 50_000,
+                clearance_nm: 125_000,
+                via_def_idx: 0,
+                pad_ids: vec![3],
+            },
+        ];
+        assert_eq!(board.pair_clearance_nm(1, 2), 125_000);
+        assert_eq!(board.pair_clearance_nm(1, 3), 500_000);
+        let grid = RoutingGrid::build(&board, 100_000);
+        let mid_a = grid.cell_idx(50, 30, 0);
+        assert!(
+            !grid.is_pad_blocked_for(0, 1, mid_a),
+            "midpoint of 0.30mm Default-Default gap must not be blocked"
+        );
+        let mid_b = grid.cell_idx(49, 70, 0);
+        assert!(
+            grid.is_pad_blocked_for(0, 1, mid_b),
+            "midpoint of 0.35mm Default-PoE gap must be blocked"
+        );
     }
 
     #[test]

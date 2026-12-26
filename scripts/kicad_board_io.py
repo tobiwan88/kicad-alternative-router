@@ -434,7 +434,8 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
         dnv = bool(z.GetDoNotAllowVias()) if is_ko else False
         dnp = bool(z.GetDoNotAllowPads()) if is_ko else False
         min_th = int(z.GetMinThickness()) if hasattr(z, "GetMinThickness") else 0
-        clr_nm = int(z.GetLocalClearance()) if hasattr(z, "GetLocalClearance") else 0
+        # Rule-area keepouts: the zone outline itself is the boundary; keep 0.
+        clr_nm = 0 if is_ko else (int(z.GetLocalClearance()) if hasattr(z, "GetLocalClearance") else 0)
         ol = z.Outline()
         for oi in range(ol.OutlineCount()):
             c = ol.COutline(oi)
@@ -507,6 +508,85 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
                     "holes_nm": [],
                 }
             )
+    shape_t = getattr(pcbnew, "PCB_SHAPE_T", None)
+    if shape_t is not None:
+        inflate = int(ds.m_MinClearance)
+        for fp in board.GetFootprints():
+            if hasattr(fp, "IsNetTie") and fp.IsNetTie():
+                continue
+            for item in fp.GraphicalItems():
+                if (hasattr(item, "GetNetCode") and item.GetNetCode() != 0) or (
+                    hasattr(item, "GetNetname") and item.GetNetname()
+                ):
+                    continue
+                if item.Type() != shape_t:
+                    continue
+                layer = item.GetLayer()
+                if layer not in cu_set:
+                    continue
+                layer_name = board.GetLayerName(layer)
+                # Each polygon island is its own keepout; poly keepouts carry
+                # the design-rule clearance (exact graphic edge), bbox fallback
+                # is pre-inflated so its clearance stays 0.
+                candidates: list[tuple[list[list[int]], list[list[list[int]]], int, tuple[int, int, int, int]]] = []
+                if hasattr(item, "GetPolyShape"):
+                    try:
+                        ps = item.GetPolyShape()
+                        if ps is not None and ps.OutlineCount() >= 1:
+                            for oi in range(ps.OutlineCount()):
+                                c = ps.COutline(oi)
+                                pts = [[int(c.CPoint(i).x), int(c.CPoint(i).y)] for i in range(c.PointCount())]
+                                if len(pts) < 3:
+                                    continue
+                                holes_tmp = []
+                                if hasattr(ps, "HoleCount"):
+                                    for hi in range(ps.HoleCount(oi)):
+                                        hc = ps.CHole(oi, hi)
+                                        hpts = [[int(hc.CPoint(i).x), int(hc.CPoint(i).y)] for i in range(hc.PointCount())]
+                                        if len(hpts) >= 3:
+                                            holes_tmp.append(hpts)
+                                xs = [pt[0] for pt in pts]
+                                ys = [pt[1] for pt in pts]
+                                bbox4 = (min(xs) - inflate, min(ys) - inflate, max(xs) + inflate, max(ys) + inflate)
+                                candidates.append((pts, holes_tmp, inflate, bbox4))
+                    except Exception:
+                        candidates = []
+                if not candidates:
+                    bb = item.GetBoundingBox()
+                    if not (bb.GetWidth() > 0 and bb.GetHeight() > 0):
+                        continue
+                    x0 = int(bb.GetLeft()) - inflate
+                    y0 = int(bb.GetTop()) - inflate
+                    x1 = int(bb.GetRight()) + inflate
+                    y1 = int(bb.GetBottom()) + inflate
+                    candidates.append(([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], [], 0, (x0, y0, x1, y1)))
+                for outline_nm, holes_nm, clearance_nm, bbox4 in candidates:
+                    bx0, by0, bx1, by1 = bbox4
+                    has_active_pad = any(
+                        p["net_name"]
+                        and layer_name in p["layer_names"]
+                        and p["x_nm"] + max(p["sx_nm"], p["sy_nm"]) // 2 >= bx0
+                        and p["x_nm"] - max(p["sx_nm"], p["sy_nm"]) // 2 <= bx1
+                        and p["y_nm"] + max(p["sx_nm"], p["sy_nm"]) // 2 >= by0
+                        and p["y_nm"] - max(p["sx_nm"], p["sy_nm"]) // 2 <= by1
+                        for p in pads_out
+                    )
+                    if has_active_pad:
+                        continue
+                    zones_out.append(
+                        {
+                            "net_name": "",
+                            "layer": layer_name,
+                            "is_keepout": True,
+                            "do_not_allow_tracks": True,
+                            "do_not_allow_vias": True,
+                            "do_not_allow_pads": False,
+                            "min_thickness_nm": 0,
+                            "clearance_nm": clearance_nm,
+                            "outline_nm": outline_nm,
+                            "holes_nm": holes_nm,
+                        }
+                    )
     fixed_tracks, fixed_vias = extract_fixed_copper(pcbnew, board, strip_mode)
     return {
         "cu_layers": cu_names,

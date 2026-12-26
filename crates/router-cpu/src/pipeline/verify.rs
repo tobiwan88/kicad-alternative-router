@@ -1,4 +1,3 @@
-use super::sol::sol_copper_matches;
 use crate::config::RouteResult;
 use crate::config::RouterConfig;
 use crate::types::AStarScratch;
@@ -87,7 +86,6 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
     use crate::config::RouteResult;
     use crate::geometry::deduplicate_vias;
     use crate::geometry::final_connectivity_rescue;
-    use crate::post::compute_thermal_and_split_risk;
     use crate::post::eliminate_unnecessary_vias_2l;
     use crate::post::polish_via_in_pad_thermals;
     use crate::post::relocate_smd_via_in_pads;
@@ -97,7 +95,6 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
     use grid_core::NetId;
     use grid_core::SegmentIR;
     use grid_core::ViaIR;
-    use std::collections::HashMap;
     use std::collections::HashSet;
     use std::time::Instant;
     // Monotone Post-Phase-C thermal polish: relocate only outer-pour SMD PlaneDrop via-in-pads
@@ -215,34 +212,24 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
         via_cost,
         main_scratch,
     );
-    let (window_opt_windows_tried, window_opt_accepted, window_opt_ms) = if cfg.enable_window_opt {
-        let t_wo = Instant::now();
-        let wo_config = crate::window_opt::WindowOptConfig {
-            max_windows: if tasks.len() >= 400 { 24 } else { 12 },
-            max_elapsed_ms: if tasks.len() >= 400 { 5000 } else { 1800 },
-            allow_via_in_pad: cfg.allow_via_in_pad,
-        };
-        let wo_stats = crate::window_opt::run_window_optimizer(
-            board,
-            grid,
-            drc,
-            tap_ports,
-            constraints,
-            metal_backend,
-            &wo_config,
-            &cfg.focus_windows,
-            window_ranker,
-        );
-        metal_batches += wo_stats.metal_batches;
-        metal_ms += wo_stats.metal_ms;
-        (
-            wo_stats.windows_scanned,
-            wo_stats.windows_accepted,
-            t_wo.elapsed().as_secs_f64() * 1000.0,
-        )
-    } else {
-        (0, 0, 0.0)
-    };
+    let wo_out = super::metrics::run_window_opt(super::metrics::WindowOptArgs {
+        board,
+        grid,
+        drc,
+        tap_ports,
+        constraints,
+        cfg,
+        metal_backend,
+        task_count: tasks.len(),
+        window_ranker,
+    });
+    metal_batches += wo_out.metal_batches;
+    metal_ms += wo_out.metal_ms;
+    let window_opt_windows_tried = wo_out.windows_tried;
+    let window_opt_attempted = wo_out.window_opt_attempted;
+    let window_opt_accepted = wo_out.accepted;
+    let window_opt_rejects = wo_out.rejects;
+    let window_opt_ms = wo_out.ms;
     let acute_angles_fixed = crate::polish::eliminate_acute_angles(board, drc, &exempt_diff_nets);
     let length_match_results = if !lm_groups.is_empty() {
         crate::length_match::apply_length_matching(board, drc, &lm_groups)
@@ -263,170 +250,26 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
     let t_rep = t_rep_start.elapsed().as_secs_f64() * 1000.0;
 
     let t_drc_start = Instant::now();
-    drc.clear_routes();
-    for s in &final_segs {
-        drc.add_segment(s.clone());
-    }
-    for v in &final_vias {
-        drc.add_via(v.clone());
-    }
-    let violations = drc.check_all();
-    let estimated_thermal_risk = compute_thermal_and_split_risk(board, &final_segs, &final_vias);
-    let strict_plane_foreign_segs = final_segs
-        .iter()
-        .filter(|s| {
-            constraints
-                .strict_no_foreign
-                .get(s.layer_idx)
-                .copied()
-                .unwrap_or(false)
-                && constraints.layer_ref_net.get(s.layer_idx).and_then(|o| *o) != Some(s.net_id)
-        })
-        .count();
-
-    // Independent post-route verifier: recompute diff-pair metrics, impedance verification,
-    // max_vias budgets, and disallowed-layer segment violations from FINAL normalized geometry.
-    let mut constraint_violations = 0usize;
-    let mut seg_len_by_net: HashMap<NetId, f64> = HashMap::new();
-    let mut seg_len_by_net_layer: HashMap<(NetId, usize), f64> = HashMap::new();
-    let mut via_count_by_net: HashMap<NetId, usize> = HashMap::new();
-    for s in &final_segs {
-        let l = ((s.bx_nm - s.ax_nm) as f64).hypot((s.by_nm - s.ay_nm) as f64);
-        *seg_len_by_net.entry(s.net_id).or_insert(0.0) += l;
-        *seg_len_by_net_layer
-            .entry((s.net_id, s.layer_idx))
-            .or_insert(0.0) += l;
-    }
-    for v in &final_vias {
-        *via_count_by_net.entry(v.net_id).or_insert(0) += 1;
-    }
-    if constraints.active {
-        let escape_r = (grid.pitch_nm * 2 + 100_000) as f64;
-        let mut disallowed_segs = 0usize;
-        for s in &final_segs {
-            if !constraints.is_layer_allowed(s.net_id, s.layer_idx) {
-                let is_pad_escape = board.net(s.net_id).pad_ids.iter().any(|&pid| {
-                    let p = &board.pads[pid];
-                    let pad_has_allowed = (0..board.num_layers()).any(|l| {
-                        (p.layer_mask & (1u64 << l)) != 0
-                            && constraints.is_layer_allowed(s.net_id, l)
-                    });
-                    !pad_has_allowed
-                        && (p.layer_mask & (1u64 << s.layer_idx)) != 0
-                        && ((s.ax_nm - p.x_nm) as f64).hypot((s.ay_nm - p.y_nm) as f64) <= escape_r
-                        && ((s.bx_nm - p.x_nm) as f64).hypot((s.by_nm - p.y_nm) as f64) <= escape_r
-                });
-                if !is_pad_escape {
-                    disallowed_segs += 1;
-                }
-            }
-        }
-        if disallowed_segs > 0 {
-            constraint_violations += disallowed_segs;
-            arm_warnings.push(format!(
-                "{disallowed_segs} segment(s) violated allowed_layers / strict plane constraints"
-            ));
-        }
-        for net in &board.nets {
-            if let Some(nc) = constraints.for_net(net.id) {
-                if let Some(mv) = nc.max_vias {
-                    let used = *via_count_by_net.get(&net.id).unwrap_or(&0);
-                    if used > mv {
-                        constraint_violations += used - mv;
-                        arm_warnings.push(format!(
-                            "net `{}` used {used} vias exceeding max_vias={mv}",
-                            net.name
-                        ));
-                    }
-                }
-            }
-        }
-    }
-    // Recompute diff-pair final metrics post-Phase-D so skew/lengths are never stale.
-    for (dp_spec, dp_res) in constraints
-        .diff_pairs
-        .iter()
-        .zip(diff_pair_results.iter_mut())
-    {
-        if dp_res.coupled {
-            let pl = *seg_len_by_net.get(&dp_spec.pos_net).unwrap_or(&0.0) / 1e6;
-            let nl = *seg_len_by_net.get(&dp_spec.neg_net).unwrap_or(&0.0) / 1e6;
-            if pl > 0.0 || nl > 0.0 {
-                dp_res.pos_len_mm = (pl * 1000.0).round() / 1000.0;
-                dp_res.neg_len_mm = (nl * 1000.0).round() / 1000.0;
-                dp_res.skew_mm = ((pl - nl).abs() * 1000.0).round() / 1000.0;
-            }
-            dp_res.vias_per_leg = (*via_count_by_net.get(&dp_spec.pos_net).unwrap_or(&0))
-                .max(*via_count_by_net.get(&dp_spec.neg_net).unwrap_or(&0));
-        }
-    }
-    // Update impedance solution verification status from routed copper & diff-pair coupling state.
-    let mut verified_imp = constraints.impedance_solutions.clone();
-    for sol in &mut verified_imp {
-        if let Some(dp_res) = diff_pair_results.iter().find(|d| d.name == sol.name) {
-            if !dp_res.coupled {
-                sol.verified = false;
-                sol.status = "uncoupled_fallback".to_string();
-                continue;
-            }
-        }
-        if sol.kind == "differential" {
-            let matching_dp = constraints
-                .diff_pairs
-                .iter()
-                .zip(diff_pair_results.iter())
-                .find(|(sp, _)| {
-                    sp.name == sol.name
-                        || (sol
-                            .name
-                            .to_ascii_lowercase()
-                            .contains(&sp.name.to_ascii_lowercase()))
-                });
-            if let Some((_, dr)) = matching_dp {
-                if !dr.coupled {
-                    sol.verified = false;
-                    sol.status = "uncoupled_fallback".to_string();
-                    continue;
-                }
-            }
-        }
-        if sol.net_ids.is_empty() {
-            sol.verified = false;
-            sol.status = "no_target_nets".to_string();
-            continue;
-        }
-        if let Some(li) = board.layers.iter().position(|l| l.name == sol.layer) {
-            let has_matching_layer_copper =
-                sol_copper_matches(sol, li, &final_segs, &board.fixed_segments);
-            if has_matching_layer_copper {
-                sol.verified = true;
-                sol.status = "verified".to_string();
-            } else {
-                sol.verified = false;
-                sol.status = "layer_or_width_mismatch".to_string();
-            }
-        }
-    }
-    let _ = seg_len_by_net_layer;
+    let (internal_drc_violations, estimated_thermal_risk) =
+        super::metrics::reload_and_check(board, drc, &final_segs, &final_vias);
+    let routed_count = committed.iter().filter(|c| c.is_some()).count();
+    let pv = super::metrics::post_verify(super::metrics::PostVerifyArgs {
+        board,
+        grid,
+        constraints,
+        drc,
+        final_segs: &final_segs,
+        final_vias: &final_vias,
+        diff_pair_results: &mut diff_pair_results,
+        arm_warnings: &mut arm_warnings,
+        routed_tasks: routed_count,
+        total_tasks: tasks.len(),
+        metal_batches,
+        used_rayon,
+    });
     let t_drc = t_drc_start.elapsed().as_secs_f64() * 1000.0;
 
-    let routed_tasks = committed.iter().filter(|c| c.is_some()).count();
-    let unrouted_tasks = tasks.len() - routed_tasks;
-    let total_wl_nm: f64 = final_segs
-        .iter()
-        .map(|s| ((s.bx_nm - s.ax_nm) as f64).hypot((s.by_nm - s.ay_nm) as f64))
-        .sum();
     let total_ms = t_arm_start.elapsed().as_secs_f64() * 1000.0 + t_grid;
-
-    let backend_used = if metal_batches > 0 && used_rayon {
-        "hybrid_metal+rayon".to_string()
-    } else if metal_batches > 0 {
-        "metal".to_string()
-    } else if used_rayon {
-        "cpu_rayon".to_string()
-    } else {
-        "cpu_st".to_string()
-    };
 
     let constraint_report = ConstraintReport {
         active: constraints.active,
@@ -434,8 +277,8 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
         fixed_segments_preserved: fsc,
         fixed_vias_preserved: fvc,
         tasks_skipped_already_connected: skipped_already_connected,
-        strict_plane_foreign_segs,
-        impedance_solutions: verified_imp,
+        strict_plane_foreign_segs: pv.strict_plane_foreign_segs,
+        impedance_solutions: pv.verified_imp,
         diff_pairs: diff_pair_results,
         length_match_groups: length_match_results,
         warnings: arm_warnings,
@@ -451,8 +294,9 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
             total_tasks: tasks.len(),
             plane_drop_tasks: plane_drop_count,
             mst_tasks: mst_count,
-            routed_tasks,
-            unrouted_tasks,
+            routed_tasks: pv.routed_tasks,
+            unrouted_tasks: pv.unrouted_tasks,
+            open_components_final: pv.open_components_final,
             pathfinder_iterations: pf_iters,
             repair_rounds: repair_rounds_used,
             stitch_vias_added,
@@ -464,23 +308,25 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
             fixed_segments_preserved: fsc,
             fixed_vias_preserved: fvc,
             tasks_skipped_already_connected: skipped_already_connected,
-            strict_plane_foreign_segs,
-            constraint_violations,
+            strict_plane_foreign_segs: pv.strict_plane_foreign_segs,
+            constraint_violations: pv.constraint_violations,
             total_segs: final_segs.len(),
             total_vias: final_vias.len(),
-            total_wirelength_mm: (total_wl_nm / 1e6 * 1000.0).round() / 1000.0,
-            internal_drc_violations: violations.len(),
+            total_wirelength_mm: (pv.total_wirelength_nm / 1e6 * 1000.0).round() / 1000.0,
+            internal_drc_violations,
             estimated_thermal_risk,
             portfolio_arms_run: 1,
             winning_arm: arm_name.to_string(),
             policy_provider: "heuristic".to_string(),
             policy_fallback: None,
             threads_used,
-            backend_used,
+            backend_used: pv.backend_used,
             metal_batches,
             metal_ms: round2(metal_ms),
             window_opt_windows_tried,
             window_opt_accepted,
+            window_opt_attempted,
+            window_opt_rejects,
             window_opt_ms: round2(window_opt_ms),
             grid_ms: round2(t_grid),
             pathfinder_ms: round2(t_pf),

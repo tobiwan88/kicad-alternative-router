@@ -212,6 +212,32 @@ impl<'a> DrcEngine<'a> {
                     .map(|p| p.local_clearance_nm)
                     .max()
                     .unwrap_or(0),
+            )
+            .max(
+                board
+                    .rules
+                    .class_pair_clearances
+                    .values()
+                    .copied()
+                    .max()
+                    .unwrap_or(0),
+            )
+            .max(
+                board
+                    .rules
+                    .net_hole_clearances
+                    .values()
+                    .copied()
+                    .max()
+                    .unwrap_or(0),
+            )
+            .max(
+                board
+                    .keepouts
+                    .iter()
+                    .map(|k| k.clearance_nm)
+                    .max()
+                    .unwrap_or(0),
             );
 
         for pad in &board.pads {
@@ -441,9 +467,13 @@ impl<'a> DrcEngine<'a> {
                 )
             };
             let req = if ko.is_board_cutout {
-                hw + self.board.rules.min_copper_edge_clearance_nm
+                hw + self
+                    .board
+                    .rules
+                    .min_copper_edge_clearance_nm
+                    .max(ko.clearance_nm)
             } else {
-                hw
+                hw + ko.clearance_nm.max(0)
             };
             if d < req as f64 - 0.5 {
                 self.scratch = scratch;
@@ -477,7 +507,9 @@ impl<'a> DrcEngine<'a> {
                 } else {
                     self.board.rules.min_hole_clearance_nm
                 })
-                .max(pad.local_clearance_nm);
+                .max(pad.local_clearance_nm)
+                .max(self.board.hole_clearance_for_net(seg.net_id))
+                .max(self.board.hole_clearance_for_net(pad.net_id));
                 let d_h = grid_core::geom::dist_pt_seg(
                     pad.x_nm, pad.y_nm, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm,
                 );
@@ -509,7 +541,10 @@ impl<'a> DrcEngine<'a> {
                 self.scratch = scratch;
                 return Some((None, Some(vid as usize), ViolationKind::SegmentViaClearance));
             }
-            let hclr = self.board.rules.min_hole_clearance_nm;
+            let hclr = self
+                .board
+                .hole_clearance_for_net(seg.net_id)
+                .max(self.board.hole_clearance_for_net(v.net_id));
             if v.drill_nm > 0 && d < (hw + v.drill_nm / 2 + hclr) as f64 - 0.5 {
                 self.scratch = scratch;
                 return Some((
@@ -594,9 +629,13 @@ impl<'a> DrcEngine<'a> {
                     dist_pt_polygon_with_holes(via.x_nm, via.y_nm, &ko.polygon_nm, &ko.holes_nm)
                 };
                 let req = if ko.is_board_cutout {
-                    vr + self.board.rules.min_copper_edge_clearance_nm
+                    vr + self
+                        .board
+                        .rules
+                        .min_copper_edge_clearance_nm
+                        .max(ko.clearance_nm)
                 } else {
-                    vr
+                    vr + ko.clearance_nm.max(0)
                 };
                 if d < req as f64 - 0.5 {
                     self.scratch = scratch;
@@ -639,8 +678,8 @@ impl<'a> DrcEngine<'a> {
                         && d < (dr
                             + self
                                 .board
-                                .rules
-                                .min_hole_clearance_nm
+                                .hole_clearance_for_net(via.net_id)
+                                .max(self.board.hole_clearance_for_net(pad.net_id))
                                 .max(pad.local_clearance_nm)) as f64
                             - 0.5
                     {
@@ -657,7 +696,10 @@ impl<'a> DrcEngine<'a> {
                         } else {
                             self.board.rules.min_hole_clearance_nm
                         })
-                        .max(pad.local_clearance_nm)) as f64;
+                        .max(pad.local_clearance_nm)
+                        .max(self.board.hole_clearance_for_net(via.net_id))
+                        .max(self.board.hole_clearance_for_net(pad.net_id)))
+                        as f64;
                     if dc < hc_inner - 0.5 {
                         self.scratch = scratch;
                         return Some((None, None, ViolationKind::ViaHoleClearance));
@@ -698,7 +740,10 @@ impl<'a> DrcEngine<'a> {
             }
             let hc = (dr.max(o.drill_nm / 2)
                 + vr.max(o.diameter_nm / 2)
-                + self.board.rules.min_hole_clearance_nm) as f64;
+                + self
+                    .board
+                    .hole_clearance_for_net(via.net_id)
+                    .max(self.board.hole_clearance_for_net(o.net_id))) as f64;
             if dc < hc - 0.5 {
                 self.scratch = scratch;
                 return Some((None, Some(vid as usize), ViolationKind::ViaHoleClearance));
@@ -728,7 +773,13 @@ impl<'a> DrcEngine<'a> {
                     return Some((Some(sid as usize), None, ViolationKind::SegmentViaClearance));
                 }
                 if dr > 0
-                    && d < (dr + s.width_nm / 2 + self.board.rules.min_hole_clearance_nm) as f64
+                    && d < (dr
+                        + s.width_nm / 2
+                        + self
+                            .board
+                            .hole_clearance_for_net(via.net_id)
+                            .max(self.board.hole_clearance_for_net(s.net_id)))
+                        as f64
                         - 0.5
                 {
                     self.scratch = scratch;
@@ -790,9 +841,13 @@ impl<'a> DrcEngine<'a> {
                 )
             };
             let req = if ko.is_board_cutout {
-                hw + self.board.rules.min_copper_edge_clearance_nm
+                hw + self
+                    .board
+                    .rules
+                    .min_copper_edge_clearance_nm
+                    .max(ko.clearance_nm)
             } else {
-                hw
+                hw + ko.clearance_nm.max(0)
             };
             if d < req as f64 - 0.5 {
                 push_unique(&mut out, (None, None, ViolationKind::KeepoutViolation));
@@ -822,7 +877,9 @@ impl<'a> DrcEngine<'a> {
                 } else {
                     self.board.rules.min_hole_clearance_nm
                 })
-                .max(pad.local_clearance_nm);
+                .max(pad.local_clearance_nm)
+                .max(self.board.hole_clearance_for_net(seg.net_id))
+                .max(self.board.hole_clearance_for_net(pad.net_id));
                 let d_h = grid_core::geom::dist_pt_seg(
                     pad.x_nm, pad.y_nm, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm,
                 );
@@ -855,7 +912,14 @@ impl<'a> DrcEngine<'a> {
                 );
             }
             if v.drill_nm > 0
-                && d < (hw + v.drill_nm / 2 + self.board.rules.min_hole_clearance_nm) as f64 - 0.5
+                && d < (hw
+                    + v.drill_nm / 2
+                    + self
+                        .board
+                        .hole_clearance_for_net(seg.net_id)
+                        .max(self.board.hole_clearance_for_net(v.net_id)))
+                    as f64
+                    - 0.5
             {
                 push_unique(
                     &mut out,
@@ -947,9 +1011,13 @@ impl<'a> DrcEngine<'a> {
                     dist_pt_polygon_with_holes(via.x_nm, via.y_nm, &ko.polygon_nm, &ko.holes_nm)
                 };
                 let req = if ko.is_board_cutout {
-                    vr + self.board.rules.min_copper_edge_clearance_nm
+                    vr + self
+                        .board
+                        .rules
+                        .min_copper_edge_clearance_nm
+                        .max(ko.clearance_nm)
                 } else {
-                    vr
+                    vr + ko.clearance_nm.max(0)
                 };
                 if d < req as f64 - 0.5 {
                     push_unique(&mut out, (None, None, ViolationKind::KeepoutViolation));
@@ -987,8 +1055,8 @@ impl<'a> DrcEngine<'a> {
                         && d < (dr
                             + self
                                 .board
-                                .rules
-                                .min_hole_clearance_nm
+                                .hole_clearance_for_net(via.net_id)
+                                .max(self.board.hole_clearance_for_net(pad.net_id))
                                 .max(pad.local_clearance_nm)) as f64
                             - 0.5
                     {
@@ -1002,7 +1070,9 @@ impl<'a> DrcEngine<'a> {
                     } else {
                         self.board.rules.min_hole_clearance_nm
                     })
-                    .max(pad.local_clearance_nm);
+                    .max(pad.local_clearance_nm)
+                    .max(self.board.hole_clearance_for_net(via.net_id))
+                    .max(self.board.hole_clearance_for_net(pad.net_id));
                     if dc < (vr + pad.drill_nm / 2 + hclr) as f64 - 0.5 {
                         push_unique(&mut out, (None, None, ViolationKind::ViaHoleClearance));
                     }
@@ -1045,7 +1115,10 @@ impl<'a> DrcEngine<'a> {
             }
             let hc = (dr.max(o.drill_nm / 2)
                 + vr.max(o.diameter_nm / 2)
-                + self.board.rules.min_hole_clearance_nm) as f64;
+                + self
+                    .board
+                    .hole_clearance_for_net(via.net_id)
+                    .max(self.board.hole_clearance_for_net(o.net_id))) as f64;
             if dc < hc - 0.5 {
                 push_unique(
                     &mut out,
@@ -1078,7 +1151,13 @@ impl<'a> DrcEngine<'a> {
                     );
                 }
                 if dr > 0
-                    && d < (dr + s.width_nm / 2 + self.board.rules.min_hole_clearance_nm) as f64
+                    && d < (dr
+                        + s.width_nm / 2
+                        + self
+                            .board
+                            .hole_clearance_for_net(via.net_id)
+                            .max(self.board.hole_clearance_for_net(s.net_id)))
+                        as f64
                         - 0.5
                 {
                     push_unique(
@@ -1157,9 +1236,13 @@ impl<'a> DrcEngine<'a> {
                         )
                     };
                     let req = if ko.is_board_cutout {
-                        hw + self.board.rules.min_copper_edge_clearance_nm
+                        hw + self
+                            .board
+                            .rules
+                            .min_copper_edge_clearance_nm
+                            .max(ko.clearance_nm)
                     } else {
-                        hw
+                        hw + ko.clearance_nm.max(0)
                     };
                     if d < req as f64 - 0.5 {
                         out.push(DrcViolation {
@@ -1175,9 +1258,12 @@ impl<'a> DrcEngine<'a> {
                             y_nm: (seg.ay_nm + seg.by_nm) / 2,
                             gap_nm: (d - req as f64) as i64,
                             required_nm: if ko.is_board_cutout {
-                                self.board.rules.min_copper_edge_clearance_nm
+                                self.board
+                                    .rules
+                                    .min_copper_edge_clearance_nm
+                                    .max(ko.clearance_nm)
                             } else {
-                                0
+                                ko.clearance_nm.max(0)
                             },
                         });
                     }
@@ -1220,7 +1306,9 @@ impl<'a> DrcEngine<'a> {
                         } else {
                             self.board.rules.min_hole_clearance_nm
                         })
-                        .max(pad.local_clearance_nm);
+                        .max(pad.local_clearance_nm)
+                        .max(self.board.hole_clearance_for_net(seg.net_id))
+                        .max(self.board.hole_clearance_for_net(pad.net_id));
                         let d = grid_core::geom::dist_pt_seg(
                             pad.x_nm, pad.y_nm, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm,
                         );
@@ -1302,7 +1390,13 @@ impl<'a> DrcEngine<'a> {
                     v.x_nm, v.y_nm, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm,
                 );
                 if v.drill_nm > 0
-                    && d < (hw + v.drill_nm / 2 + self.board.rules.min_hole_clearance_nm) as f64
+                    && d < (hw
+                        + v.drill_nm / 2
+                        + self
+                            .board
+                            .hole_clearance_for_net(seg.net_id)
+                            .max(self.board.hole_clearance_for_net(v.net_id)))
+                        as f64
                         - 0.5
                 {
                     out.push(DrcViolation {
@@ -1317,7 +1411,10 @@ impl<'a> DrcEngine<'a> {
                         x_nm: v.x_nm,
                         y_nm: v.y_nm,
                         gap_nm: (d as i64) - hw - v.drill_nm / 2,
-                        required_nm: self.board.rules.min_hole_clearance_nm,
+                        required_nm: self
+                            .board
+                            .hole_clearance_for_net(seg.net_id)
+                            .max(self.board.hole_clearance_for_net(v.net_id)),
                     });
                 }
                 if d < (hw + v.diameter_nm / 2 + clr) as f64 - 0.5 {
@@ -1395,9 +1492,13 @@ impl<'a> DrcEngine<'a> {
                             dist_pt_polygon_with_holes(v.x_nm, v.y_nm, &ko.polygon_nm, &ko.holes_nm)
                         };
                         let req = if ko.is_board_cutout {
-                            vr + self.board.rules.min_copper_edge_clearance_nm
+                            vr + self
+                                .board
+                                .rules
+                                .min_copper_edge_clearance_nm
+                                .max(ko.clearance_nm)
                         } else {
-                            vr
+                            vr + ko.clearance_nm.max(0)
                         };
                         if d < req as f64 - 0.5 {
                             out.push(DrcViolation {
@@ -1413,9 +1514,12 @@ impl<'a> DrcEngine<'a> {
                                 y_nm: v.y_nm,
                                 gap_nm: (d as i64) - req,
                                 required_nm: if ko.is_board_cutout {
-                                    self.board.rules.min_copper_edge_clearance_nm
+                                    self.board
+                                        .rules
+                                        .min_copper_edge_clearance_nm
+                                        .max(ko.clearance_nm)
                                 } else {
-                                    0
+                                    ko.clearance_nm.max(0)
                                 },
                             });
                             ko_hit = true;
@@ -1482,7 +1586,15 @@ impl<'a> DrcEngine<'a> {
                 let max_dr = dr.max(o.drill_nm / 2);
                 let max_vr = vr.max(o.diameter_nm / 2);
                 if max_dr > 0
-                    && dc < (max_dr + max_vr + self.board.rules.min_hole_clearance_nm) as f64 - 0.5
+                    && dc
+                        < (max_dr
+                            + max_vr
+                            + self
+                                .board
+                                .hole_clearance_for_net(v.net_id)
+                                .max(self.board.hole_clearance_for_net(o.net_id)))
+                            as f64
+                            - 0.5
                 {
                     out.push(DrcViolation {
                         kind: ViolationKind::ViaHoleClearance,
@@ -1496,7 +1608,10 @@ impl<'a> DrcEngine<'a> {
                         x_nm: v.x_nm,
                         y_nm: v.y_nm,
                         gap_nm: (dc as i64) - max_dr - max_vr,
-                        required_nm: self.board.rules.min_hole_clearance_nm,
+                        required_nm: self
+                            .board
+                            .hole_clearance_for_net(v.net_id)
+                            .max(self.board.hole_clearance_for_net(o.net_id)),
                     });
                 }
             }
@@ -1572,8 +1687,8 @@ impl<'a> DrcEngine<'a> {
                             && d < (dr
                                 + self
                                     .board
-                                    .rules
-                                    .min_hole_clearance_nm
+                                    .hole_clearance_for_net(v.net_id)
+                                    .max(self.board.hole_clearance_for_net(pad.net_id))
                                     .max(pad.local_clearance_nm))
                                 as f64
                                 - 0.5
@@ -1595,8 +1710,8 @@ impl<'a> DrcEngine<'a> {
                                 gap_nm: (d as i64) - dr,
                                 required_nm: self
                                     .board
-                                    .rules
-                                    .min_hole_clearance_nm
+                                    .hole_clearance_for_net(v.net_id)
+                                    .max(self.board.hole_clearance_for_net(pad.net_id))
                                     .max(pad.local_clearance_nm),
                             });
                         }
@@ -1608,7 +1723,9 @@ impl<'a> DrcEngine<'a> {
                         } else {
                             self.board.rules.min_hole_clearance_nm
                         })
-                        .max(pad.local_clearance_nm);
+                        .max(pad.local_clearance_nm)
+                        .max(self.board.hole_clearance_for_net(v.net_id))
+                        .max(self.board.hole_clearance_for_net(pad.net_id));
                         let dc = ((v.x_nm - pad.x_nm) as f64).hypot((v.y_nm - pad.y_nm) as f64);
                         if !hole_emitted_for_pad
                             && dc < (vr + pad.drill_nm / 2 + hclr) as f64 - 0.5
@@ -2052,6 +2169,7 @@ mod tests {
             circle: None,
             bbox_nm: (4_000_000, 4_000_000, 6_000_000, 6_000_000),
             is_board_cutout: true,
+            clearance_nm: 0,
         };
         let mut board = simple_board();
         board.pads.clear();
@@ -2161,6 +2279,7 @@ mod tests {
             circle: None,
             bbox_nm: (0, 0, 10_000_000, 10_000_000),
             is_board_cutout: false,
+            clearance_nm: 0,
         };
         let mut board = simple_board();
         board.pads.clear();
@@ -2368,5 +2487,143 @@ mod tests {
 
         let mut drc = DrcEngine::new(&board);
         assert!(drc.find_via_conflict(&via_at(260_000), None).is_none());
+    }
+
+    #[test]
+    fn poe_default_pair_clearance_enforced_by_find_and_check_all() {
+        let mut board = simple_board();
+        board.pads.clear();
+        board.netclasses.push(NetClassIR {
+            id: 1,
+            name: "PoE".into(),
+            width_nm: 200_000,
+            clearance_nm: 200_000,
+            via_def_idx: 0,
+        });
+        board.nets[1].class_id = 1;
+        board.nets[1].name = "POE_NET".into();
+        board.rules.class_pair_clearances.insert((0, 1), 500_000);
+        assert_eq!(board.pair_clearance_nm(1, 2), 500_000);
+        let mut drc = DrcEngine::new(&board);
+        drc.add_segment(SegmentIR {
+            net_id: 1,
+            layer_idx: 0,
+            width_nm: 200_000,
+            ax_nm: 1_000_000,
+            ay_nm: 2_000_000,
+            bx_nm: 9_000_000,
+            by_nm: 2_000_000,
+        });
+        // 0.3 mm copper gap: passes the 0.2 mm default, fails the 0.5 mm PoE pair rule.
+        let bad = SegmentIR {
+            net_id: 2,
+            layer_idx: 0,
+            width_nm: 200_000,
+            ax_nm: 1_000_000,
+            ay_nm: 2_500_000,
+            bx_nm: 9_000_000,
+            by_nm: 2_500_000,
+        };
+        assert_eq!(
+            drc.find_segment_conflict(&bad, None).map(|c| c.2),
+            Some(ViolationKind::SegmentSegmentClearance)
+        );
+        assert!(!drc.find_all_segment_conflicts(&bad, None).is_empty());
+        drc.add_segment(bad);
+        assert!(drc
+            .check_all()
+            .iter()
+            .any(|v| v.kind == ViolationKind::SegmentSegmentClearance && v.required_nm == 500_000));
+    }
+
+    #[test]
+    fn gnd_net_hole_clearance_enforced_against_npth() {
+        let mut board = simple_board();
+        board.rules.min_hole_clearance_nm = 100_000;
+        board.rules.inner_pth_hole_clearance_nm = 100_000;
+        board.nets[0].name = "GND".into();
+        board.rules.net_hole_clearances.insert(1, 250_000);
+        let pad = &mut board.pads[0];
+        pad.net_id = 0;
+        pad.layer_mask = 0;
+        pad.is_through_hole = true;
+        pad.drill_nm = 400_000;
+        let seg_at = |gap_nm: i64| SegmentIR {
+            net_id: 1,
+            layer_idx: 0,
+            width_nm: 200_000,
+            ax_nm: 2_000_000,
+            ay_nm: 5_000_000 + 200_000 + 100_000 + gap_nm,
+            bx_nm: 8_000_000,
+            by_nm: 5_000_000 + 200_000 + 100_000 + gap_nm,
+        };
+        let mut drc = DrcEngine::new(&board);
+        // 0.1 mm hole gap passes the 0.1 mm global rule but fails GND's 0.25 mm rule.
+        let bad = seg_at(100_000);
+        assert_eq!(
+            drc.find_segment_conflict(&bad, None).map(|c| c.2),
+            Some(ViolationKind::SegmentHoleClearance)
+        );
+        assert!(!drc.find_all_segment_conflicts(&bad, None).is_empty());
+        let mut drc = DrcEngine::new(&board);
+        drc.add_segment(bad);
+        assert!(drc
+            .check_all()
+            .iter()
+            .any(|v| v.kind == ViolationKind::SegmentHoleClearance && v.required_nm >= 250_000));
+        let mut drc = DrcEngine::new(&board);
+        assert!(drc.find_segment_conflict(&seg_at(300_000), None).is_none());
+    }
+
+    #[test]
+    fn cynthion_close_vias_0_0244mm_gap_caught_by_find_and_check_all() {
+        let mut board = simple_board();
+        board.pads.clear();
+        board.outline_nm = vec![
+            (100_000_000, 90_000_000),
+            (120_000_000, 90_000_000),
+            (120_000_000, 110_000_000),
+            (100_000_000, 110_000_000),
+        ];
+        board.bbox_nm = (100_000_000, 90_000_000, 120_000_000, 110_000_000);
+        board.rules.min_clearance_nm = 127_000;
+        board.rules.min_hole_clearance_nm = 0;
+        board.rules.min_hole_to_hole_nm = 0;
+        for n in &mut board.nets {
+            n.clearance_nm = 127_000;
+        }
+        // Centre distance ~481.3 um; copper gap ~24.4 um < 127 um required.
+        let v1 = ViaIR {
+            net_id: 1,
+            x_nm: 108_625_000,
+            y_nm: 99_975_500,
+            diameter_nm: 457_200,
+            drill_nm: 203_200,
+            via_def_idx: 0,
+            top_layer: 0,
+            bottom_layer: 2,
+        };
+        let v2 = ViaIR {
+            net_id: 2,
+            x_nm: 108_950_000,
+            y_nm: 100_330_900,
+            diameter_nm: 457_200,
+            drill_nm: 203_200,
+            via_def_idx: 0,
+            top_layer: 0,
+            bottom_layer: 2,
+        };
+        let mut drc = DrcEngine::new(&board);
+        drc.add_via(v1.clone());
+        assert!(drc.find_via_conflict(&v2, None).is_some());
+        assert!(!drc.find_all_via_conflicts(&v2, None).is_empty());
+        drc.add_via(v2);
+        let violations = drc.check_all();
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.kind == ViolationKind::ViaViaClearance),
+            "{violations:?}"
+        );
     }
 }

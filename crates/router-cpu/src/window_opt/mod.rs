@@ -38,13 +38,62 @@ impl Default for WindowOptConfig {
 }
 
 #[derive(Debug, Clone, Default)]
+pub struct WindowRejectCounts {
+    pub no_terminal: usize,
+    pub no_path: usize,
+    pub conversion_failed: usize,
+    pub drc_conflict: usize,
+    pub via_blocker: usize,
+    pub blocker_limit: usize,
+    pub ripup_failed: usize,
+    pub oracle_rejected: usize,
+    pub deadline: usize,
+}
+
+impl WindowRejectCounts {
+    pub fn to_map(&self) -> std::collections::BTreeMap<String, usize> {
+        let mut out = std::collections::BTreeMap::new();
+        let entries = [
+            ("no_terminal", self.no_terminal),
+            ("no_path", self.no_path),
+            ("conversion_failed", self.conversion_failed),
+            ("drc_conflict", self.drc_conflict),
+            ("via_blocker", self.via_blocker),
+            ("blocker_limit", self.blocker_limit),
+            ("ripup_failed", self.ripup_failed),
+            ("oracle_rejected", self.oracle_rejected),
+            ("deadline", self.deadline),
+        ];
+        for (k, v) in entries {
+            if v > 0 {
+                out.insert(k.to_string(), v);
+            }
+        }
+        out
+    }
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct WindowOptStats {
     pub windows_scanned: usize,
+    pub windows_attempted: usize,
     pub windows_accepted: usize,
+    pub rejects: WindowRejectCounts,
     pub metal_batches: usize,
     pub metal_ms: f64,
     pub before_score: Option<OracleScore>,
     pub after_score: Option<OracleScore>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct WindowCtx<'a> {
+    pub board: &'a BoardIR,
+    pub grid: &'a RoutingGrid,
+    pub tap_ports: &'a [Vec<TapPort>],
+    pub constraints: &'a CompiledConstraints,
+    pub allow_via_in_pad: bool,
+    pub t0: Instant,
+    pub max_elapsed_ms: u64,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -74,36 +123,43 @@ pub(crate) fn run_window_optimizer(
         return stats;
     }
     let hot = discover_hot_windows(board, grid, drc, focus_windows, ranker);
-    stats.windows_scanned = hot.len().min(config.max_windows);
     let mut best = before;
     let mut scratch = AStarScratch::new(grid.total_cells(), grid.width * grid.height);
     let mut metal_backend = metal_backend;
+    let ctx = WindowCtx {
+        board,
+        grid,
+        tap_ports,
+        constraints,
+        allow_via_in_pad: config.allow_via_in_pad,
+        t0: start,
+        max_elapsed_ms: config.max_elapsed_ms,
+    };
     for window in hot.iter().take(config.max_windows) {
-        if start.elapsed().as_millis() as u64 > config.max_elapsed_ms {
-            break;
+        if start.elapsed().as_millis() as u64 >= config.max_elapsed_ms {
+            stats.rejects.deadline += 1;
+            continue;
         }
+        stats.windows_attempted += 1;
         let accepted = optimize_hot_window(
-            board,
-            grid,
+            ctx,
             drc,
-            tap_ports,
-            constraints,
             window,
             metal_backend.as_deref_mut(),
             &mut stats,
             &mut scratch,
-            config.allow_via_in_pad,
             &mut best,
-            start,
-            config.max_elapsed_ms,
         );
         if accepted {
             stats.windows_accepted += 1;
         }
     }
+    stats.windows_scanned = stats.windows_attempted;
     stats.after_score = Some(evaluate_board_oracle(board, drc, constraints));
     stats
 }
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_w5;

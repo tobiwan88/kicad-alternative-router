@@ -302,20 +302,22 @@ pub fn route_board_with_constraints(
                 .sum()
         };
         let inner_plane_foreign_mm_bucket = (inner_foreign_mm / 2.0).round() as usize;
-        (
+        // Array key: 13 fields exceed tuple `Ord` arity (12).
+        [
             r.metrics.internal_drc_violations,
-            r.metrics.unrouted_tasks,
-            r.metrics.strict_plane_foreign_segs,
             r.metrics.constraint_violations,
             uncoupled_dp,
+            r.metrics.open_components_final,
+            r.metrics.unrouted_tasks,
+            r.metrics.strict_plane_foreign_segs,
             unmatched_lg,
             r.metrics.estimated_thermal_risk,
             inner_plane_foreign_mm_bucket,
             smd_vip_count,
             r.metrics.total_vias,
-            (r.metrics.total_wirelength_mm * 1000.0).round() as i64,
+            (r.metrics.total_wirelength_mm * 1000.0).round() as usize,
             *ai,
-        )
+        ]
     });
 
     let (_, mut winner) = arm_results.into_iter().next().expect("at least one arm");

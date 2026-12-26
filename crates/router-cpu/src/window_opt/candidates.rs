@@ -87,7 +87,19 @@ fn split_pads(board: &BoardIR, nid: NetId) -> (Vec<usize>, Vec<usize>) {
     (pads[..n].to_vec(), pads[n..].to_vec())
 }
 fn min_clear_spokes(board: &BoardIR, drc: &DrcEngine, pad: &PadIR) -> Option<usize> {
-    if pad.net_id == 0 || !board.outer_pour_covers_pad(pad) {
+    if pad.net_id == 0 {
+        return None;
+    }
+    let n_layers = board.num_layers();
+    let inner_pour_covers = pad.is_through_hole
+        && board.planes.iter().any(|p| {
+            p.is_inner
+                && p.net_id == pad.net_id
+                && p.layer_idx > 0
+                && p.layer_idx + 1 < n_layers
+                && point_in_polygon(pad.x_nm, pad.y_nm, &p.polygon_nm)
+        });
+    if !board.outer_pour_covers_pad(pad) && !inner_pour_covers {
         return None;
     }
     let clr = board.pair_clearance_nm(pad.net_id, pad.net_id).max(150_000);
@@ -97,19 +109,30 @@ fn min_clear_spokes(board: &BoardIR, drc: &DrcEngine, pad: &PadIR) -> Option<usi
         (pad.x_nm, pad.y_nm + pad.hy_nm + 450_000),
         (pad.x_nm, pad.y_nm - pad.hy_nm - 450_000),
     ];
+    let mut layers: Vec<usize> = vec![0, n_layers.saturating_sub(1)];
+    if inner_pour_covers {
+        layers.extend(1..n_layers.saturating_sub(1));
+    }
     let mut worst: Option<usize> = None;
-    for l in [0usize, board.num_layers().saturating_sub(1)] {
-        if l >= board.num_layers() || (pad.layer_mask & (1u64 << l)) == 0 {
+    'layers: for l in layers {
+        if l >= n_layers {
+            continue;
+        }
+        let is_inner_layer = l > 0 && l + 1 < n_layers;
+        if !is_inner_layer && (pad.layer_mask & (1u64 << l)) == 0 {
+            continue;
+        }
+        if is_inner_layer && !pad.is_through_hole {
             continue;
         }
         let has_pour = board.planes.iter().any(|p| {
-            !p.is_inner
+            p.is_inner == is_inner_layer
                 && p.layer_idx == l
                 && p.net_id == pad.net_id
                 && point_in_polygon(pad.x_nm, pad.y_nm, &p.polygon_nm)
         });
         if !has_pour {
-            continue;
+            continue 'layers;
         }
         let clear = dirs
             .iter()
@@ -117,11 +140,11 @@ fn min_clear_spokes(board: &BoardIR, drc: &DrcEngine, pad: &PadIR) -> Option<usi
                 let sb = drc.segs.iter().flatten().any(|s| {
                     s.layer_idx == l
                         && s.net_id != pad.net_id
-                        && dist_seg_seg(
-                            pad.x_nm, pad.y_nm, ex, ey, s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm,
-                        ) < (s.width_nm / 2 + clr) as f64
+                        && seg_blocks_spoke(s, pad, ex, ey, clr)
                 }) || drc.vias.iter().flatten().any(|v| {
                     v.net_id != pad.net_id
+                        && v.top_layer.min(v.bottom_layer) <= l
+                        && l <= v.top_layer.max(v.bottom_layer)
                         && dist_pt_seg(v.x_nm, v.y_nm, pad.x_nm, pad.y_nm, ex, ey)
                             < (v.diameter_nm / 2 + clr) as f64
                 });
@@ -131,6 +154,12 @@ fn min_clear_spokes(board: &BoardIR, drc: &DrcEngine, pad: &PadIR) -> Option<usi
         worst = Some(worst.map_or(clear, |w: usize| w.min(clear)));
     }
     worst
+}
+
+fn seg_blocks_spoke(s: &grid_core::SegmentIR, pad: &PadIR, ex: i64, ey: i64, clr: i64) -> bool {
+    dist_seg_seg(
+        pad.x_nm, pad.y_nm, ex, ey, s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm,
+    ) < (s.width_nm / 2 + clr) as f64
 }
 pub(crate) fn discover_hot_windows(
     board: &BoardIR,
@@ -146,15 +175,57 @@ pub(crate) fn discover_hot_windows(
         if comps.len() < 2 {
             continue;
         }
-        let mut ids = comps[0].clone();
-        ids.extend(comps[1].iter().copied());
-        let roi = roi_from_bbox(grid, pad_bbox(board, &ids), 3_500_000);
+        // Closest distinct component pair (tight ROI around just that pair).
+        let mut best: Option<(f64, usize, usize, usize, usize)> = None;
+        for ci in 0..comps.len() {
+            for cj in ci + 1..comps.len() {
+                for &pa in &comps[ci] {
+                    for &pb in &comps[cj] {
+                        let (Some(a), Some(b)) = (board.pads.get(pa), board.pads.get(pb)) else {
+                            continue;
+                        };
+                        let d = ((b.x_nm - a.x_nm) as f64).hypot((b.y_nm - a.y_nm) as f64);
+                        if best.is_none_or(|(bd, ..)| d < bd) {
+                            best = Some((d, ci, cj, pa, pb));
+                        }
+                    }
+                }
+            }
+        }
+        let Some((_, ci, cj, pa, pb)) = best else {
+            continue;
+        };
+        let (a, b) = (&board.pads[pa], &board.pads[pb]);
+        let tight = (
+            a.x_nm.min(b.x_nm),
+            a.y_nm.min(b.y_nm),
+            a.x_nm.max(b.x_nm),
+            a.y_nm.max(b.y_nm),
+        );
+        let roi = roi_from_bbox(grid, tight, 3_500_000);
+        let rx = (
+            tight.0 - 3_500_000,
+            tight.1 - 3_500_000,
+            tight.2 + 3_500_000,
+            tight.3 + 3_500_000,
+        );
+        let in_roi = |pid: usize| {
+            board.pads.get(pid).is_some_and(|p| {
+                p.x_nm >= rx.0 && p.x_nm <= rx.2 && p.y_nm >= rx.1 && p.y_nm <= rx.3
+            })
+        };
+        let mut src = vec![pa];
+        src.extend(comps[ci].iter().copied().filter(|&p| p != pa && in_roi(p)));
+        src.truncate(16);
+        let mut dst = vec![pb];
+        dst.extend(comps[cj].iter().copied().filter(|&p| p != pb && in_roi(p)));
+        dst.truncate(16);
         out.push(mk(
             id,
             "open",
             net.id,
-            comps[0].clone(),
-            comps[1].clone(),
+            src,
+            dst,
             roi,
             comps.len() - 1,
             0,

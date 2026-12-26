@@ -22,6 +22,7 @@ use router_metal::MetalBackend;
 use std::collections::HashMap;
 use std::time::Instant;
 pub(crate) mod halos;
+pub(crate) mod metrics;
 pub(crate) mod pathfinder;
 pub(crate) mod repair;
 pub(crate) mod ripup;

@@ -99,6 +99,8 @@ pub struct RouteMetrics {
     pub mst_tasks: usize,
     pub routed_tasks: usize,
     pub unrouted_tasks: usize,
+    #[serde(default)]
+    pub open_components_final: usize,
     pub pathfinder_iterations: usize,
     pub repair_rounds: usize,
     pub stitch_vias_added: usize,
@@ -127,6 +129,10 @@ pub struct RouteMetrics {
     pub metal_ms: f64,
     pub window_opt_windows_tried: usize,
     pub window_opt_accepted: usize,
+    #[serde(default)]
+    pub window_opt_attempted: usize,
+    #[serde(default)]
+    pub window_opt_rejects: std::collections::BTreeMap<String, usize>,
     pub window_opt_ms: f64,
     pub grid_ms: f64,
     pub pathfinder_ms: f64,

@@ -19,6 +19,14 @@ pub struct DesignRules {
     pub min_hole_to_hole_nm: i64,
     pub min_via_diameter_nm: i64,
     pub min_via_drill_nm: i64,
+    #[serde(default)]
+    pub min_via_annular_width_nm: i64,
+    #[serde(default)]
+    pub class_pair_clearances: HashMap<(usize, usize), i64>,
+    #[serde(default)]
+    pub net_hole_clearances: HashMap<NetId, i64>,
+    #[serde(default)]
+    pub dru_disallowed_layers: Vec<(NetId, usize)>,
 }
 
 impl Default for DesignRules {
@@ -33,6 +41,10 @@ impl Default for DesignRules {
             min_hole_to_hole_nm: 300_000,
             min_via_diameter_nm: 500_000,
             min_via_drill_nm: 300_000,
+            min_via_annular_width_nm: 0,
+            class_pair_clearances: HashMap::new(),
+            net_hole_clearances: HashMap::new(),
+            dru_disallowed_layers: Vec::new(),
         }
     }
 }
@@ -102,6 +114,8 @@ pub struct KeepoutIR {
     /// must additionally keep `min_copper_edge_clearance_nm` from the edge.
     #[serde(default)]
     pub is_board_cutout: bool,
+    #[serde(default)]
+    pub clearance_nm: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -232,6 +246,8 @@ pub struct MetaRulesJson {
     pub min_hole_to_hole_nm: i64,
     pub min_via_diameter_nm: i64,
     pub min_via_drill_nm: i64,
+    #[serde(default)]
+    pub min_via_annular_width_nm: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -303,6 +319,54 @@ fn shoelace_area(poly: &[(i64, i64)]) -> f64 {
     (sum * 0.5).abs()
 }
 
+pub fn glob_matches_net(name: &str, pattern: &str) -> bool {
+    let n: Vec<char> = name.chars().collect();
+    let p: Vec<char> = pattern.chars().collect();
+    let mut dp = vec![vec![false; n.len() + 1]; p.len() + 1];
+    dp[0][0] = true;
+    for i in 1..=p.len() {
+        if p[i - 1] == '*' {
+            dp[i][0] = dp[i - 1][0];
+        }
+    }
+    for i in 1..=p.len() {
+        for j in 1..=n.len() {
+            dp[i][j] = match p[i - 1] {
+                '*' => dp[i - 1][j] || dp[i][j - 1],
+                '?' => dp[i - 1][j - 1],
+                c => {
+                    dp[i - 1][j - 1]
+                        && c.eq_ignore_ascii_case(&n[j - 1])
+                        && (c.is_ascii() == n[j - 1].is_ascii() || c == n[j - 1])
+                }
+            };
+        }
+    }
+    dp[p.len()][n.len()]
+}
+
+pub fn dsn_class_matches_dru(dsn_name: &str, dru_cls: &str) -> bool {
+    fn canon(s: &str) -> String {
+        let t = s.trim().to_ascii_lowercase();
+        if t == "kicad_default" {
+            "default".to_string()
+        } else {
+            t
+        }
+    }
+    let want = canon(dru_cls.trim());
+    dsn_name.split(',').any(|tok| canon(tok) == want)
+}
+
+fn fmt_um(nm: i64) -> String {
+    if nm % 1000 == 0 {
+        format!("{}", nm / 1000)
+    } else {
+        let s = format!("{:.3}", nm as f64 / 1000.0);
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
 impl BoardIR {
     pub fn from_dsn(dsn: &DsnDesign, meta: Option<&BoardMetaJson>, dru: Option<&DruRules>) -> Self {
         Self::from_dsn_with_wiring(dsn, meta, dru, false)
@@ -366,6 +430,9 @@ impl BoardIR {
             if r.min_via_drill_nm > 0 {
                 rules.min_via_drill_nm = r.min_via_drill_nm;
             }
+            if r.min_via_annular_width_nm > 0 {
+                rules.min_via_annular_width_nm = r.min_via_annular_width_nm;
+            }
         }
         let mut ref_pad_pair_clearance_nm = HashMap::new();
         if let Some(d) = dru {
@@ -374,6 +441,9 @@ impl BoardIR {
             }
             if let Some(c) = d.global_min_clearance_nm {
                 rules.min_clearance_nm = rules.min_clearance_nm.max(c);
+            }
+            if let Some(a) = d.min_annular_width_nm {
+                rules.min_via_annular_width_nm = rules.min_via_annular_width_nm.max(a);
             }
             for ov in &d.pad_pair_overrides {
                 ref_pad_pair_clearance_nm.insert(ov.reference.clone(), ov.min_clearance_nm);
@@ -395,11 +465,52 @@ impl BoardIR {
                 layers: layer_names.clone(),
             });
         }
-        let via_name_to_idx: HashMap<&str, usize> = via_defs
-            .iter()
-            .enumerate()
-            .map(|(i, v)| (v.name.as_str(), i))
-            .collect();
+        let orig_via_names: Vec<String> = via_defs.iter().map(|v| v.name.clone()).collect();
+        {
+            let min_drill = rules.min_via_drill_nm;
+            for vd in via_defs.iter_mut() {
+                let clamped_drill = if min_drill > 0 {
+                    vd.drill_nm.max(min_drill)
+                } else {
+                    vd.drill_nm
+                };
+                let req_dia = rules.min_via_diameter_nm.max(
+                    if rules.min_via_annular_width_nm > 0 && clamped_drill > 0 {
+                        clamped_drill + 2 * rules.min_via_annular_width_nm
+                    } else {
+                        0
+                    },
+                );
+                let clamped_dia = if req_dia > 0 {
+                    vd.diameter_nm.max(req_dia)
+                } else {
+                    vd.diameter_nm
+                };
+                if clamped_drill != vd.drill_nm || clamped_dia != vd.diameter_nm {
+                    vd.drill_nm = clamped_drill;
+                    vd.diameter_nm = clamped_dia;
+                    let span = vd
+                        .name
+                        .split('[')
+                        .nth(1)
+                        .and_then(|s| s.split(']').next())
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| format!("0-{}", num_layers.saturating_sub(1)));
+                    vd.name = format!(
+                        "Via[{span}]_{}:{}_um",
+                        fmt_um(vd.diameter_nm),
+                        fmt_um(vd.drill_nm)
+                    );
+                }
+            }
+        }
+        let mut via_name_to_idx: HashMap<String, usize> = HashMap::new();
+        for (i, v) in via_defs.iter().enumerate() {
+            via_name_to_idx.insert(v.name.clone(), i);
+            via_name_to_idx.insert(orig_via_names[i].clone(), i);
+        }
+        let via_name_to_idx_owned = via_name_to_idx;
+        let via_name_to_idx = &via_name_to_idx_owned;
 
         // Netclasses
         let mut netclasses = Vec::new();
@@ -711,6 +822,7 @@ impl BoardIR {
                             circle: None,
                             bbox_nm: bb,
                             is_board_cutout: false,
+                            clearance_nm: z.clearance_nm.max(0),
                         });
                     }
                 } else if !z.net_name.is_empty() {
@@ -751,6 +863,7 @@ impl BoardIR {
                     circle: None,
                     bbox_nm: bb,
                     is_board_cutout: true,
+                    clearance_nm: 0,
                 });
             }
         } else {
@@ -792,6 +905,7 @@ impl BoardIR {
                     circle,
                     bbox_nm: bb,
                     is_board_cutout: false,
+                    clearance_nm: 0,
                 });
             }
             for dp in &dsn.planes {
@@ -901,6 +1015,7 @@ impl BoardIR {
                     circle,
                     bbox_nm: bb,
                     is_board_cutout: false,
+                    clearance_nm: 0,
                 });
             }
         }
@@ -1063,6 +1178,89 @@ impl BoardIR {
             }
         }
 
+        if let Some(d) = dru {
+            for cp in &d.class_pair_clearances {
+                let a_ids: Vec<usize> = netclasses
+                    .iter()
+                    .filter(|nc| dsn_class_matches_dru(&nc.name, &cp.class_a))
+                    .map(|nc| nc.id)
+                    .collect();
+                let b_ids: Vec<usize> = netclasses
+                    .iter()
+                    .filter(|nc| dsn_class_matches_dru(&nc.name, &cp.class_b))
+                    .map(|nc| nc.id)
+                    .collect();
+                for &ca in &a_ids {
+                    for &cb in &b_ids {
+                        let key = (ca.min(cb), ca.max(cb));
+                        let e = rules.class_pair_clearances.entry(key).or_insert(0);
+                        *e = (*e).max(cp.min_clearance_nm);
+                    }
+                }
+            }
+            for nh in &d.net_hole_clearances {
+                for net in &nets {
+                    if glob_matches_net(&net.name, &nh.net_name_glob) {
+                        let e = rules.net_hole_clearances.entry(net.id).or_insert(0);
+                        *e = (*e).max(nh.min_hole_clearance_nm);
+                    }
+                }
+            }
+            let mut disallowed: Vec<(NetId, usize)> = Vec::new();
+            for dr in &d.disallowed_layer_rules {
+                if !dr.disallow_tracks {
+                    continue;
+                }
+                let scoped = !dr.layer_scope.trim().is_empty();
+                if !scoped {
+                    continue;
+                }
+                let has_globs = !dr.net_name_globs.is_empty();
+                let has_classes = !dr.net_classes.is_empty();
+                if !(dr.unconditional || has_globs || has_classes) {
+                    continue;
+                }
+                let layers_for_rule: Vec<usize> = match dr.layer_scope.trim() {
+                    "inner" => (1..num_layers.saturating_sub(1)).collect(),
+                    "outer" => vec![0, num_layers.saturating_sub(1)],
+                    "" => Vec::new(),
+                    scope => layer_names
+                        .iter()
+                        .position(|n| n == scope)
+                        .map(|li| vec![li])
+                        .unwrap_or_default(),
+                };
+                if layers_for_rule.is_empty() {
+                    continue;
+                }
+                for net in &nets {
+                    let name_hit = has_globs
+                        && dr
+                            .net_name_globs
+                            .iter()
+                            .any(|g| glob_matches_net(&net.name, g));
+                    let class_hit = has_classes
+                        && dr.net_classes.iter().any(|c| {
+                            netclasses
+                                .get(net.class_id)
+                                .is_some_and(|nc| dsn_class_matches_dru(&nc.name, c))
+                        });
+                    let matched = dr.unconditional
+                        || (has_globs && has_classes && (name_hit || class_hit))
+                        || (has_globs && !has_classes && name_hit)
+                        || (!has_globs && has_classes && class_hit);
+                    if matched {
+                        for &li in &layers_for_rule {
+                            disallowed.push((net.id, li));
+                        }
+                    }
+                }
+            }
+            disallowed.sort_unstable();
+            disallowed.dedup();
+            rules.dru_disallowed_layers = disallowed;
+        }
+
         Self {
             name: dsn.name.clone(),
             layers,
@@ -1126,11 +1324,53 @@ impl BoardIR {
     #[inline]
     pub fn pair_clearance_nm(&self, n1: NetId, n2: NetId) -> i64 {
         let mut clr = self.rules.min_clearance_nm;
+        let mut c1: Option<usize> = None;
+        let mut c2: Option<usize> = None;
         if n1 > 0 {
-            clr = clr.max(self.nets[(n1 - 1) as usize].clearance_nm);
+            if let Some(net) = self.nets.get((n1 - 1) as usize) {
+                clr = clr.max(net.clearance_nm);
+                c1 = Some(net.class_id);
+            }
         }
         if n2 > 0 {
-            clr = clr.max(self.nets[(n2 - 1) as usize].clearance_nm);
+            if let Some(net) = self.nets.get((n2 - 1) as usize) {
+                clr = clr.max(net.clearance_nm);
+                c2 = Some(net.class_id);
+            }
+        }
+        if let (Some(ca), Some(cb)) = (c1, c2) {
+            let key = (ca.min(cb), ca.max(cb));
+            if let Some(&v) = self.rules.class_pair_clearances.get(&key) {
+                clr = clr.max(v);
+            }
+        }
+        clr
+    }
+
+    pub fn hole_clearance_for_net(&self, net_id: NetId) -> i64 {
+        if net_id == 0 {
+            return self.rules.min_hole_clearance_nm;
+        }
+        self.rules.min_hole_clearance_nm.max(
+            self.rules
+                .net_hole_clearances
+                .get(&net_id)
+                .copied()
+                .unwrap_or(0),
+        )
+    }
+
+    pub fn max_pair_clearance_for_net(&self, net_id: NetId) -> i64 {
+        let mut clr = self.pair_clearance_nm(net_id, net_id);
+        if net_id > 0 {
+            if let Some(net) = self.nets.get((net_id - 1) as usize) {
+                let cid = net.class_id;
+                for (&(ca, cb), &v) in &self.rules.class_pair_clearances {
+                    if ca == cid || cb == cid {
+                        clr = clr.max(v);
+                    }
+                }
+            }
         }
         clr
     }
@@ -1242,5 +1482,185 @@ mod tests {
             !blocked,
             "U1:A1 must not be inside any block_tracks keepout in DSN-only mode"
         );
+    }
+
+    fn dru_test_dsn() -> String {
+        r#"
+        (pcb dru_test
+          (resolution um 1)
+          (structure
+            (layer F.Cu (type signal))
+            (layer In1.Cu (type signal))
+            (layer In2.Cu (type signal))
+            (layer In3.Cu (type signal))
+            (layer In4.Cu (type signal))
+            (layer In5.Cu (type signal))
+            (layer In6.Cu (type signal))
+            (layer B.Cu (type signal))
+            (boundary (path pcb 0 0 0 30000 0 30000 -20000 0 -20000 0 0))
+            (via "Via[0-13]_450:100_um")
+            (rule (width 200) (clearance 200))
+          )
+          (library
+            (image R (pin P1 1 0 0) (pin P1 2 1000 0))
+            (padstack P1 (shape (circle F.Cu 500)))
+            (padstack "Via[0-13]_450:100_um" (shape (circle F.Cu 450)))
+          )
+          (placement
+            (component R (place R1 5000 -5000 front 0))
+          )
+          (network
+            (net SIG1 (pins R1-1))
+            (net GND (pins R1-2))
+            (net POE_NET (pins R1-1))
+            (net "/DRAM/DQ0" (pins R1-2))
+            (class kicad_default SIG1 GND "/DRAM/DQ0"
+              (circuit (use_via "Via[0-13]_450:100_um"))
+              (rule (width 200) (clearance 200)))
+            (class PoE POE_NET
+              (circuit (use_via "Via[0-13]_450:100_um"))
+              (rule (width 200) (clearance 200)))
+          )
+        )
+        "#
+        .to_string()
+    }
+
+    fn dru_test_dru() -> dsn_ses_io::dru::DruRules {
+        dsn_ses_io::dru::parse_dru(
+            r#"
+(version 1)
+(rule "DDR3_DISALLOW_IN6_REF"
+    (layer "In6.Cu")
+    (condition "A.NetName == '/DRAM/*'")
+    (constraint disallow track))
+(rule "clearance_PoE"
+    (condition "A.NetClass == 'Default' && B.NetClass == 'PoE'")
+    (constraint clearance (min 0.5mm)))
+(rule "clearance3"
+    (condition "A.NetName == 'GND' && !(A.Type == 'Zone' && B.Type == 'Zone')")
+    (constraint hole_clearance (min 0.25mm)))
+"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn dsn_class_matches_dru_aliases_and_lists() {
+        assert!(dsn_class_matches_dru("kicad_default", "Default"));
+        assert!(dsn_class_matches_dru("kicad_default", "kicad_default"));
+        assert!(dsn_class_matches_dru("EMMC,Default", "EMMC"));
+        assert!(dsn_class_matches_dru("EMMC,Default", "Default"));
+        assert!(dsn_class_matches_dru("EMMC, Default", "default"));
+        assert!(!dsn_class_matches_dru("EMMC,Default", "PoE"));
+    }
+
+    #[test]
+    fn polarfire_via_drill_clamped_to_min_drill_and_annular() {
+        let dsn = parse_dsn(&dru_test_dsn()).unwrap();
+        let meta = BoardMetaJson {
+            cu_layers: vec![
+                "F.Cu".into(),
+                "In1.Cu".into(),
+                "In2.Cu".into(),
+                "In3.Cu".into(),
+                "In4.Cu".into(),
+                "In5.Cu".into(),
+                "In6.Cu".into(),
+                "B.Cu".into(),
+            ],
+            rules: MetaRulesJson {
+                min_track_width_nm: 90_000,
+                min_clearance_nm: 90_000,
+                min_copper_edge_clearance_nm: 100_000,
+                min_hole_clearance_nm: 200_000,
+                min_hole_to_hole_nm: 300_000,
+                min_via_diameter_nm: 350_000,
+                min_via_drill_nm: 150_000,
+                min_via_annular_width_nm: 100_000,
+            },
+            pads: Vec::new(),
+            zones: Vec::new(),
+            stackup: Vec::new(),
+            fixed_tracks: Vec::new(),
+            fixed_vias: Vec::new(),
+            holes_nm: Vec::new(),
+        };
+        let board = BoardIR::from_dsn(&dsn, Some(&meta), None);
+        let vd = &board.via_defs[0];
+        assert_eq!(vd.diameter_nm, 450_000);
+        assert_eq!(vd.drill_nm, 150_000);
+        assert_eq!(vd.name, "Via[0-13]_450:150_um");
+    }
+
+    #[test]
+    fn via_annular_width_widens_diameter_for_large_drill() {
+        // drill 200_000 > min_drill 150_000, dia 350_000, annular 100_000
+        // => required dia = 200_000 + 2*100_000 = 400_000 (per-via, not global min drill).
+        let dsn_text = dru_test_dsn()
+            .replace("Via[0-13]_450:100_um", "Via[0-13]_350:200_um")
+            .replace("(circle F.Cu 450)", "(circle F.Cu 350)");
+        let dsn = parse_dsn(&dsn_text).unwrap();
+        assert_eq!(dsn.via_defs[0].diameter_nm, 350_000);
+        assert_eq!(dsn.via_defs[0].drill_nm, 200_000);
+        let meta = BoardMetaJson {
+            cu_layers: vec![
+                "F.Cu".into(),
+                "In1.Cu".into(),
+                "In2.Cu".into(),
+                "In3.Cu".into(),
+                "In4.Cu".into(),
+                "In5.Cu".into(),
+                "In6.Cu".into(),
+                "B.Cu".into(),
+            ],
+            rules: MetaRulesJson {
+                min_track_width_nm: 90_000,
+                min_clearance_nm: 90_000,
+                min_copper_edge_clearance_nm: 100_000,
+                min_hole_clearance_nm: 200_000,
+                min_hole_to_hole_nm: 300_000,
+                min_via_diameter_nm: 350_000,
+                min_via_drill_nm: 150_000,
+                min_via_annular_width_nm: 100_000,
+            },
+            pads: Vec::new(),
+            zones: Vec::new(),
+            stackup: Vec::new(),
+            fixed_tracks: Vec::new(),
+            fixed_vias: Vec::new(),
+            holes_nm: Vec::new(),
+        };
+        let board = BoardIR::from_dsn(&dsn, Some(&meta), None);
+        let vd = &board.via_defs[0];
+        assert_eq!(vd.drill_nm, 200_000);
+        assert_eq!(vd.diameter_nm, 400_000);
+        assert_eq!(vd.name, "Via[0-13]_400:200_um");
+    }
+
+    #[test]
+    fn dru_compiles_class_pair_net_hole_and_disallowed_layers() {
+        let dsn = parse_dsn(&dru_test_dsn()).unwrap();
+        let dru = dru_test_dru();
+        let board = BoardIR::from_dsn(&dsn, None, Some(&dru));
+        let id_of = |name: &str| board.nets.iter().find(|n| n.name == name).unwrap().id;
+        let sig = id_of("SIG1");
+        let gnd = id_of("GND");
+        let poe = id_of("POE_NET");
+        let dram = id_of("/DRAM/DQ0");
+        assert_eq!(board.pair_clearance_nm(sig, poe), 500_000);
+        assert_eq!(board.pair_clearance_nm(sig, gnd), 200_000);
+        assert_eq!(board.hole_clearance_for_net(gnd), 250_000);
+        assert_eq!(
+            board.rules.net_hole_clearances.get(&gnd).copied(),
+            Some(250_000)
+        );
+        let in6 = board
+            .layers
+            .iter()
+            .position(|l| l.name == "In6.Cu")
+            .unwrap();
+        assert_eq!(in6, 6);
+        assert!(board.rules.dru_disallowed_layers.contains(&(dram, in6)));
     }
 }

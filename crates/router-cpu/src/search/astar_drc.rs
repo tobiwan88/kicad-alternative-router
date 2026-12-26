@@ -21,8 +21,54 @@ pub(crate) struct HardBlockedOpts<'a> {
     pub(crate) remaining_vias: Option<usize>,
 }
 
+macro_rules! hard_blocked_wrapper {
+    ($name:ident, $seed:expr) => {
+        #[allow(clippy::too_many_arguments)]
+        pub(crate) fn $name(
+            board: &BoardIR,
+            grid: &RoutingGrid,
+            task: &RouteTask,
+            tap_ports: &[Vec<TapPort>],
+            scratch: &mut AStarScratch,
+            constraints: &CompiledConstraints,
+            dgen: u32,
+            bgen: u32,
+            via_cost: u32,
+            plane_layer_mult: u32,
+            bbox_slack_nm: i64,
+            dogbone_penalty: u32,
+            force_layer: Option<usize>,
+            smd_via_pen: u32,
+            max_expand_override: Option<usize>,
+            opts: HardBlockedOpts<'_>,
+        ) -> Option<Vec<(usize, usize, usize)>> {
+            astar_hard_blocked_inner(
+                board,
+                grid,
+                task,
+                tap_ports,
+                scratch,
+                constraints,
+                dgen,
+                bgen,
+                via_cost,
+                plane_layer_mult,
+                bbox_slack_nm,
+                dogbone_penalty,
+                force_layer,
+                smd_via_pen,
+                max_expand_override,
+                opts,
+                $seed,
+            )
+        }
+    };
+}
+hard_blocked_wrapper!(astar_hard_blocked, true);
+hard_blocked_wrapper!(astar_hard_blocked_exact, false);
+
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn astar_hard_blocked(
+fn astar_hard_blocked_inner(
     board: &BoardIR,
     grid: &RoutingGrid,
     task: &RouteTask,
@@ -39,11 +85,12 @@ pub(crate) fn astar_hard_blocked(
     smd_via_pen: u32,
     max_expand_override: Option<usize>,
     opts: HardBlockedOpts<'_>,
+    seed_tap_ports: bool,
 ) -> Option<Vec<(usize, usize, usize)>> {
     let extra_starts = opts.extra_starts;
     let remaining_vias = opts.remaining_vias;
     let starts = &tap_ports[task.src_pad_id];
-    if starts.is_empty() && extra_starts.is_empty() {
+    if extra_starts.is_empty() && (!seed_tap_ports || starts.is_empty()) {
         return None;
     }
 
@@ -59,12 +106,14 @@ pub(crate) fn astar_hard_blocked(
     let (target_x, target_y) = match task.goal {
         TaskGoal::Pad(dst_id) => {
             let goals = &tap_ports[dst_id];
-            if goals.is_empty() {
+            if seed_tap_ports && goals.is_empty() {
                 return None;
             }
-            for gp in goals {
-                if force_layer.is_none_or(|fl| gp.layer == fl) {
-                    scratch.goal_stamp[grid.cell_idx(gp.gx, gp.gy, gp.layer)] = ggen;
+            if seed_tap_ports {
+                for gp in goals {
+                    if force_layer.is_none_or(|fl| gp.layer == fl) {
+                        scratch.goal_stamp[grid.cell_idx(gp.gx, gp.gy, gp.layer)] = ggen;
+                    }
                 }
             }
             for &cidx in &scratch.steiner_goals {
@@ -134,37 +183,39 @@ pub(crate) fn astar_hard_blocked(
     });
 
     let mut seeded = 0usize;
-    for sp in starts {
-        if force_layer.is_some_and(|fl| sp.layer != fl) {
-            continue;
-        }
-        if any_allowed_start
-            && constraints.active
-            && !constraints.is_layer_allowed(task.net_id, sp.layer)
-        {
-            continue;
-        }
-        let idx = grid.cell_idx(sp.gx, sp.gy, sp.layer);
-        if scratch.dyn_stamp[idx] == dgen && !is_plane_drop && sp.tap_dist_nm > grid.pitch_nm {
-            continue;
-        }
-        let init_g = (sp.tap_dist_nm / (grid.pitch_nm / 10).max(1)) as u32;
-        if scratch.seen_gen[idx] != gen || init_g < scratch.g_score[idx] {
-            scratch.seen_gen[idx] = gen;
-            scratch.g_score[idx] = init_g;
-            scratch.parent[idx] = u32::MAX;
-            let h = if is_plane_drop {
-                0
-            } else {
-                octile_heuristic(sp.gx, sp.gy, target_x, target_y)
-            };
-            scratch.heap.push(HeapEntry {
-                f: init_g.saturating_add(h),
-                g: init_g,
-                idx,
-                dir: 255,
-            });
-            seeded += 1;
+    if seed_tap_ports {
+        for sp in starts {
+            if force_layer.is_some_and(|fl| sp.layer != fl) {
+                continue;
+            }
+            if any_allowed_start
+                && constraints.active
+                && !constraints.is_layer_allowed(task.net_id, sp.layer)
+            {
+                continue;
+            }
+            let idx = grid.cell_idx(sp.gx, sp.gy, sp.layer);
+            if scratch.dyn_stamp[idx] == dgen && !is_plane_drop && sp.tap_dist_nm > grid.pitch_nm {
+                continue;
+            }
+            let init_g = (sp.tap_dist_nm / (grid.pitch_nm / 10).max(1)) as u32;
+            if scratch.seen_gen[idx] != gen || init_g < scratch.g_score[idx] {
+                scratch.seen_gen[idx] = gen;
+                scratch.g_score[idx] = init_g;
+                scratch.parent[idx] = u32::MAX;
+                let h = if is_plane_drop {
+                    0
+                } else {
+                    octile_heuristic(sp.gx, sp.gy, target_x, target_y)
+                };
+                scratch.heap.push(HeapEntry {
+                    f: init_g.saturating_add(h),
+                    g: init_g,
+                    idx,
+                    dir: 255,
+                });
+                seeded += 1;
+            }
         }
     }
     for sp in extra_starts {
