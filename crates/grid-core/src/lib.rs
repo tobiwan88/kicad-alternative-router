@@ -1,6 +1,8 @@
 pub mod constraints;
 pub mod contact;
 pub mod crosstalk;
+pub mod delay;
+pub mod dru_compile;
 pub mod geom;
 pub mod grid;
 pub mod grid_snap;
@@ -15,6 +17,8 @@ pub use constraints::{
     NetConstraint, PreferredDir, RoutingConstraints, SignalLayerRule, CONSTRAINTS_SCHEMA_VERSION,
 };
 pub use crosstalk::CrosstalkField;
+pub use delay::DelayTable;
+pub use dru_compile::compile_dru_hs;
 pub use grid::{choose_grid_pitch_nm, pad_to_point_dist, RoutingGrid, COST_MAX};
 pub use impedance::{
     diff_microstrip_zdiff, diff_stripline_zdiff, microstrip_z0, solve_diff_pair_nm,

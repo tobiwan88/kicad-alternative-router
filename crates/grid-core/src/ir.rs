@@ -27,6 +27,8 @@ pub struct DesignRules {
     pub net_hole_clearances: HashMap<NetId, i64>,
     #[serde(default)]
     pub dru_disallowed_layers: Vec<(NetId, usize)>,
+    #[serde(default)]
+    pub dru_disallowed_via_nets: Vec<NetId>,
 }
 
 impl Default for DesignRules {
@@ -45,6 +47,7 @@ impl Default for DesignRules {
             class_pair_clearances: HashMap::new(),
             net_hole_clearances: HashMap::new(),
             dru_disallowed_layers: Vec::new(),
+            dru_disallowed_via_nets: Vec::new(),
         }
     }
 }
@@ -1207,12 +1210,13 @@ impl BoardIR {
                 }
             }
             let mut disallowed: Vec<(NetId, usize)> = Vec::new();
+            let mut disallowed_via_nets: Vec<NetId> = Vec::new();
             for dr in &d.disallowed_layer_rules {
-                if !dr.disallow_tracks {
+                if !dr.disallow_tracks && !dr.disallow_vias {
                     continue;
                 }
                 let scoped = !dr.layer_scope.trim().is_empty();
-                if !scoped {
+                if !scoped && dr.disallow_tracks {
                     continue;
                 }
                 let has_globs = !dr.net_name_globs.is_empty();
@@ -1230,7 +1234,7 @@ impl BoardIR {
                         .map(|li| vec![li])
                         .unwrap_or_default(),
                 };
-                if layers_for_rule.is_empty() {
+                if layers_for_rule.is_empty() && dr.disallow_tracks {
                     continue;
                 }
                 for net in &nets {
@@ -1250,8 +1254,13 @@ impl BoardIR {
                         || (has_globs && !has_classes && name_hit)
                         || (!has_globs && has_classes && class_hit);
                     if matched {
-                        for &li in &layers_for_rule {
-                            disallowed.push((net.id, li));
+                        if dr.disallow_tracks {
+                            for &li in &layers_for_rule {
+                                disallowed.push((net.id, li));
+                            }
+                        }
+                        if dr.disallow_vias && !disallowed_via_nets.contains(&net.id) {
+                            disallowed_via_nets.push(net.id);
                         }
                     }
                 }
@@ -1259,6 +1268,8 @@ impl BoardIR {
             disallowed.sort_unstable();
             disallowed.dedup();
             rules.dru_disallowed_layers = disallowed;
+            disallowed_via_nets.sort_unstable();
+            rules.dru_disallowed_via_nets = disallowed_via_nets;
         }
 
         Self {

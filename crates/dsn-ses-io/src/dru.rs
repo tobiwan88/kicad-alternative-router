@@ -21,6 +21,12 @@ pub struct DruRules {
     pub class_pair_clearances: Vec<ClassPairClearance>,
     #[serde(default)]
     pub net_hole_clearances: Vec<NetHoleClearance>,
+    #[serde(default)]
+    pub skew_rules: Vec<crate::dru_hs::DruSkewRule>,
+    #[serde(default)]
+    pub pair_gap_rules: Vec<crate::dru_hs::DruPairGapRule>,
+    #[serde(default)]
+    pub hs_warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,7 +64,7 @@ pub struct NetHoleClearance {
     pub min_hole_clearance_nm: i64,
 }
 
-fn parse_length_nm(token: &str) -> Option<i64> {
+pub(crate) fn parse_length_nm(token: &str) -> Option<i64> {
     let t = token.trim();
     if let Some(v) = t.strip_suffix("mm") {
         return v
@@ -250,6 +256,16 @@ pub fn parse_dru(input: &str) -> Result<DruRules, DruError> {
                         }
                     }
                 }
+                continue;
+            }
+            if ctype == "skew" || ctype == "diff_pair_gap" {
+                crate::dru_hs::parse_hs_constraint(
+                    &mut rules,
+                    &rule_name,
+                    layer_scope,
+                    cond,
+                    constraint,
+                );
                 continue;
             }
             let Some(min_nm) = extract_min_nm(constraint) else {

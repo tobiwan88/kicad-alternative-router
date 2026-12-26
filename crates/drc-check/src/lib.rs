@@ -23,6 +23,7 @@ pub enum ViolationKind {
     ViaHoleClearance,
     CopperEdgeClearance,
     KeepoutViolation,
+    ViaForbidden,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -597,6 +598,10 @@ impl<'a> DrcEngine<'a> {
         via: &ViaIR,
         skip_via: Option<usize>,
     ) -> Option<(Option<usize>, Option<usize>, ViolationKind)> {
+        let disallowed = &self.board.rules.dru_disallowed_via_nets;
+        if disallowed.contains(&via.net_id) {
+            return Some((None, None, ViolationKind::ViaForbidden));
+        }
         let vr = via.diameter_nm / 2;
         let dr = via.drill_nm / 2;
         let edge_req = self.board.rules.min_copper_edge_clearance_nm + vr;
@@ -1446,6 +1451,22 @@ impl<'a> DrcEngine<'a> {
             let vr = v.diameter_nm / 2;
             let dr = v.drill_nm / 2;
             let is_fixed_via = vid < self.fixed_via_count;
+            if self.board.rules.dru_disallowed_via_nets.contains(&v.net_id) {
+                out.push(DrcViolation {
+                    kind: ViolationKind::ViaForbidden,
+                    layer_idx: None,
+                    net_a: v.net_id,
+                    net_b: 0,
+                    seg_a: None,
+                    seg_b: None,
+                    via_a: Some(vid),
+                    via_b: None,
+                    x_nm: v.x_nm,
+                    y_nm: v.y_nm,
+                    gap_nm: 0,
+                    required_nm: 0,
+                });
+            }
             let edge_d = dist_pt_polygon_boundary(v.x_nm, v.y_nm, &self.board.outline_nm);
             if !is_fixed_via
                 && (!point_in_polygon(v.x_nm, v.y_nm, &self.board.outline_nm)
@@ -2627,5 +2648,32 @@ mod tests {
                 .any(|v| v.kind == ViolationKind::ViaViaClearance),
             "{violations:?}"
         );
+    }
+
+    #[test]
+    fn t31_disallow_via_rejected_by_find_and_check_all() {
+        let mut board = simple_board();
+        board.rules.dru_disallowed_via_nets = vec![1];
+        let mut drc = DrcEngine::new(&board);
+        let via = ViaIR {
+            net_id: 1,
+            x_nm: 2_000_000,
+            y_nm: 5_000_000,
+            diameter_nm: 600_000,
+            drill_nm: 300_000,
+            via_def_idx: 0,
+            top_layer: 0,
+            bottom_layer: 2,
+        };
+        assert_eq!(
+            drc.find_via_conflict(&via, None).map(|t| t.2),
+            Some(ViolationKind::ViaForbidden)
+        );
+        assert!(!drc.is_via_legal(&via, None));
+        drc.add_via(via);
+        assert!(drc
+            .check_all()
+            .iter()
+            .any(|v| v.kind == ViolationKind::ViaForbidden && v.via_a == Some(0)));
     }
 }

@@ -217,6 +217,7 @@ pub struct CompiledConstraints {
     pub diff_pairs: Vec<CompiledDiffPair>,
     pub length_groups: Vec<CompiledLengthGroup>,
     pub impedance_solutions: Vec<ImpedanceSolution>,
+    pub via_forbidden: Vec<bool>,
     pub warnings: Vec<String>,
     pub active: bool,
 }
@@ -249,9 +250,29 @@ impl CompiledConstraints {
             diff_pairs: Vec::new(),
             length_groups: Vec::new(),
             impedance_solutions: Vec::new(),
+            via_forbidden: {
+                let mut v = vec![false; board.nets.len()];
+                for &nid in &board.rules.dru_disallowed_via_nets {
+                    if nid > 0 && ((nid - 1) as usize) < v.len() {
+                        v[(nid - 1) as usize] = true;
+                    }
+                }
+                v
+            },
             warnings: Vec::new(),
             active: false,
         }
+    }
+
+    #[inline]
+    pub fn is_via_allowed(&self, net_id: NetId) -> bool {
+        if net_id == 0 {
+            return true;
+        }
+        self.via_forbidden
+            .get((net_id - 1) as usize)
+            .copied()
+            .is_none_or(|f| !f)
     }
 
     #[inline]
@@ -970,6 +991,22 @@ pub fn compile_constraints(
                 });
             }
             comp.net_constraints[idx].allowed_layer_mask &= !(1u64 << layer_idx);
+        }
+    }
+
+    if !board.rules.dru_disallowed_via_nets.is_empty() {
+        comp.active = true;
+        if comp.via_forbidden.len() < board.nets.len() {
+            comp.via_forbidden.resize(board.nets.len(), false);
+        }
+        for &nid in &board.rules.dru_disallowed_via_nets {
+            if nid > 0 {
+                let idx = (nid - 1) as usize;
+                if idx >= comp.via_forbidden.len() {
+                    comp.via_forbidden.resize(idx + 1, false);
+                }
+                comp.via_forbidden[idx] = true;
+            }
         }
     }
 
