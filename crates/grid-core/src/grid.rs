@@ -66,10 +66,16 @@ pub fn choose_grid_pitch_nm(board: &BoardIR, override_um: Option<u32>) -> i64 {
     let h = (board.bbox_nm.3 - board.bbox_nm.1).max(1);
     let l = board.num_layers() as i64;
     let base = ((board.rules.min_track_width_nm + board.rules.min_clearance_nm) / 2)
-        .clamp(125_000, 175_000);
+        .clamp(100_000, 175_000);
     let mut pitch = base;
-    // Cap total 3D cells at ~1.4M for fast single-threaded M1 runs while resolving 0.5mm pins cleanly.
-    while ((w / pitch) + 2) * ((h / pitch) + 2) * l > 1_400_000 && pitch < 400_000 {
+    let max_cells: i64 = if l >= 8 {
+        3_200_000
+    } else if l >= 6 {
+        2_200_000
+    } else {
+        1_400_000
+    };
+    while ((w / pitch) + 2) * ((h / pitch) + 2) * l > max_cells && pitch < 400_000 {
         pitch += 25_000;
     }
     pitch
@@ -230,7 +236,9 @@ impl RoutingGrid {
             if !pad.is_through_hole && pad.net_id != 0 {
                 continue;
             }
-            let clearance_via = min_via_r + board.rules.min_clearance_nm;
+            let pad_hc = board.rules.min_hole_clearance_nm.max(pad.local_clearance_nm);
+            let pad_cu_clr = board.rules.min_clearance_nm.max(pad.local_clearance_nm);
+            let clearance_via = min_via_r + pad_cu_clr;
             let clearance_hole =
                 (pad.drill_nm / 2) + min_via_drill_r + board.rules.min_hole_to_hole_nm;
             let clearance_hole_cu =
@@ -259,24 +267,32 @@ impl RoutingGrid {
                             + min_via_drill_r
                             + board.rules.min_hole_to_hole_nm)
                             as f64;
-                        let req_hc =
-                            ((pad.drill_nm / 2) + min_via_r + board.rules.min_hole_clearance_nm)
-                                as f64;
-                        let req_cu = pad_to_point_dist(pad, xn, yn)
-                            < (min_via_r + board.rules.min_clearance_nm) as f64;
+                        let req_hc = ((pad.drill_nm / 2) + min_via_r + pad_hc) as f64;
+                        let req_cu =
+                            pad_to_point_dist(pad, xn, yn) < (min_via_r + pad_cu_clr) as f64;
                         if d_center < req_hh || d_center < req_hc || req_cu {
                             set_bit(&mut via_block_bits, y * width + x);
                         }
+                        if pad.net_id == 0
+                            && d_center
+                                < ((pad.drill_nm / 2) + min_track_half + pad_hc) as f64
+                        {
+                            for l in 0..layers {
+                                set_bit(&mut static_obs_bits, (l * height + y) * width + x);
+                            }
+                        }
                     } else if pad.net_id == 0 {
                         // Static no-net obstacle pad (e.g., mechanical pad)
-                        if pad_to_point_dist(pad, xn, yn)
-                            < (min_track_half + board.rules.min_clearance_nm) as f64
-                        {
+                        let d_pad = pad_to_point_dist(pad, xn, yn);
+                        if d_pad < (min_track_half + pad_cu_clr) as f64 {
                             for l in 0..layers {
                                 if (pad.layer_mask & (1u64 << l)) != 0 {
                                     set_bit(&mut static_obs_bits, (l * height + y) * width + x);
                                 }
                             }
+                        }
+                        if d_pad < (min_via_r + pad_cu_clr) as f64 {
+                            set_bit(&mut via_block_bits, y * width + x);
                         }
                     }
                 }
@@ -928,6 +944,7 @@ mod tests {
             angle_deg: 0.0,
             is_through_hole,
             drill_nm: if is_through_hole { 300_000 } else { 0 },
+            local_clearance_nm: 0,
             bound_r_nm: ((hx_nm as f64).hypot(hy_nm as f64)) as i64,
         }
     }
@@ -1197,5 +1214,51 @@ mod tests {
             grid.profile_wire_halo_stamps
         );
         assert_eq!(clean.profile_via_halo_stamps, grid.profile_via_halo_stamps);
+    }
+
+    #[test]
+    fn npth_local_clearance_blocks_static_and_via_on_all_layers() {
+        let mut npth = pad(0, 5_000_000, 5_000_000, 1_600_000, 1_600_000, true);
+        npth.net_id = 0;
+        npth.layer_mask = 0;
+        npth.drill_nm = 3_200_000;
+        npth.local_clearance_nm = 1_550_000;
+        let board = make_board(4, vec![npth], Vec::new());
+        let grid = RoutingGrid::build(&board, 100_000);
+        // Cell (80,50) is 3.0 mm from the pad center: inside drill/2 + track_half + 1.55 mm.
+        for l in 0..4 {
+            assert!(grid.is_blocked(80, 50, l), "layer {l}");
+        }
+        assert!(grid.is_via_blocked(80, 50));
+        // Cell (86,50) is 3.6 mm away: clear on every layer.
+        for l in 0..4 {
+            assert!(!grid.is_blocked(86, 50, l), "layer {l}");
+        }
+        assert!(!grid.is_via_blocked(86, 50));
+    }
+
+    #[test]
+    fn choose_grid_pitch_uses_100um_floor_on_compact_fine_pitch_board() {
+        let mut board = make_board(4, Vec::new(), Vec::new());
+        board.rules.min_track_width_nm = 100_000;
+        board.rules.min_clearance_nm = 100_000;
+        assert_eq!(choose_grid_pitch_nm(&board, None), 100_000);
+    }
+
+    #[test]
+    fn choose_grid_pitch_stays_within_cell_budget_on_12_layer_board() {
+        let mut board = make_board(12, Vec::new(), Vec::new());
+        board.rules.min_track_width_nm = 100_000;
+        board.rules.min_clearance_nm = 100_000;
+        board.outline_nm = vec![
+            (0, 0),
+            (100_000_000, 0),
+            (100_000_000, 100_000_000),
+            (0, 100_000_000),
+        ];
+        board.bbox_nm = (0, 0, 100_000_000, 100_000_000);
+        let pitch = choose_grid_pitch_nm(&board, None);
+        let cells = ((100_000_000 / pitch) + 2) * ((100_000_000 / pitch) + 2) * 12;
+        assert!(cells <= 3_200_000, "pitch {pitch} cells {cells}");
     }
 }

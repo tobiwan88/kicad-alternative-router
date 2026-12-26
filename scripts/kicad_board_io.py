@@ -382,22 +382,38 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
             attr = pad.GetAttribute()
             is_th = attr in (pcbnew.PAD_ATTRIB_PTH, pcbnew.PAD_ATTRIB_NPTH)
             rr = pad.GetRoundRectCornerRadius() if hasattr(pad, "GetRoundRectCornerRadius") else 0
+            pad_lc = int(pad.GetLocalClearance() or 0) if hasattr(pad, "GetLocalClearance") else 0
+            fp_lc = int(fp.GetLocalClearance() or 0) if hasattr(fp, "GetLocalClearance") else 0
+            x_nm = int(pos.x)
+            y_nm = int(pos.y)
+            sx_nm = int(sz.x)
+            sy_nm = int(sz.y)
+            angle_deg = round(pad.GetOrientationDegrees(), 4)
+            if pad.GetShape() == pcbnew.PAD_SHAPE_CUSTOM:
+                bb = pad.GetBoundingBox()
+                x_nm = int(bb.GetCenter().x)
+                y_nm = int(bb.GetCenter().y)
+                sx_nm = int(bb.GetWidth())
+                sy_nm = int(bb.GetHeight())
+                angle_deg = 0.0
+                rr = 0
             pads_out.append(
                 {
                     "ref": ref,
                     "pad_num": pad.GetNumber(),
                     "net_name": pad.GetNetname(),
                     "net_code": pad.GetNetCode(),
-                    "x_nm": int(pos.x),
-                    "y_nm": int(pos.y),
+                    "x_nm": x_nm,
+                    "y_nm": y_nm,
                     "layer_names": l_names,
                     "shape": _pad_shape_name(pcbnew, pad.GetShape()),
-                    "sx_nm": int(sz.x),
-                    "sy_nm": int(sz.y),
-                    "angle_deg": round(pad.GetOrientationDegrees(), 4),
+                    "sx_nm": sx_nm,
+                    "sy_nm": sy_nm,
+                    "angle_deg": angle_deg,
                     "drill_nm": int(max(drill.x, drill.y)),
                     "is_through_hole": bool(is_th),
                     "roundrect_radius_nm": int(rr),
+                    "local_clearance_nm": max(pad_lc, fp_lc),
                 }
             )
     bbox = board.GetBoardEdgesBoundingBox()
@@ -446,6 +462,48 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
                         "holes_nm": holes,
                     }
                 )
+    cu_set = set(cu_stack)
+    text_t = getattr(pcbnew, "PCB_TEXT_T", None)
+    if text_t is not None and hasattr(board, "GetDrawings"):
+        for d in board.GetDrawings():
+            if d.GetLayer() not in cu_set or d.Type() != text_t:
+                continue
+            bb = d.GetBoundingBox()
+            if not (bb.GetWidth() > 0 and bb.GetHeight() > 0):
+                continue
+            tx0 = int(bb.GetLeft())
+            ty0 = int(bb.GetTop())
+            tx1 = int(bb.GetRight())
+            ty1 = int(bb.GetBottom())
+            layer_name = board.GetLayerName(d.GetLayer())
+            has_active_pad = any(
+                p["net_name"]
+                and layer_name in p["layer_names"]
+                and tx0 <= p["x_nm"] <= tx1
+                and ty0 <= p["y_nm"] <= ty1
+                for p in pads_out
+            )
+            if has_active_pad:
+                continue
+            inflate = int(ds.m_MinClearance)
+            x0 = tx0 - inflate
+            y0 = ty0 - inflate
+            x1 = tx1 + inflate
+            y1 = ty1 + inflate
+            zones_out.append(
+                {
+                    "net_name": "",
+                    "layer": layer_name,
+                    "is_keepout": True,
+                    "do_not_allow_tracks": True,
+                    "do_not_allow_vias": True,
+                    "do_not_allow_pads": False,
+                    "min_thickness_nm": 0,
+                    "clearance_nm": 0,
+                    "outline_nm": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+                    "holes_nm": [],
+                }
+            )
     fixed_tracks, fixed_vias = extract_fixed_copper(pcbnew, board, strip_mode)
     return {
         "cu_layers": cu_names,

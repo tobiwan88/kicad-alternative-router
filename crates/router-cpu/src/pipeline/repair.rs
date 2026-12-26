@@ -77,6 +77,8 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
     use std::time::Instant;
     // Phase C: Exact nm DRC-guarded commit + adaptive retry + local rip-up + stitching + 2L via polish.
     let t_rep_start = Instant::now();
+    let repair_budget_s =
+        (7.5 + (tasks.len().saturating_sub(250) as f64 / 150.0) * 4.5).clamp(7.5, 42.0);
     // Drop speculative PathFinder crosstalk occupancy so stale halo weights
     // from the negotiation phase never leak into Phase C repair.
     grid.crosstalk_occ.fill(0);
@@ -136,7 +138,7 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
         if pending.is_empty() {
             break;
         }
-        if round >= 9 && t_rep_start.elapsed().as_secs_f64() > 7.5 {
+        if round >= 10 && t_rep_start.elapsed().as_secs_f64() > repair_budget_s {
             break;
         }
         repair_rounds_used = round + 1;
@@ -158,7 +160,7 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
         let margin_shrink_nm = if round >= 4 { grid.pitch_nm / 3 } else { 0 };
 
         for tid in current_pending {
-            if round >= 9 && t_rep_start.elapsed().as_secs_f64() > 7.5 {
+            if round >= 10 && t_rep_start.elapsed().as_secs_f64() > repair_budget_s {
                 next_pending.push(tid);
                 continue;
             }
@@ -242,19 +244,19 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
 
         // Wall-clock safety budget: stop further multi-blocker rip-up rounds cleanly
         // after round 8 (preserving round 8 PlaneDrop->Pad fallback + round 9 up to 7.5 s).
-        if !next_pending.is_empty() && round >= 9 && t_rep_start.elapsed().as_secs_f64() > 7.5 {
+        if !next_pending.is_empty() && round >= 10 && t_rep_start.elapsed().as_secs_f64() > repair_budget_s {
             break;
         }
 
         // Pass 2: bounded local rip-up & reroute with multi-blocker probe and
         // up to 3 blocker orderings; atomic rollback only if all orderings fail.
         if !next_pending.is_empty() {
-            let blocker_slack = 10_000_000i64;
+            let blocker_slack = if round >= 6 { 14_000_000i64 } else { 10_000_000i64 };
             let ripup_shrink = grid.pitch_nm / 3;
             let ripup_dogbone = 0u32;
             let mut still_pending = Vec::new();
             for tid in next_pending {
-                if round >= 9 && t_rep_start.elapsed().as_secs_f64() > 7.5 {
+                if round >= 10 && t_rep_start.elapsed().as_secs_f64() > repair_budget_s {
                     still_pending.push(tid);
                     continue;
                 }

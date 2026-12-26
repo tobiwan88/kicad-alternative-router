@@ -218,8 +218,8 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
     let (window_opt_windows_tried, window_opt_accepted, window_opt_ms) = if cfg.enable_window_opt {
         let t_wo = Instant::now();
         let wo_config = crate::window_opt::WindowOptConfig {
-            max_windows: 12,
-            max_elapsed_ms: 1800,
+            max_windows: if tasks.len() >= 400 { 24 } else { 12 },
+            max_elapsed_ms: if tasks.len() >= 400 { 5000 } else { 1800 },
             allow_via_in_pad: cfg.allow_via_in_pad,
         };
         let wo_stats = crate::window_opt::run_window_optimizer(

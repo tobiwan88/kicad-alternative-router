@@ -62,6 +62,8 @@ pub struct PadIR {
     pub angle_deg: f64,
     pub is_through_hole: bool,
     pub drill_nm: i64,
+    #[serde(default)]
+    pub local_clearance_nm: i64,
     /// Conservative bounding radius around `(x_nm, y_nm)` for fast spatial culling.
     pub bound_r_nm: i64,
 }
@@ -249,6 +251,8 @@ pub struct MetaPadJson {
     pub is_through_hole: bool,
     #[serde(default)]
     pub roundrect_radius_nm: i64,
+    #[serde(default)]
+    pub local_clearance_nm: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -524,6 +528,7 @@ impl BoardIR {
                     angle_deg: mp.angle_deg,
                     is_through_hole: mp.is_through_hole,
                     drill_nm: mp.drill_nm,
+                    local_clearance_nm: mp.local_clearance_nm.max(0),
                     bound_r_nm: bound_r,
                 });
             }
@@ -652,6 +657,7 @@ impl BoardIR {
                         angle_deg,
                         is_through_hole: is_th,
                         drill_nm: drill,
+                        local_clearance_nm: 0,
                         bound_r_nm: bound_r,
                     });
                 }

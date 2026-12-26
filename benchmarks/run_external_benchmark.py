@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Wave 3 External Real-World KiCad Benchmark Campaign.
+"""Wave 4 External Real-World KiCad Benchmark Campaign (9 boards, 4L-12L).
 
-Downloads 4 pinned, permissively licensed, production-shipped KiCad PCBs into
+Downloads 9 pinned, permissively licensed, production-shipped KiCad PCBs into
 `benchmarks/external_corpus/` (gitignored), prepares identical unrouted boards
 and Specctra DSN files via KiCad 10 `pcbnew`, benchmarks:
   - orig_human        (real shipped human layout, read-only)
@@ -44,6 +44,7 @@ import routing_decision_api as rda  # noqa: E402
 BOARD_SPECS: list[dict[str, Any]] = [
     {
         "name": "glasgow_revC3",
+        "tier": "A",
         "title": "Glasgow Interface Explorer revC3",
         "repo": "GlasgowEmbedded/glasgow",
         "sha": "dea426cd629d",
@@ -56,6 +57,7 @@ BOARD_SPECS: list[dict[str, Any]] = [
     },
     {
         "name": "buspirate5_rev10a",
+        "tier": "A",
         "title": "Bus Pirate 5 rev10A",
         "repo": "DangerousPrototypes/BusPirate5-hardware",
         "sha": "acb9cd667ce6",
@@ -68,6 +70,7 @@ BOARD_SPECS: list[dict[str, Any]] = [
     },
     {
         "name": "olimex_esp32_poe_m2",
+        "tier": "A",
         "title": "Olimex ESP32-PoE Rev M2",
         "repo": "OLIMEX/ESP32-POE",
         "sha": "a48aefca610e",
@@ -80,6 +83,7 @@ BOARD_SPECS: list[dict[str, Any]] = [
     },
     {
         "name": "cynthion",
+        "tier": "A",
         "title": "Great Scott Gadgets Cynthion",
         "repo": "greatscottgadgets/cynthion-hardware",
         "sha": "40cbd9df5fc5",
@@ -90,32 +94,99 @@ BOARD_SPECS: list[dict[str, Any]] = [
         "dru": "cynthion.kicad_dru",
         "license_file": "LICENSE",
     },
+    {
+        "name": "antmicro_ddr5_testbed",
+        "tier": "B",
+        "title": "Antmicro DDR5 BGA Testbed",
+        "repo": "antmicro/ddr5-testbed",
+        "sha": "5db9286b45b5",
+        "license": "Apache-2.0",
+        "description": "6L Micron MT60B2G8HB DDR5 BGA testbed",
+        "pcb": "ddr5-testbed.kicad_pcb",
+        "pro": "ddr5-testbed.kicad_pro",
+        "dru": None,
+        "license_file": "LICENSE",
+    },
+    {
+        "name": "antmicro_lpddr5_testbed",
+        "tier": "B",
+        "title": "Antmicro LPDDR5 BGA Testbed",
+        "repo": "antmicro/lpddr5-testbed",
+        "sha": "cea331b8c5e3",
+        "license": "Apache-2.0",
+        "description": "6L LPDDR5 BGA testbed",
+        "pcb": "lpddr5-testbed.kicad_pcb",
+        "pro": "lpddr5-testbed.kicad_pro",
+        "dru": None,
+        "license_file": "LICENSE",
+    },
+    {
+        "name": "h616_ddr3_8l",
+        "tier": "B",
+        "title": "Allwinner H616 DDR3 8L SBC",
+        "repo": "Bogdan8266/h616-board",
+        "sha": "a36f341dcf8b",
+        "license": "CERN-OHL-P-2.0",
+        "description": "8L Allwinner H616 BGA + DDR3 Linux SBC with custom DRU",
+        "pcb": "Hardware/H616_DDR3/H616_devboard.kicad_pcb",
+        "pro": "Hardware/H616_DDR3/H616_devboard.kicad_pro",
+        "dru": "Hardware/H616_DDR3/H616_devboard.kicad_dru",
+        "license_file": "LICENSE",
+    },
+    {
+        "name": "antmicro_jetson_orin_8l",
+        "tier": "B",
+        "title": "Antmicro Jetson Orin Baseboard",
+        "repo": "antmicro/jetson-orin-baseboard",
+        "sha": "34f0e7f5fbca",
+        "license": "Apache-2.0",
+        "description": "8L NVIDIA Jetson Orin carrier (PCIe, MIPI CSI, GbE, USB3) with custom DRU",
+        "pcb": "jetson-orin-baseboard.kicad_pcb",
+        "pro": "jetson-orin-baseboard.kicad_pro",
+        "dru": "jetson-orin-baseboard.kicad_dru",
+        "license_file": "LICENSE",
+    },
+    {
+        "name": "antmicro_sodimm_ddr5_12l",
+        "tier": "B",
+        "title": "Antmicro SO-DIMM DDR5 Tester",
+        "repo": "antmicro/sodimm-ddr5-tester",
+        "sha": "05b265a75b87",
+        "license": "Apache-2.0",
+        "description": "12L FPGA BGA + SO-DIMM DDR5 high-speed tester with custom DRU",
+        "pcb": "sodimm-ddr5-tester.kicad_pcb",
+        "pro": "sodimm-ddr5-tester.kicad_pro",
+        "dru": "sodimm-ddr5-tester.kicad_dru",
+        "license_file": "LICENSE",
+    },
 ]
 
 FALLBACK_SPECS: list[dict[str, Any]] = [
     {
-        "name": "buspirate6_rev2b",
-        "title": "Bus Pirate 6 rev2B",
-        "repo": "DangerousPrototypes/BusPirate5-hardware",
-        "sha": "acb9cd667ce6",
-        "license": "MIT",
-        "description": "4L RP2350 multi-protocol bus debugger",
-        "pcb": "bus_pirate_pcb/6-REV2B/6-REV2b.kicad_pcb",
-        "pro": "bus_pirate_pcb/6-REV2B/6-REV2b.kicad_pro",
-        "dru": None,
-        "license_file": "LICENSE.TXT",
+        "name": "antmicro_stm32h7_hdmi_8l",
+        "tier": "B",
+        "title": "Antmicro STM32H7 HDMI Board",
+        "repo": "antmicro/stm32h7-hdmi-board",
+        "sha": "bc07c51c77ee",
+        "license": "Apache-2.0",
+        "description": "8L STM32H7 BGA + HDMI with custom DRU",
+        "pcb": "stm32h7-hdmi-board.kicad_pcb",
+        "pro": "stm32h7-hdmi-board.kicad_pro",
+        "dru": "stm32h7-hdmi-board.kicad_dru",
+        "license_file": "LICENSE",
     },
     {
-        "name": "glasgow_revC2",
-        "title": "Glasgow Interface Explorer revC2",
-        "repo": "GlasgowEmbedded/glasgow",
-        "sha": "dea426cd629d",
-        "license": "0BSD",
-        "description": "4L Lattice iCE40HX8K FPGA + FX2LP USB (revC2)",
-        "pcb": "hardware/boards/glasgow/revC2/glasgow.kicad_pcb",
-        "pro": None,
+        "name": "antmicro_artix_dc_scm_8l",
+        "tier": "B",
+        "title": "Antmicro Artix-7 DC-SCM",
+        "repo": "antmicro/artix-dc-scm",
+        "sha": "b9856f78179f",
+        "license": "Apache-2.0",
+        "description": "8L Xilinx Artix-7 BGA DC-SCM",
+        "pcb": "artix-dc-scm.kicad_pcb",
+        "pro": "artix-dc-scm.kicad_pro",
         "dru": None,
-        "license_file": "LICENSE-0BSD.txt",
+        "license_file": "LICENSE",
     },
 ]
 
@@ -191,7 +262,7 @@ def download_file(url: str, dst: Path) -> None:
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(url, headers={"User-Agent": "kicad-alt-router-bench/1.0"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with urllib.request.urlopen(req, timeout=90) as resp:
         data = resp.read()
     dst.write_bytes(data)
 
@@ -204,7 +275,7 @@ def run_pcbnew(args: list[str]) -> dict[str, Any]:
         capture_output=True,
         text=True,
         env=env,
-        timeout=120,
+        timeout=240,
         check=False,
     )
     if proc.returncode != 0:
@@ -233,7 +304,7 @@ def run_kicad_drc_types(pcb_path: Path, out_json: Path) -> dict[str, Any]:
         str(out_json),
         str(pcb_path),
     ]
-    subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=False)
+    subprocess.run(cmd, capture_output=True, text=True, timeout=240, check=False)
     if not out_json.exists():
         return {"error": "drc_json_missing"}
     raw = json.loads(out_json.read_text(encoding="utf-8"))
@@ -598,6 +669,7 @@ def main() -> int:
     ap.add_argument("--fr-max-passes", type=int, default=10)
     ap.add_argument("--skip-freerouting", action="store_true")
     ap.add_argument("--only", nargs="*", help="Optional subset of board names")
+    ap.add_argument("--out-json", type=Path, default=REPORTS_DIR / "external_benchmark_v5.json")
     args = ap.parse_args()
 
     CORPUS_DIR.mkdir(parents=True, exist_ok=True)
@@ -626,7 +698,8 @@ def main() -> int:
 
     if not args.only:
         fb_idx = 0
-        while len(prepared) < 4 and fb_idx < len(FALLBACK_SPECS):
+        target_count = len(BOARD_SPECS)
+        while len(prepared) < target_count and fb_idx < len(FALLBACK_SPECS):
             fb = FALLBACK_SPECS[fb_idx]
             fb_idx += 1
             print(f"[fallback prepare] {fb['name']}...", flush=True)
@@ -756,6 +829,19 @@ def main() -> int:
             "decisions": decisions,
         }
 
+    def tier_averages(tier: str) -> dict[str, Any]:
+        names = [n for n, b in boards_out.items() if b["spec"].get("tier", "A") == tier]
+        return {
+            "board_names": names,
+            "orig_human": avg_evals([boards_out[n]["orig_human"] for n in names]),
+            "freerouting_v2_6": avg_evals(
+                [boards_out[n]["freerouting_v2_6"]["eval"] for n in names if boards_out[n]["freerouting_v2_6"]["status"] == "ok"]
+            ),
+            "metal_pcb_v4": avg_evals(
+                [boards_out[n]["metal_pcb_v4"]["eval"] for n in names if boards_out[n]["metal_pcb_v4"]["status"] == "ok"]
+            ),
+        }
+
     # Matched-board averages (only boards where both routers completed)
     both_names = [
         n
@@ -783,6 +869,10 @@ def main() -> int:
             "freerouting_v2_6": avg_evals(fr_evals),
             "metal_pcb_v4": avg_evals(metal_evals),
         },
+        "averages_by_tier": {
+            "A": tier_averages("A"),
+            "B": tier_averages("B"),
+        },
         "averages_matched_both_ok": {
             "board_names": both_names,
             "orig_human": avg_evals([boards_out[n]["orig_human"] for n in both_names]),
@@ -792,7 +882,8 @@ def main() -> int:
         "boards": boards_out,
     }
 
-    out_path = REPORTS_DIR / "external_benchmark_v4.json"
+    out_path = args.out_json
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(out_doc, indent=2), encoding="utf-8")
     print(f"\n[done] Wrote {out_path}", flush=True)
     return 0

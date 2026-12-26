@@ -6,36 +6,54 @@ use crate::pipeline::ripup::{route_task_drc_clean, stamp_committed_into_dyn};
 use crate::post::is_via_in_smd_pad;
 use crate::types::{AStarScratch, RouteTask, TapPort, TaskGoal};
 use drc_check::DrcEngine;
-use grid_core::{BoardIR, CompiledConstraints, RoutingGrid};
+use grid_core::{BoardIR, CompiledConstraints, NetId, RoutingGrid, ViaIR};
 use router_metal::{LocalWindowTask, MetalBackend};
 use std::collections::HashSet;
 use std::time::Instant;
+pub(crate) fn tap_cells(
+    tap_ports: &[Vec<TapPort>],
+    ids: &[usize],
+) -> Vec<(usize, usize, usize)> {
+    ids.iter()
+        .flat_map(|&pid| tap_ports.get(pid).cloned().unwrap_or_default())
+        .map(|p| (p.gx, p.gy, p.layer))
+        .collect()
+}
+
+pub(crate) fn is_high_speed_net(board: &BoardIR, net_id: NetId) -> bool {
+    board
+        .nets
+        .iter()
+        .find(|n| n.id == net_id)
+        .is_some_and(|n| matches!(grid_core::net_tag(&n.name), "clock" | "diff_pair"))
+}
+
+/// Rasterize live copper blocking `own_net` inside `roi`. Frozen mode blocks
+/// every foreign segment; soft mode blocks only disallowed layers, fixed and
+/// protected foreign segments (mutable foreign copper stays traversable).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn build_window_batch(
-    board: &BoardIR,
+pub(crate) fn collect_live_blocks(
     grid: &RoutingGrid,
     drc: &DrcEngine,
-    hot: &HotWindow,
-    tap_ports: &[Vec<TapPort>],
+    roi: (usize, usize, usize, usize),
+    own_net: NetId,
     constraints: &CompiledConstraints,
-    allow_via_in_pad: bool,
-) -> Vec<LocalWindowTask> {
-    let cells = |ids: &[usize]| -> Vec<(usize, usize, usize)> {
-        ids.iter()
-            .flat_map(|&pid| tap_ports.get(pid).cloned().unwrap_or_default())
-            .map(|p| (p.gx, p.gy, p.layer))
-            .collect()
+    soft: bool,
+) -> (Vec<(usize, usize, usize)>, Vec<(usize, usize)>) {
+    let protected = if soft {
+        super::foreign::protected_nets(constraints)
+    } else {
+        HashSet::new()
     };
-    let starts = cells(&hot.src_pad_ids);
-    let goals = cells(&hot.dst_pad_ids);
-    if starts.is_empty() || goals.is_empty() {
-        return Vec::new();
-    }
-    let (x0, y0, x1, y1) = hot.roi_cells;
+    let (x0, y0, x1, y1) = roi;
     let mut blocked_cells: Vec<(usize, usize, usize)> = Vec::new();
     let mut blocked_vias: Vec<(usize, usize)> = Vec::new();
-    for seg in drc.segs.iter().flatten() {
-        if seg.net_id == hot.net_id || seg.layer_idx >= grid.layers {
+    for (sid, seg_opt) in drc.segs.iter().enumerate() {
+        let Some(seg) = seg_opt else { continue };
+        if seg.net_id == own_net || seg.layer_idx >= grid.layers {
+            continue;
+        }
+        if soft && sid >= drc.fixed_seg_count && !protected.contains(&seg.net_id) {
             continue;
         }
         let len = ((seg.bx_nm - seg.ax_nm) as f64).hypot((seg.by_nm - seg.ay_nm) as f64);
@@ -51,7 +69,7 @@ pub(crate) fn build_window_batch(
         }
     }
     for via in drc.vias.iter().flatten() {
-        if via.net_id == hot.net_id {
+        if via.net_id == own_net {
             continue;
         }
         let (cx, cy) = grid.nm_to_cell_clamped(via.x_nm, via.y_nm);
@@ -63,7 +81,7 @@ pub(crate) fn build_window_batch(
         }
     }
     for l in 0..grid.layers {
-        if !constraints.is_layer_allowed(hot.net_id, l) {
+        if !constraints.is_layer_allowed(own_net, l) {
             for y in y0..=y1 {
                 for x in x0..=x1 {
                     blocked_cells.push((x, y, l));
@@ -75,11 +93,60 @@ pub(crate) fn build_window_batch(
     blocked_cells.dedup();
     blocked_vias.sort_unstable();
     blocked_vias.dedup();
-    let high_speed = board
-        .nets
+    (blocked_cells, blocked_vias)
+}
+
+pub(crate) fn within_via_budget(
+    drc: &DrcEngine,
+    constraints: &CompiledConstraints,
+    net_id: NetId,
+    vias: &[ViaIR],
+) -> bool {
+    let Some(max_vias) = constraints.for_net(net_id).and_then(|nc| nc.max_vias) else {
+        return true;
+    };
+    let used = drc.vias[drc.fixed_via_count..]
         .iter()
-        .find(|n| n.id == hot.net_id)
-        .is_some_and(|n| matches!(grid_core::net_tag(&n.name), "clock" | "diff_pair"));
+        .flatten()
+        .filter(|v| v.net_id == net_id)
+        .count();
+    let mut fresh: HashSet<(i64, i64)> = HashSet::new();
+    for v in vias {
+        let coincident = drc.vias.iter().flatten().any(|o| {
+            o.net_id == v.net_id
+                && ((o.x_nm - v.x_nm) as f64).hypot((o.y_nm - v.y_nm) as f64) <= 1_000.0
+        });
+        if !coincident {
+            fresh.insert((v.x_nm, v.y_nm));
+        }
+    }
+    used + fresh.len() <= max_vias
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_window_batch(
+    board: &BoardIR,
+    grid: &RoutingGrid,
+    drc: &DrcEngine,
+    hot: &HotWindow,
+    tap_ports: &[Vec<TapPort>],
+    constraints: &CompiledConstraints,
+    allow_via_in_pad: bool,
+) -> Vec<LocalWindowTask> {
+    let starts = tap_cells(tap_ports, &hot.src_pad_ids);
+    let goals = tap_cells(tap_ports, &hot.dst_pad_ids);
+    if starts.is_empty() || goals.is_empty() {
+        return Vec::new();
+    }
+    let (blocked_cells, blocked_vias) = collect_live_blocks(
+        grid,
+        drc,
+        hot.roi_cells,
+        hot.net_id,
+        constraints,
+        false,
+    );
+    let high_speed = is_high_speed_net(board, hot.net_id);
     let mut out = Vec::new();
     let mut idx = 0usize;
     for &plane_floor in &[60u32, 35] {
@@ -113,7 +180,7 @@ pub(crate) fn build_window_batch(
     }
     out
 }
-fn synth_task(board: &BoardIR, hot: &HotWindow) -> Option<RouteTask> {
+pub(crate) fn synth_task(board: &BoardIR, hot: &HotWindow) -> Option<RouteTask> {
     let net = board.nets.iter().find(|n| n.id == hot.net_id)?;
     let src = *hot.src_pad_ids.first()?;
     let dst = *hot.dst_pad_ids.first()?;
@@ -150,7 +217,7 @@ pub(crate) fn optimize_hot_window(
     tap_ports: &[Vec<TapPort>],
     constraints: &CompiledConstraints,
     hot: &HotWindow,
-    metal_backend: Option<&mut MetalBackend>,
+    mut metal_backend: Option<&mut MetalBackend>,
     stats: &mut WindowOptStats,
     scratch: &mut AStarScratch,
     allow_via_in_pad: bool,
@@ -192,7 +259,7 @@ pub(crate) fn optimize_hot_window(
         return false;
     }
     let mut paths: Vec<Option<Vec<(usize, usize, usize)>>> = vec![None; batch.len()];
-    if let Some(metal) = metal_backend {
+    if let Some(metal) = metal_backend.as_deref_mut() {
         stats.metal_batches += 1;
         let t0 = Instant::now();
         let res = metal.solve_local_window_batch(board, grid, &batch, 48);
