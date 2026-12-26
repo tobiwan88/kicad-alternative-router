@@ -21,6 +21,7 @@ use policy_api::NetOrderMode;
 use router_metal::MetalBackend;
 use std::collections::HashMap;
 use std::time::Instant;
+pub(crate) mod dyn_stamp;
 pub(crate) mod halos;
 pub(crate) mod metrics;
 pub(crate) mod pathfinder;
@@ -42,6 +43,7 @@ pub(crate) fn route_single_arm(
     pool: Option<&rayon::ThreadPool>,
     t_grid: f64,
     threads_used: usize,
+    base_p6_stats: crate::phase6::Phase6Stats,
 ) -> RouteResult {
     let t_arm_start = Instant::now();
     let mut drc = DrcEngine::new(board);
@@ -121,6 +123,9 @@ pub(crate) fn route_single_arm(
         t.id = i;
     }
     let smd_via_pen_pf: u32 = if cfg.allow_via_in_pad { 0 } else { 750 };
+    if cfg.phase6.reserve_cost > 0 {
+        crate::escape::reserve_sites(&mut grid, tap_ports, cfg.phase6.reserve_cost);
+    }
     let pf = pathfinder::run_phase_b(pathfinder::PhaseBArgs {
         board,
         grid: &mut grid,
@@ -134,6 +139,7 @@ pub(crate) fn route_single_arm(
         via_cost,
         metal_backend: &mut metal_backend,
     });
+    let mut p6_stats = base_p6_stats;
     let repaired = repair::run_phase_c(repair::RepairArgs {
         board,
         grid: &mut grid,
@@ -147,6 +153,7 @@ pub(crate) fn route_single_arm(
         dp_segs,
         dp_vias,
         via_cost,
+        p6_stats: &mut p6_stats,
     });
     let window_ranker: Box<dyn policy_api::WindowRanker> = match &cfg.window_ranker_url {
         Some(url) => Box::new(policy_api::SidecarWindowRanker::new(url.clone(), 800)),
@@ -184,5 +191,6 @@ pub(crate) fn route_single_arm(
         smd_via_pen_pf,
         metal_backend: metal_backend.as_mut(),
         window_ranker: &*window_ranker,
+        p6_stats,
     })
 }

@@ -132,6 +132,7 @@ pub(crate) fn route_task_drc_clean(
     fast_mode: bool,
     enable_crosstalk_halo: bool,
 ) -> Option<RoutedGeometry> {
+    scratch.dead_access.clear();
     let stems = committed_pad_exit_stems(board, grid, drc, task.src_pad_id, task.net_id);
     let rem = remaining_via_budget(drc, constraints, task.net_id);
     route_task_drc_clean_seeded(
@@ -153,6 +154,54 @@ pub(crate) fn route_task_drc_clean(
         rem,
         enable_crosstalk_halo,
     )
+}
+
+fn seg_matches(a: &SegmentIR, b: &SegmentIR) -> bool {
+    let close =
+        |x1: i64, y1: i64, x2: i64, y2: i64| ((x1 - x2) as f64).hypot((y1 - y2) as f64) <= 1_000.0;
+    a.net_id == b.net_id
+        && a.layer_idx == b.layer_idx
+        && ((close(a.ax_nm, a.ay_nm, b.ax_nm, b.ay_nm)
+            && close(a.bx_nm, a.by_nm, b.bx_nm, b.by_nm))
+            || (close(a.ax_nm, a.ay_nm, b.bx_nm, b.by_nm)
+                && close(a.bx_nm, a.by_nm, b.ax_nm, b.ay_nm)))
+}
+
+fn access_landings(
+    grid: &RoutingGrid,
+    task: &RouteTask,
+    tap_ports: &[Vec<TapPort>],
+    bad_seg: Option<&SegmentIR>,
+    bad_via: Option<&ViaIR>,
+) -> Vec<usize> {
+    let mut pads = vec![task.src_pad_id];
+    if let TaskGoal::Pad(dst) = task.goal {
+        pads.push(dst);
+    }
+    let mut out = Vec::new();
+    for &pid in &pads {
+        let Some(ports) = tap_ports.get(pid) else {
+            continue;
+        };
+        for p in ports {
+            let Some(ap) = p.access.as_deref() else {
+                continue;
+            };
+            let hit = bad_seg.is_some_and(|bs| {
+                ap.geom.segs.iter().any(|s| seg_matches(bs, s))
+                    || ap.stub.as_ref().is_some_and(|s| seg_matches(bs, s))
+            }) || bad_via.is_some_and(|bv| {
+                bv.net_id == ap.geom.via.net_id
+                    && ((bv.x_nm - ap.geom.via.x_nm) as f64)
+                        .hypot((bv.y_nm - ap.geom.via.y_nm) as f64)
+                        <= 1_000.0
+            });
+            if hit {
+                out.push(grid.cell_idx(p.gx, p.gy, p.layer));
+            }
+        }
+    }
+    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -240,10 +289,12 @@ pub(crate) fn route_task_drc_clean_seeded(
                     break;
                 }
             }
+            let mut bad_via_is_legal = false;
             if bad_seg_idx.is_none() {
                 for (i, v) in vias.iter().enumerate() {
                     if !drc.is_via_legal(v, None) {
                         bad_via_idx = Some(i);
+                        bad_via_is_legal = true;
                         break;
                     }
                 }
@@ -259,9 +310,23 @@ pub(crate) fn route_task_drc_clean_seeded(
             }
             if let Some(vi) = bad_via_idx {
                 let v = &vias[vi];
-                let (cx, cy) = grid.nm_to_cell_clamped(v.x_nm, v.y_nm);
-                scratch.ban_via_stamp[grid.col_idx(cx, cy)] = bgen;
+                let landings = if bad_via_is_legal {
+                    access_landings(grid, task, tap_ports, None, Some(v))
+                } else {
+                    Vec::new()
+                };
+                if landings.is_empty() {
+                    let (cx, cy) = grid.nm_to_cell_clamped(v.x_nm, v.y_nm);
+                    scratch.ban_via_stamp[grid.col_idx(cx, cy)] = bgen;
+                } else {
+                    scratch.dead_access.extend(landings);
+                }
             } else if let Some(si) = bad_seg_idx {
+                let landings = access_landings(grid, task, tap_ports, Some(&segs[si]), None);
+                if !landings.is_empty() {
+                    scratch.dead_access.extend(landings);
+                    continue;
+                }
                 let s = &segs[si];
                 let mx = (s.ax_nm + s.bx_nm) / 2;
                 let my = (s.ay_nm + s.by_nm) / 2;
@@ -299,8 +364,7 @@ pub(crate) fn find_blocking_tasks(
     tap_ports: &[Vec<TapPort>],
     scratch: &mut AStarScratch,
     constraints: &CompiledConstraints,
-    seg_to_task: &[usize],
-    via_owners: &[Vec<usize>],
+    state: &crate::transaction::CopperState,
     via_cost: u32,
     plane_layer_mult: u32,
     bbox_slack_nm: i64,
@@ -308,6 +372,7 @@ pub(crate) fn find_blocking_tasks(
     smd_via_pen: u32,
     enable_crosstalk_halo: bool,
 ) -> BlockerProbe {
+    scratch.dead_access.clear();
     let Some(gpath) = astar_pathfinder(
         board,
         grid,
@@ -329,71 +394,13 @@ pub(crate) fn find_blocking_tasks(
     else {
         return BlockerProbe::Capped;
     };
-    let mut blockers: Vec<usize> = Vec::new();
-    let push_owner = |tid: usize, blockers: &mut Vec<usize>| {
-        if tid != usize::MAX && !blockers.contains(&tid) && blockers.len() < 12 {
-            blockers.push(tid);
-        }
-    };
-    for s in &segs {
-        for (bs, bv, _kind) in drc.find_all_segment_conflicts(s, None) {
-            match (bs, bv) {
-                (None, None) => return BlockerProbe::StaticBlocked,
-                (Some(sid), _) => {
-                    if sid < drc.fixed_seg_count {
-                        return BlockerProbe::StaticBlocked;
-                    }
-                    match seg_to_task.get(sid) {
-                        Some(&tid) if tid != usize::MAX => push_owner(tid, &mut blockers),
-                        _ => return BlockerProbe::StaticBlocked,
-                    }
-                }
-                (None, Some(vid)) => {
-                    if vid < drc.fixed_via_count {
-                        return BlockerProbe::StaticBlocked;
-                    }
-                    match via_owners.get(vid) {
-                        Some(owners) if !owners.is_empty() => {
-                            for &tid in owners {
-                                push_owner(tid, &mut blockers);
-                            }
-                        }
-                        _ => return BlockerProbe::StaticBlocked,
-                    }
-                }
-            }
+    match crate::transaction::owners_of(drc, state, &segs, &vias) {
+        crate::transaction::OwnerSet::Static => BlockerProbe::StaticBlocked,
+        crate::transaction::OwnerSet::Tasks(mut blockers) => {
+            blockers.truncate(12);
+            BlockerProbe::Blockers(blockers)
         }
     }
-    for v in &vias {
-        for (bs, bv, _kind) in drc.find_all_via_conflicts(v, None) {
-            match (bs, bv) {
-                (None, None) => return BlockerProbe::StaticBlocked,
-                (Some(sid), _) => {
-                    if sid < drc.fixed_seg_count {
-                        return BlockerProbe::StaticBlocked;
-                    }
-                    match seg_to_task.get(sid) {
-                        Some(&tid) if tid != usize::MAX => push_owner(tid, &mut blockers),
-                        _ => return BlockerProbe::StaticBlocked,
-                    }
-                }
-                (None, Some(vid)) => {
-                    if vid < drc.fixed_via_count {
-                        return BlockerProbe::StaticBlocked;
-                    }
-                    match via_owners.get(vid) {
-                        Some(owners) if !owners.is_empty() => {
-                            for &tid in owners {
-                                push_owner(tid, &mut blockers);
-                            }
-                        }
-                        _ => return BlockerProbe::StaticBlocked,
-                    }
-                }
-            }
-        }
-    }
-    BlockerProbe::Blockers(blockers)
 }
 
 pub(crate) fn stamp_xtalk(
@@ -409,6 +416,7 @@ pub(crate) fn stamp_xtalk(
     }
 }
 
+#[allow(dead_code)]
 pub(crate) fn stamp_xtalk_ids(
     g: &mut RoutingGrid,
     b: &BoardIR,

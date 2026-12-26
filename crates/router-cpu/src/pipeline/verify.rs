@@ -9,6 +9,7 @@ use drc_check::DrcEngine;
 use grid_core::BoardIR;
 use grid_core::CompiledConstraints;
 use grid_core::RoutingGrid;
+use grid_core::ViaIR;
 use policy_api::WindowRanker;
 use router_metal::MetalBackend;
 use std::time::Instant;
@@ -45,6 +46,23 @@ pub(crate) struct FinalizeArgs<'a, 'd> {
     pub(crate) smd_via_pen_pf: u32,
     pub(crate) metal_backend: Option<&'a mut MetalBackend>,
     pub(crate) window_ranker: &'a dyn WindowRanker,
+    pub(crate) p6_stats: Phase6Stats,
+}
+
+fn count_access_vias(final_vias: &[ViaIR], tap_ports: &[Vec<TapPort>]) -> usize {
+    final_vias
+        .iter()
+        .filter(|v| {
+            tap_ports.iter().flatten().any(|p| {
+                p.access.as_deref().is_some_and(|a| {
+                    a.geom.via.net_id == v.net_id
+                        && ((a.geom.via.x_nm - v.x_nm) as f64)
+                            .hypot((a.geom.via.y_nm - v.y_nm) as f64)
+                            <= 1_000.0
+                })
+            })
+        })
+        .count()
 }
 
 pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
@@ -80,6 +98,7 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
         smd_via_pen_pf,
         metal_backend,
         window_ranker,
+        mut p6_stats,
     } = args;
     use crate::config::round2;
     use crate::config::ConstraintReport;
@@ -248,6 +267,11 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
     let final_segs: Vec<SegmentIR> = drc.segs[fsc..].iter().filter_map(|s| s.clone()).collect();
     let final_vias: Vec<ViaIR> =
         deduplicate_vias(drc.vias[fvc..].iter().filter_map(|v| v.clone()).collect());
+    if cfg.phase6.access == crate::phase6::AccessMode::Off {
+        p6_stats.access_vias_used = 0;
+    } else if p6_stats.access_vias_used == 0 {
+        p6_stats.access_vias_used = count_access_vias(&final_vias, tap_ports);
+    }
     let t_rep = t_rep_start.elapsed().as_secs_f64() * 1000.0;
 
     let t_drc_start = Instant::now();
@@ -334,7 +358,7 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
             repair_polish_ms: round2(t_rep),
             drc_ms: round2(t_drc),
             total_ms: round2(total_ms),
-            phase6: Phase6Stats::default(),
+            phase6: p6_stats,
         },
         segments: final_segs,
         vias: final_vias,

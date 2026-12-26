@@ -14,7 +14,6 @@ use drc_check::edit::Savepoint;
 use drc_check::DrcEngine;
 use grid_core::BoardIR;
 use grid_core::CompiledConstraints;
-use grid_core::CrosstalkField;
 use grid_core::RoutingGrid;
 use grid_core::SegmentIR;
 use grid_core::ViaIR;
@@ -39,7 +38,7 @@ enum Undo {
     Committed(usize, Option<CommittedTask>, usize),
     SegToTask(usize, usize, usize),
     ViaOwners(usize, Vec<usize>, usize),
-    Crosstalk(CrosstalkField),
+    CrosstalkCells(Vec<(usize, u16, u16, u32, u32)>),
 }
 
 pub(crate) struct RouteTxn<'t, 'b> {
@@ -122,11 +121,44 @@ impl<'t, 'b> RouteTxn<'t, 'b> {
         self.undo.push(Undo::ViaOwners(vid, prev, prev_len));
     }
 
-    fn record_crosstalk(&mut self) {
-        if self.enable_crosstalk_halo {
-            let snap = self.grid.crosstalk.clone();
-            self.undo.push(Undo::Crosstalk(snap));
+    fn record_crosstalk(&mut self, segs: &[SegmentIR]) {
+        if !self.enable_crosstalk_halo {
+            return;
         }
+        const RAD: usize = 5;
+        let f = &self.grid.crosstalk;
+        let (w, h, layers) = (f.width, f.height, f.layers);
+        if w == 0 || h == 0 || layers == 0 {
+            self.undo.push(Undo::CrosstalkCells(Vec::new()));
+            return;
+        }
+        let mut idxs: Vec<usize> = Vec::new();
+        for s in segs {
+            if s.layer_idx >= layers {
+                continue;
+            }
+            let (ax, ay) = self.grid.nm_to_cell_clamped(s.ax_nm, s.ay_nm);
+            let (bx, by) = self.grid.nm_to_cell_clamped(s.bx_nm, s.by_nm);
+            let x0 = ax.min(bx).saturating_sub(RAD).min(w - 1);
+            let x1 = ax.max(bx).saturating_add(RAD).min(w - 1);
+            let y0 = ay.min(by).saturating_sub(RAD).min(h - 1);
+            let y1 = ay.max(by).saturating_add(RAD).min(h - 1);
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    idxs.push((s.layer_idx * h + y) * w + x);
+                }
+            }
+        }
+        idxs.sort_unstable();
+        idxs.dedup();
+        let snap: Vec<(usize, u16, u16, u32, u32)> = idxs
+            .into_iter()
+            .filter(|&i| {
+                i < f.h_occ.len() && i < f.v_occ.len() && i < f.h_owner.len() && i < f.v_owner.len()
+            })
+            .map(|i| (i, f.h_occ[i], f.v_occ[i], f.h_owner[i], f.v_owner[i]))
+            .collect();
+        self.undo.push(Undo::CrosstalkCells(snap));
     }
 
     fn stamp_xtalk(&mut self, segs: &[SegmentIR], add: bool) {
@@ -149,7 +181,7 @@ impl<'t, 'b> RouteTxn<'t, 'b> {
             (e.fixed_seg_count, e.fixed_via_count)
         };
 
-        self.record_crosstalk();
+        self.record_crosstalk(&bsegs);
         for &sid in &ct.seg_ids {
             self.record_seg_owner(sid);
         }
@@ -225,7 +257,7 @@ impl<'t, 'b> RouteTxn<'t, 'b> {
             }
             via_ids.push(vid);
         }
-        self.record_crosstalk();
+        self.record_crosstalk(segs);
         self.stamp_xtalk(segs, true);
         self.record_committed(tid);
         if tid >= self.state.committed.len() {
@@ -262,7 +294,23 @@ impl<'t, 'b> RouteTxn<'t, 'b> {
 
     fn apply_undo(&mut self, entry: Undo) {
         match entry {
-            Undo::Crosstalk(snap) => self.grid.crosstalk = snap,
+            Undo::CrosstalkCells(snap) => {
+                let f = &mut self.grid.crosstalk;
+                for &(i, h_occ, v_occ, h_owner, v_owner) in snap.iter().rev() {
+                    if i < f.h_occ.len() {
+                        f.h_occ[i] = h_occ;
+                    }
+                    if i < f.v_occ.len() {
+                        f.v_occ[i] = v_occ;
+                    }
+                    if i < f.h_owner.len() {
+                        f.h_owner[i] = h_owner;
+                    }
+                    if i < f.v_owner.len() {
+                        f.v_owner[i] = v_owner;
+                    }
+                }
+            }
             Undo::Committed(tid, prev, prev_len) => {
                 if tid < prev_len {
                     if tid >= self.state.committed.len() {

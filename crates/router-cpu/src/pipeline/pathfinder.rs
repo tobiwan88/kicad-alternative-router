@@ -125,7 +125,7 @@ pub(crate) fn run_phase_b(args: PhaseBArgs<'_>) -> PhaseBOut {
     let plane_cells = grid.width * grid.height;
     let smd_via_pen_pf: u32 = if cfg.allow_via_in_pad { 0 } else { 750 };
     for iter in 0..cfg.max_iterations {
-        let elapsed_pf = t_pf_start.elapsed().as_secs_f64();
+        let elapsed_pf = cfg.phase6.clock_s(t_pf_start);
         if (iter >= 2 && elapsed_pf > pf_budget_s) || (iter == 1 && elapsed_pf > pf_budget_s * 0.9)
         {
             break;
@@ -195,7 +195,8 @@ pub(crate) fn run_phase_b(args: PhaseBArgs<'_>) -> PhaseBOut {
                     let (mut tile_w, mut tile_h, mut batch_tasks_m) = (1, 1, Vec::new());
                     let can_try_metal = metal_backend.is_some()
                         && cfg.backend != BackendMode::Cpu
-                        && !constraints.active;
+                        && !constraints.active
+                        && cfg.phase6.access == crate::phase6::AccessMode::Off;
 
                     let metal_paths: Option<Vec<Option<crate::types::GridPath>>> =
                         if can_try_metal && batch.len() >= 8 && default_slack < i64::MAX / 8 {

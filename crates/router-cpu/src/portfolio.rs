@@ -2,6 +2,10 @@ use crate::config::round2;
 use crate::config::BackendMode;
 use crate::config::RouteResult;
 use crate::config::RouterConfig;
+use crate::escape::augment_tap_ports;
+use crate::escape::AugmentCtx;
+use crate::phase6::AccessMode;
+use crate::phase6::Phase6Stats;
 use crate::pipeline::route_single_arm;
 use crate::post::is_via_in_smd_pad;
 use crate::tasks::build_tap_ports;
@@ -120,7 +124,23 @@ pub fn route_board_with_constraints(
         RoutingGrid::build(board, pitch_nm)
     };
     let mut tap_drc = DrcEngine::new(board);
-    let tap_ports = build_tap_ports(board, &base_grid, &mut tap_drc);
+    let mut tap_ports = build_tap_ports(board, &base_grid, &mut tap_drc);
+    let base_p6_stats = if cfg.phase6.access != AccessMode::Off {
+        augment_tap_ports(
+            &AugmentCtx {
+                allow_via_in_pad: cfg.allow_via_in_pad,
+                board,
+                grid: &base_grid,
+                constraints,
+                cfg: &cfg.phase6,
+                via_cost: cfg.via_cost,
+            },
+            &mut tap_drc,
+            &mut tap_ports,
+        )
+    } else {
+        Phase6Stats::default()
+    };
     let t_grid = t_start.elapsed().as_secs_f64() * 1000.0;
 
     let net_priorities: HashMap<NetId, u8> = policy
@@ -229,6 +249,7 @@ pub fn route_board_with_constraints(
             pool.as_ref(),
             t_grid,
             threads_used,
+            base_p6_stats.clone(),
         );
         vec![(0, res)]
     } else {
@@ -250,6 +271,7 @@ pub fn route_board_with_constraints(
                         None,
                         t_grid,
                         threads_used,
+                        base_p6_stats.clone(),
                     );
                     (ai, res)
                 })
