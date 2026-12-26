@@ -57,12 +57,7 @@ pub(crate) fn build_tap_ports(
                         by_nm: yn,
                     };
                     if dist == 0 || drc.is_segment_legal(&seg, None) {
-                        layer_cands.push(TapPort {
-                            gx: x,
-                            gy: y,
-                            layer: l,
-                            tap_dist_nm: dist,
-                        });
+                        layer_cands.push(TapPort::plain(x, y, l, dist));
                     }
                 }
             }
@@ -93,12 +88,7 @@ pub(crate) fn build_tap_ports(
                             by_nm: yn,
                         };
                         if drc.is_segment_legal(&seg, None) {
-                            layer_cands.push(TapPort {
-                                gx: x,
-                                gy: y,
-                                layer: l,
-                                tap_dist_nm: dist,
-                            });
+                            layer_cands.push(TapPort::plain(x, y, l, dist));
                         }
                     }
                 }
@@ -116,12 +106,7 @@ pub(crate) fn build_tap_ports(
             let (cx, cy) = grid.nm_to_cell_clamped(pad.x_nm, pad.y_nm);
             for l in 0..grid.layers {
                 if (pad.layer_mask & (1u64 << l)) != 0 {
-                    cands.push(TapPort {
-                        gx: cx,
-                        gy: cy,
-                        layer: l,
-                        tap_dist_nm: 0,
-                    });
+                    cands.push(TapPort::plain(cx, cy, l, 0));
                 }
             }
         }

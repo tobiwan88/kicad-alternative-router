@@ -1,5 +1,6 @@
 use crate::config::RouteResult;
 use crate::config::RouterConfig;
+use crate::phase6::Phase6Stats;
 use crate::types::AStarScratch;
 use crate::types::CommittedTask;
 use crate::types::RouteTask;
@@ -333,6 +334,7 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
             repair_polish_ms: round2(t_rep),
             drc_ms: round2(t_drc),
             total_ms: round2(total_ms),
+            phase6: Phase6Stats::default(),
         },
         segments: final_segs,
         vias: final_vias,

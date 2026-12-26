@@ -63,12 +63,7 @@ pub(crate) fn committed_pad_exit_stems(
             continue;
         }
         let (gx, gy) = grid.nm_to_cell_clamped(ox, oy);
-        let port = TapPort {
-            gx,
-            gy,
-            layer: seg.layer_idx,
-            tap_dist_nm: 0,
-        };
+        let port = TapPort::plain(gx, gy, seg.layer_idx, 0);
         if !out
             .iter()
             .any(|p| (p.gx, p.gy, p.layer) == (gx, gy, port.layer))

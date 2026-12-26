@@ -1,5 +1,7 @@
 use crate::diff_pair::DiffPairResult;
 use crate::length_match::LengthMatchResult;
+use crate::phase6::Phase6Config;
+use crate::phase6::Phase6Stats;
 use crate::window_opt::FocusWindow;
 use grid_core::ImpedanceSolution;
 use grid_core::SegmentIR;
@@ -53,6 +55,7 @@ pub struct RouterConfig {
     pub enable_window_opt: bool,
     pub focus_windows: Vec<FocusWindow>,
     pub window_ranker_url: Option<String>,
+    pub phase6: Phase6Config,
 }
 
 impl Default for RouterConfig {
@@ -83,6 +86,7 @@ impl Default for RouterConfig {
             enable_window_opt: true,
             focus_windows: Vec::new(),
             window_ranker_url: None,
+            phase6: Phase6Config::default(),
         }
     }
 }
@@ -139,6 +143,8 @@ pub struct RouteMetrics {
     pub repair_polish_ms: f64,
     pub drc_ms: f64,
     pub total_ms: f64,
+    #[serde(default)]
+    pub phase6: Phase6Stats,
 }
 
 #[derive(Debug, Clone)]

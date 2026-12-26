@@ -211,6 +211,7 @@ pub fn route_board_with_constraints(
             enable_window_opt: cfg.enable_window_opt,
             focus_windows: cfg.focus_windows.clone(),
             window_ranker_url: cfg.window_ranker_url.clone(),
+            phase6: cfg.phase6.clone(),
         }
     };
 

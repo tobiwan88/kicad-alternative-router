@@ -1,14 +1,32 @@
+use crate::escape::AccessPort;
 use grid_core::NetId;
 use grid_core::RoutingGrid;
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
+use std::collections::HashMap;
+use std::collections::HashSet;
+use std::sync::Arc;
 #[derive(Debug, Clone)]
 pub(crate) struct TapPort {
     pub(crate) gx: usize,
     pub(crate) gy: usize,
     pub(crate) layer: usize,
     pub(crate) tap_dist_nm: i64,
+    #[allow(dead_code)]
+    pub(crate) access: Option<Arc<AccessPort>>,
+}
+
+impl TapPort {
+    pub(crate) fn plain(gx: usize, gy: usize, layer: usize, tap_dist_nm: i64) -> Self {
+        Self {
+            gx,
+            gy,
+            layer,
+            tap_dist_nm,
+            access: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -87,6 +105,10 @@ pub(crate) struct AStarScratch {
     /// `final_connectivity_rescue` (component B). Empty for ordinary tasks,
     /// where the goal component is just the destination pad. Cleared by callers.
     pub(crate) steiner_goal_pads: Vec<usize>,
+    #[allow(dead_code)]
+    pub(crate) dead_access: HashSet<usize>,
+    #[allow(dead_code)]
+    pub(crate) goal_extra: HashMap<usize, u32>,
 }
 
 impl AStarScratch {
@@ -108,6 +130,8 @@ impl AStarScratch {
             ban_gen: 0,
             steiner_goals: Vec::new(),
             steiner_goal_pads: Vec::new(),
+            dead_access: HashSet::new(),
+            goal_extra: HashMap::new(),
         }
     }
 

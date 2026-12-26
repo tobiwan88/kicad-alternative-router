@@ -270,12 +270,7 @@ pub(crate) fn local_endpoint_reroute(
     let (gx_b, gy_b) = grid.nm_to_cell_clamped(orig.bx_nm, orig.by_nm);
     let saved_goals = std::mem::take(&mut scratch.steiner_goals);
     scratch.steiner_goals = vec![grid.cell_idx(gx_b, gy_b, orig.layer_idx)];
-    let extra = TapPort {
-        gx: gx_a,
-        gy: gy_a,
-        layer: orig.layer_idx,
-        tap_dist_nm: 0,
-    };
+    let extra = TapPort::plain(gx_a, gy_a, orig.layer_idx, 0);
     let smd_via_pen = if allow_via_in_pad { 0 } else { 750 };
     let path = astar_hard_blocked_exact(
         board,
