@@ -18,6 +18,11 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 -m unittest discover -s scripts
+      - run: python3 -m unittest discover -s benchmarks
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # macOS runs include Metal tests. GitHub-hosted macOS runners provide Metal-capable hardware;

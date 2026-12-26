@@ -20,7 +20,7 @@ The control used the same a92c5a4 executable, toggling only `--p6-off`. Three al
 | Control | Default seconds | Off seconds | Default opens / DRC | Off opens / DRC |
 |---|---:|---:|---:|---:|
 | Two layers | 0.448 [0.427, 0.450] | 0.407 [0.385, 0.415] | 0 / 0 | 0 / 0 |
-| Local power board | 29.33 [29.33, 29.88] | 34.39 [33.02, 34.79] | 6 / 5 | 7 / 1 |
+| Local power board | 29.53 [29.33, 29.88] | 34.39 [33.02, 34.79] | 6 / 5 | 7 / 1 |
 | DDR5 testbed | 14.57 [14.36, 14.60] | 25.32 [25.30, 25.62] | 12 / 0 | 12 / 0 |
 
 All five default errors on the power board were starved thermals. These runs cannot attribute the regression to any single flag. Next isolate plane stitching and repair scheduling with matched inputs. Use independent held-out boards before drawing conclusions about generalization.

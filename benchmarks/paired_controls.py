@@ -40,6 +40,7 @@ def main():
     doc = dict(mode=args.mode, arms=arms, timeout_s=args.timeout, repeats=args.repeat, runs=[])
     if args.mode == "dsn":
         doc["freerouting_sha256"] = bench_runs._sha256_file(bench.FREEROUTING_BIN)
+    failed = False
     for i, name, arm in schedule(list(sources), list(arms), args.repeat):
         folder = sources[name]
         if bench_runs.hash_unrouted_files(folder) != hashes[name]:
@@ -56,6 +57,7 @@ def main():
                 result = bench.run_metal_v4(entry, None, args.timeout, binary, arms[arm])
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
             result = {"status": "error", "reason": str(exc)[:500]}
+        failed |= result["status"] != "ok"
         doc["runs"].append(dict(iteration=i, board=name, arm=arm, result=result))
         tmp = ctx.root / "result.tmp"
         tmp.write_text(json.dumps(doc, indent=2))
@@ -63,7 +65,8 @@ def main():
         m = result.get("eval", {}).get("metrics", {})
         print(i, name, arm, result["status"], m.get("unconnected_count"), m.get("drc_errors_total"),
               result.get("router_wall_s"), flush=True)
+    return int(failed)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

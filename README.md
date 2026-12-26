@@ -24,6 +24,10 @@ A clean-room PCB autorouter built in Rust for KiCad 10. It combines a portable C
 - Stackup-aware impedance solver, strict plane and layer rules, and `--export-dru` for KiCad design rules.
 - KiCad 10 Action Plugin integration and standalone CLI.
 
+## S+ release target
+
+The [implementation plan](docs/S-plus.md) defines separate correctness, board-quality and speed checks. Wave 6D is a candidate with a known thermal regression. S+ remains open.
+
 ## Wave 6D defaults
 
 The CLI and Rust API enable assigned escape ports, track snapping, fair repair scheduling, crossing probes, plane islands, depth-3 shove and window optimizer v2. Departure-layer limiting and access eviction stay off. Use `--p6-off` for the previous flags-off configuration or individual overrides such as `--p6c-window-v2=false`. High-speed DRU parsing, pair routing and delay tuning remain opt-in with `--dru-hs --p6c-hs-pairs --p6c-tuning-delay`.

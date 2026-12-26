@@ -1,0 +1,54 @@
+# S+ implementation plan
+
+**Decision after Wave 6D.** Keep the current binary as a reproducible candidate. Block further default promotion until the thermal regression is resolved. Preserve the existing off switch and the high-speed opt-in. The [measured baseline](../benchmarks/reports/wave6d.md) and [research notes](wave6d-research.md) explain the starting point. This plan supersedes the example corpus and verification procedure in ADR-001 sections 4–5.
+
+## What S+ will mean
+
+S+ is a proposed project release target. The current EE heuristic ends at A+. It cannot certify manufacturing, impedance, timing or EMC. Keep three independent records.
+
+1. **Correctness.** Freeze eligible boards by revision and family before tuning. Their original layout must pass KiCad refill with all rules and the drill audit. Require 3/3 clean passes per eligible board, no dropped or altered nets, no modified locked copper or missing project rules. Each pass requires zero unconnected items, KiCad errors and drill overlaps. Record warnings separately. On inherited-error boards publish raw counts, location-aware differences and opens separately. No subtractive clean pass.
+2. **Board quality.** Require zero unexplained via-in-pad hits after pad shape, layer and explicit exceptions are checked. Verify plane continuity, paired endpoints, coupling, gap, skew and length limits where specified. Require evidence for each applicable rule. Mark missing timing or stackup data unknown. Initial engineering limits for clean pairs are at most 10% more vias and 5% more wire than the frozen clean reference per board. A zero reference allows zero. Compare like-for-like plane and stitching policies and publish total and signal-only counts. These limits are proposed review thresholds.
+3. **Performance.** Keep the original ≥10× geometric mean of per-board median process-time ratios on equal DSNs, no tier-1 slowdown, and no loss of clean-pass rate. Use three or more alternating cold processes per arm at 240 s each. Require at least two independent families per tier (small 2L, medium 4L, dense BGA) with clean results from both routers on every repetition of the frozen speed suite. A timeout blocks that suite's claim. Report all attempts and coverage, and separately report time to a valid KiCad board. Track peak RSS, normalized SES determinism and CPU/Metal dispatch cost before release. Never infer GPU speedup from portfolio time.
+
+No aggregate score can override a failed condition. Today the project misses all three release gates. A passing control audit alone only indicates no measured regression on its checked counts.
+
+The follow-up two-layer DSN check (w7-gate-smoke, same a92c5a4 router) passed three times per arm. Median process times were 0.588 s and 1.703 s for Wave 6D and Freerouting respectively, a 2.90× ratio. Via counts were 28 and 12 on every run. The candidate fails the via budget even on this clean board. The prior 2.72× result is a separate sample.
+
+## Work order
+
+| Step | Experiment and owner | Exit check |
+|---|---|---|
+| 7.0 Evidence | Benchmark owner checks paired completeness, CLI status, rule files, position-aware DRC identity, and consistent metadata. Compare standalone DSN and KiCad roundtrips. | Missing data blocks promotion. Explain why the local face board passes only in the full workflow. |
+| 7.1 Thermals | Geometry owner decouples island connectivity, risk scoring and stitching. Freeze arm, rounds and pre-stitch copper. Evaluate stitching on/off × fair repair on/off with identical inputs. Refill after each edit. Distinguish spokes into orphan islands from too few spokes. | Local power board ≤6 opens, ≤1 starved thermal, zero other errors or drill overlaps for three runs. No lost clean pass. Then target all zero. |
+| 7.2 DDR5 | Routing owner traces each of the 12 open links at J1. Split three grounds, two resistor links and seven BGA links. Count unique blockers, then trial one movable via and its attached traces with transactional rollback. | First <12 opens and zero errors, no lost foreign-net connectivity or moved locks. Then zero opens. Count rejected candidates separately from distinct vias. |
+| 7.3 H616 | Pair owner separates eight last DRC rejections, four endpoint failures and one geometry/polarity failure. Reserve paired exits at both ends, then plan one byte lane with via capacity and order. Feed compiled pair membership into the 3W estimator. | First one connected, gap- and skew-compliant pair without regressions. Report actual coupled length, eligible pairs and all fallback reasons. A 50% coupled flag or more bumps alone cannot pass. |
+| 7.4 Quality | Independent reviewer audits via placement, stitch count, return paths and detours. Compare via reduction after connectivity stabilizes. | Hold any unexplained via-in-pad or rule violation. Recheck locked copper, partitions and KiCad refill after polishing. |
+| 7.5 Speed | Performance owner profiles CPU-only and Metal on identical accepted routes. Calibrate dispatch only where the trace shows a gain. | Complete the frozen speed suite and quality limits above. Defer ML until an ablation beats deterministic scheduling on unseen families. |
+
+At each step the lead fixes one hypothesis, corpus, baseline and budget. A subagent investigates the failure, a second checks the experiment independently. Use disjoint implementation scopes. Run benchmarks serially on one machine. The lead repeats acceptance tests, records rejected experiments and integrates only passing changes. A failure returns to the responsible step. Never tune on release holdouts.
+
+## What to borrow conceptually
+
+- [Freerouting 2.6](https://github.com/freerouting/freerouting/releases/tag/v2.6.0) and its [architecture](https://github.com/freerouting/freerouting/blob/master/docs/architecture.md) motivate explicit fanout, connection and post-route budgets. Log repeated displacement of the same nets and check whether each pass improves the incumbent. Keep GPL code outside this workspace.
+- [KiCad 10 interactive routing](https://docs.kicad.org/10.0/en/pcbnew/pcbnew.html) distinguishes movable obstacles from locked copper and offers separate pair and skew operations. Use it as a behavioral reference. It is interactive, so there is no comparable unattended time here.
+- [tscircuit](https://github.com/tscircuit/tscircuit-autorouter) motivates capacity-aware planning. Test corridor occupancy and bus order on J1 before spending more search iterations. A different JSON problem model cannot validate KiCad DRC.
+- [Whole-route bus planning](https://arxiv.org/abs/2610.35601) suggests choosing crossing order and via sites jointly. Evaluate one lane group first. Published bus subsets do not measure whole-board completion.
+
+## Control corpus and cadence
+
+`python3 benchmarks/prepare_controls.py` prepares pinned CERN-OHL-P-2.0 hardware locally. Check the original before testing a router. Keep external files and private boards ignored. These findings use KiCad 10.0.7 and the physical drill audit.
+
+| Source | Layers | Original opens / errors / overlaps | Use |
+|---|---:|---:|---|
+| [TankSync RX](https://github.com/gargsrishtii/TankSync-rx/tree/11ca70b93509c3802f741c999d5f27fcdc40c441) | 2 | 0 / 0 / 0 | Blind holdout |
+| [TankSync TX](https://github.com/gargsrishtii/TankSync-tx/tree/3043a4e48ea93c8225e2f961ca4daa62429c8dca) | 2 | 0 / 0 / 0 | Same family as RX, count once |
+| [Raiden S0-1](https://github.com/RaidenTechnology/raiden-s01/tree/6e44df155efe889aaafecf49616567ee9039c060) | 4 | 0 / 0 / 1 | Inspect physical overlap |
+| [HAN RS485](https://github.com/yyberi/han-to-RS485/tree/ad8068a577112fb6657da585e3cfc6cb286e2946) | 4 | 0 / 58 / 6 | Negative control for inherited violations |
+| [RP Micro](https://github.com/siderakb/rp-micro/tree/a7baf36025b974ed55b4676ad1e9f7e79f16bba1) | 2 | 0 / 13 / 0 | USB and thermal diagnosis |
+| [OpenJBOD](https://github.com/openjbod/rp2040/tree/4d657ca34d95ce67ebfae65a99e9a0d66d440883) | 4 | 5 / 11 / 0 | Zone-heavy stress case |
+
+HAN RS485 returned 0 opens / 11 errors for Wave 6D and 1 / 10 for Freerouting on all three DSN repetitions. Both fail. Reserve the TankSync family until release. Seek independent clean 4L and dense designs before expanding the speed denominator.
+
+- Every change runs Rust format, Clippy, workspace tests and both Python suites in CI.
+- Weekly on the local M4, use the [two paired commands](wave6d-research.md#paired-controls) with unique run IDs. Run `python3 benchmarks/check_controls.py benchmarks/runs/<run-id>` on each. Exit 2 means incomplete evidence, 1 means a per-run regression, 0 means no detected count regression. Review runtime and via/wire costs separately. Keep the existing failing thermal control visible.
+- Before a routing promotion, compare to the last accepted binary as well as flags off. Require a second reviewer, three repetitions, original rule sidecars, and the complete 13+3 stress report. Before release, evaluate the frozen blind set once and retain every failure. A used holdout becomes a regression case for the next cycle.
