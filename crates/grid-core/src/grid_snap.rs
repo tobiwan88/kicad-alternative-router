@@ -213,6 +213,8 @@ pub fn snap_grid_tracks(board: &BoardIR, base_nm: i64, arrays: &[PadArray]) -> G
         ))
     };
     let baseline = key_of(fallback);
+    let (base_achieved, _, base_cells, _) =
+        baseline.unwrap_or((i64::MAX, Reverse(0), 0, Reverse(0)));
     let mut best: Option<(Key, GridSpec)> = None;
     for pitch in candidates {
         let spec = GridSpec {
@@ -226,6 +228,14 @@ pub fn snap_grid_tracks(board: &BoardIR, base_nm: i64, arrays: &[PadArray]) -> G
             continue;
         }
         let Some(key) = key_of(spec) else { continue };
+        if pitch < base_nm && baseline.is_some() {
+            let (cand_achieved, _, cand_cells, _) = key;
+            let within = cand_cells <= base_cells.saturating_add(base_cells / 10)
+                || cand_achieved.saturating_add(50_000) <= base_achieved;
+            if !within {
+                continue;
+            }
+        }
         if best.as_ref().is_none_or(|(bk, _)| key < *bk) {
             best = Some((key, spec));
         }
@@ -425,37 +435,41 @@ mod tests {
         assert!(within_cell_budget(&board, spec), "{spec:?}");
     }
 
-    #[test]
-    fn track_snap_prefers_tightest_achieved_pitch() {
-        let mut board = test_board();
-        let names: Vec<String> = (0..6)
+    fn set_layers_and_class(board: &mut BoardIR, n: usize, class_nm: i64) {
+        let names: Vec<String> = (0..n)
             .map(|i| match i {
                 0 => "F.Cu".into(),
-                5 => "B.Cu".into(),
+                x if x + 1 == n => "B.Cu".into(),
                 _ => format!("In{i}.Cu"),
             })
             .collect();
         board.layers = names
             .iter()
             .enumerate()
-            .map(|(i, n)| LayerIR {
+            .map(|(i, name)| LayerIR {
                 index: i,
-                name: n.clone(),
+                name: name.clone(),
                 is_power_plane: false,
             })
             .collect();
-        board.dominant_inner_plane_net = vec![None; 6];
+        board.dominant_inner_plane_net = vec![None; n];
         board.stackup = crate::impedance::StackupIR::default_fr4(&names);
         board.via_defs[0].layers = names;
-        board.rules.min_track_width_nm = 127_000;
-        board.rules.min_clearance_nm = 127_000;
         board.netclasses = vec![NetClassIR {
             id: 0,
             name: "Default".into(),
-            width_nm: 127_000,
-            clearance_nm: 127_000,
+            width_nm: class_nm,
+            clearance_nm: class_nm,
             via_def_idx: 0,
         }];
+    }
+
+    #[test]
+    fn track_snap_prefers_tightest_achieved_pitch() {
+        let mut board = test_board();
+        set_layers_and_class(&mut board, 6, 127_000);
+        board.rules.min_track_width_nm = 127_000;
+        board.rules.min_clearance_nm = 127_000;
         let arrays = detect_arrays(&board);
         assert_eq!(required_pitch_nm(&board), 254_000);
         let spec = snap_grid_tracks(&board, 125_000, &arrays);
@@ -464,5 +478,18 @@ mod tests {
             "expected ~133300 over 114300/125000, got {spec:?}"
         );
         assert!(within_cell_budget(&board, spec), "{spec:?}");
+    }
+
+    #[test]
+    fn track_snap_rejects_cell_bloat_for_small_pitch_gain() {
+        let mut board = test_board();
+        for (i, p) in board.pads.iter_mut().enumerate() {
+            p.x_nm = 2_050_000 + (i % 16) as i64 * 750_000;
+            p.y_nm = 2_050_000 + (i / 16) as i64 * 750_000;
+        }
+        set_layers_and_class(&mut board, 14, 110_000);
+        let arrays = detect_arrays(&board);
+        assert_eq!(required_pitch_nm(&board), 220_000);
+        assert_eq!(snap_grid_tracks(&board, 125_000, &arrays).pitch_nm, 125_000);
     }
 }

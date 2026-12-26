@@ -115,7 +115,21 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
             (10, 8, f64::INFINITY, 12)
         };
     let fair = cfg.phase6.fair_pass2;
-    let min_budget_round = if fair { 0 } else { min_budget_round };
+    let (repair_budget_s, min_budget_round, pass2_cap_s) = if fair {
+        let budget =
+            (18.0 + (ctx.tasks.len().saturating_sub(250) as f64 / 150.0) * 8.0).clamp(18.0, 58.0);
+        let min_r = if ctx.tasks.len() >= 1_200 {
+            3usize
+        } else if ctx.tasks.len() >= 650 {
+            4usize
+        } else {
+            6usize
+        };
+        let cap = (budget / (min_r as f64)).clamp(6.0, 12.0);
+        (budget, min_r, cap)
+    } else {
+        (repair_budget_s, min_budget_round, pass2_cap_s)
+    };
     ctx.grid.crosstalk_occ.fill(0);
     ctx.grid.crosstalk.clear();
     let xtalk = ctx.xtalk();

@@ -142,10 +142,21 @@ pub(super) fn build_meander_chain(
     side: f64,
     bump_w_nm: i64,
 ) -> Option<Vec<SegmentIR>> {
+    build_meander_chain_min_amp(seg, k, amp_nm, side, bump_w_nm, 100_000)
+}
+
+pub(super) fn build_meander_chain_min_amp(
+    seg: &SegmentIR,
+    k: usize,
+    amp_nm: i64,
+    side: f64,
+    bump_w_nm: i64,
+    min_amp_nm: i64,
+) -> Option<Vec<SegmentIR>> {
     let dx = (seg.bx_nm - seg.ax_nm) as f64;
     let dy = (seg.by_nm - seg.ay_nm) as f64;
     let len = dx.hypot(dy);
-    if k == 0 || amp_nm < 100_000 || len < 1.0 {
+    if k == 0 || amp_nm < min_amp_nm || len < 1.0 {
         return None;
     }
     let ux = dx / len;
@@ -242,12 +253,23 @@ pub(super) fn amp_for_gain(
     gain_nm: f64,
     max_amp_nm: i64,
 ) -> i64 {
+    amp_for_gain_min_amp(seg, k, bump_w_nm, gain_nm, max_amp_nm, 150_000)
+}
+
+pub(super) fn amp_for_gain_min_amp(
+    seg: &SegmentIR,
+    k: usize,
+    bump_w_nm: i64,
+    gain_nm: f64,
+    max_amp_nm: i64,
+    min_amp_nm: i64,
+) -> i64 {
     let old_len = seg_len_nm(seg);
-    let mut lo = 150_000i64;
+    let mut lo = min_amp_nm;
     let mut hi = max_amp_nm;
     for _ in 0..14 {
         let mid = (lo + hi) / 2;
-        let g = build_meander_chain(seg, k, mid, 1.0, bump_w_nm)
+        let g = build_meander_chain_min_amp(seg, k, mid, 1.0, bump_w_nm, min_amp_nm)
             .map(|ch| ch.iter().map(seg_len_nm).sum::<f64>() - old_len)
             .unwrap_or(0.0);
         if g < gain_nm {
@@ -256,5 +278,5 @@ pub(super) fn amp_for_gain(
             hi = mid;
         }
     }
-    ((lo + hi) / 2).clamp(150_000, max_amp_nm)
+    ((lo + hi) / 2).clamp(min_amp_nm, max_amp_nm)
 }

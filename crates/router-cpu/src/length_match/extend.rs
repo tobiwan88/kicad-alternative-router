@@ -1,11 +1,14 @@
 use super::delay::{is_tunable_layer, net_delay_ps};
 use super::meander::{
-    amp_for_gain, build_meander_chain, chain_same_net_clear, segment_has_interior_branch,
+    amp_for_gain_min_amp, build_meander_chain_min_amp, chain_same_net_clear,
+    segment_has_interior_branch,
 };
 use super::seg_len_nm;
 use drc_check::edit::DrcTxn;
 use drc_check::DrcEngine;
 use grid_core::{BoardIR, DelayTable, NetId, SegmentIR};
+
+const MIN_AMP_NM: i64 = 80_000;
 
 #[derive(Clone, Copy)]
 pub(super) enum AmpFit {
@@ -42,7 +45,7 @@ fn tunable_segments(
         .filter_map(|sid| {
             let s = drc.segs[sid].as_ref()?;
             let l = seg_len_nm(s);
-            let pitch = (3 * s.width_nm).max(s.width_nm + clr_nm + 80_000) as f64 * 2.5;
+            let pitch = (3 * s.width_nm).max(s.width_nm + clr_nm + 20_000) as f64 * 2.5;
             (s.net_id == nid && l >= pitch && is_tunable_layer(table, s.layer_idx))
                 .then_some((sid, l))
         })
@@ -57,20 +60,20 @@ fn amplitudes(t: &Trial, fit: AmpFit, k: usize, bw: i64, deficit_nm: f64) -> Vec
         .max(200_000.0) as i64;
     match fit {
         AmpFit::Scaled => {
-            let a0 = ((deficit_nm / (2.0 * k as f64)) as i64).clamp(150_000, max_amp);
-            let gain = build_meander_chain(t.seg, k, a0, 1.0, bw)
+            let a0 = ((deficit_nm / (2.0 * k as f64)) as i64).clamp(MIN_AMP_NM, max_amp);
+            let gain = build_meander_chain_min_amp(t.seg, k, a0, 1.0, bw, MIN_AMP_NM)
                 .map(|c| c.iter().map(seg_len_nm).sum::<f64>() - t.old_len)
                 .filter(|g| *g > 50_000.0);
             gain.map_or(Vec::new(), |g0| {
-                let a1 = ((a0 as f64 * deficit_nm / g0) as i64).clamp(150_000, max_amp);
+                let a1 = ((a0 as f64 * deficit_nm / g0) as i64).clamp(MIN_AMP_NM, max_amp);
                 vec![a1, a1 * 4 / 5]
             })
         }
         AmpFit::Bisect => {
-            let a = amp_for_gain(t.seg, k, bw, deficit_nm, max_amp);
+            let a = amp_for_gain_min_amp(t.seg, k, bw, deficit_nm, max_amp, MIN_AMP_NM);
             [a, a * 3 / 4, a / 2, a / 3]
                 .iter()
-                .map(|&x| x.max(150_000))
+                .map(|&x| x.max(MIN_AMP_NM))
                 .collect()
         }
     }
@@ -84,14 +87,15 @@ fn best_meander(
 ) -> Option<(Vec<SegmentIR>, usize)> {
     let layer = t.seg.layer_idx;
     let deficit_nm = table.ps_to_nm(layer, t.deficit_ps) as f64;
-    let bw = (3 * t.seg.width_nm).max(t.seg.width_nm + t.clr_nm + 120_000);
+    let bw = (3 * t.seg.width_nm).max(t.seg.width_nm + t.clr_nm + 20_000);
     let max_k =
         ((t.old_len / (bw as f64 + 2.0 * t.seg.width_nm as f64)).floor() as usize).clamp(1, 10);
     let mut best: Option<(f64, Vec<SegmentIR>)> = None;
     for k in (1..=max_k).rev() {
         for amp in amplitudes(t, goal.fit, k, bw, deficit_nm) {
             for side in [1.0f64, -1.0] {
-                let Some(chain) = build_meander_chain(t.seg, k, amp, side, bw) else {
+                let Some(chain) = build_meander_chain_min_amp(t.seg, k, amp, side, bw, MIN_AMP_NM)
+                else {
                     continue;
                 };
                 let grown = chain.iter().map(seg_len_nm).sum::<f64>() - t.old_len;

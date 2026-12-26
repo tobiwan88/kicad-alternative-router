@@ -233,3 +233,36 @@ fn t40_bare_signals_and_unmatched_names() {
         .iter()
         .any(|w| w.contains("TXP") && w.contains("diff_outer")));
 }
+
+#[test]
+fn indexed_diff_pair_suffixes_compile_without_unmatched() {
+    let mut board = hs_board();
+    board.nets = [
+        "D+_1",
+        "D-_1",
+        "D+_2",
+        "D-_2",
+        "D+_3",
+        "D-_3",
+        "/USB/CLK_P_1",
+        "/USB/CLK_N_1",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, name)| net(i as NetId + 1, name, 2))
+    .collect();
+    let mut out = CompiledConstraints::empty(&board);
+    compile_dru_hs(&board, &parse_dru(HS_DR).unwrap(), &mut out);
+    assert_eq!(
+        out.diff_pairs
+            .iter()
+            .map(|p| (p.pos_net, p.neg_net))
+            .collect::<Vec<_>>(),
+        [(1, 2), (3, 4), (5, 6), (7, 8)]
+    );
+    assert!(
+        !out.warnings.iter().any(|w| w.contains("unmatched")),
+        "{:?}",
+        out.warnings
+    );
+}

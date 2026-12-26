@@ -16,8 +16,8 @@ const PER_CELL_COPPER: DynMode = DynMode::Soft {
 };
 /// One price per blocker; `stay` only breaks ties towards short overlaps.
 const PER_CROSSING_COPPER: DynMode = DynMode::Soft {
-    enter: 400,
-    stay: 1,
+    enter: 200,
+    stay: 18,
     via: 400,
 };
 const STATIC_RETRIES: usize = 3;
@@ -314,7 +314,7 @@ mod tests {
         }]);
         assert_eq!(
             probe_board(b.clone(), &copper, None, soft(true)),
-            BlockerProbe::Blockers(vec![11])
+            BlockerProbe::Blockers(vec![1, 11])
         );
         let per_cell = probe_board(b, &copper, None, soft(false));
         let BlockerProbe::Blockers(ids) = per_cell else {
