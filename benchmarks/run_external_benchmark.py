@@ -395,8 +395,31 @@ def run_kicad_drc_types(pcb_path: Path, out_json: Path) -> dict[str, Any]:
     }
 
 
+def local_specs(root: Path) -> list[dict[str, Any]]:
+    specs = []
+    directories = sorted(d for d in root.iterdir() if d.is_dir() and not d.name.startswith("."))
+    if not directories:
+        raise FileNotFoundError(f"No prepared local boards in {root}")
+    for directory in directories:
+        name = directory.name
+        for filename in ("orig.kicad_pcb", "unrouted.kicad_pcb", "unrouted.dsn"):
+            if not (directory / filename).is_file():
+                raise FileNotFoundError(directory / filename)
+        spec = dict(name=name, title=name, repo="local", sha="prepared", tier="local",
+                    license="private", local=True)
+        for key in ("pro", "dru"):
+            original = directory / f"orig.kicad_{key}"
+            prepared = directory / f"unrouted.kicad_{key}"
+            if original.exists() != prepared.exists():
+                raise ValueError(f"{name}: mismatched {key} sidecars")
+            spec[key] = original.name if original.exists() else None
+        specs.append(spec)
+    return specs
+
+
 def fetch_and_prepare(spec: dict[str, Any], reuse_prepared: bool = False) -> dict[str, Any]:
-    bdir = CORPUS_DIR / spec["name"]
+    local = spec.get("local", False)
+    bdir = (ROOT / "benchmarks" / "local_boards" if local else CORPUS_DIR) / spec["name"]
     bdir.mkdir(parents=True, exist_ok=True)
     orig_pcb = bdir / "orig.kicad_pcb"
     orig_pro = bdir / "orig.kicad_pro" if spec["pro"] else None
@@ -405,9 +428,8 @@ def fetch_and_prepare(spec: dict[str, Any], reuse_prepared: bool = False) -> dic
     unrouted_pro = bdir / "unrouted.kicad_pro" if spec["pro"] else None
     unrouted_dru = bdir / "unrouted.kicad_dru" if spec["dru"] else None
     unrouted_dsn = bdir / "unrouted.dsn"
-    lic_dst = bdir / spec["license_file"]
 
-    if reuse_prepared and unrouted_pcb.exists() and unrouted_dsn.exists():
+    if (local or reuse_prepared) and unrouted_pcb.exists() and unrouted_dsn.exists():
         summary: dict[str, Any] = {
             "layers": 0, "width_mm": 0, "height_mm": 0, "pads": 0,
             "routable_nets": 0, "airwires": 0, "zones": 0,
@@ -426,6 +448,9 @@ def fetch_and_prepare(spec: dict[str, Any], reuse_prepared: bool = False) -> dic
             "dsn_export_s": 0.0, "summary": summary,
         }
 
+    if local:
+        raise FileNotFoundError(f"Missing prepared local input in {bdir}")
+    lic_dst = bdir / spec["license_file"]
     download_file(raw_url(spec, spec["pcb"]), orig_pcb)
     download_file(raw_url(spec, spec["license_file"]), lic_dst)
     if spec["pro"] and orig_pro and unrouted_pro:
@@ -979,6 +1004,7 @@ def _build_out_doc(
             "metal_pcb_v4": avg_evals(metal_evals),
         },
         "averages_by_tier": {
+            **({"local": tier_averages("local")} if any(b["spec"].get("local") for b in boards_out.values()) else {}),
             "A": tier_averages("A"),
             "B": tier_averages("B"),
         },
@@ -1017,6 +1043,7 @@ def main() -> int:
     ap.add_argument("--skip-freerouting", action="store_true")
     ap.add_argument("--skip-metal", action="store_true", help="Skip the Metal/router run (then --router-bin is not required)")
     ap.add_argument("--resume", action="store_true", help="Resume an existing run (manifest-checked) and reuse completed boards")
+    ap.add_argument("--include-local", action="store_true", help="Include prepared boards from benchmarks/local_boards")
     ap.add_argument("--only", nargs="*", help="Optional subset of board names")
     ap.add_argument("--out-json", type=Path, default=None, help="Optional extra copy of result.json (primary output is benchmarks/runs/<run-id>/result.json)")
     ap.add_argument("--run-id", default=None, help="Run id (timestamped if omitted); wave5_baseline is always refused")
@@ -1048,7 +1075,8 @@ def main() -> int:
     CORPUS_DIR.mkdir(parents=True, exist_ok=True)
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
-    candidates = [s for s in BOARD_SPECS if not args.only or s["name"] in args.only]
+    specs = (local_specs(ROOT / "benchmarks" / "local_boards") if args.include_local else []) + BOARD_SPECS
+    candidates = [s for s in specs if not args.only or s["name"] in args.only]
     prepared: list[dict[str, Any]] = []
     substitutions: list[dict[str, str]] = []
     boards_out: dict[str, Any] = {}
@@ -1088,7 +1116,7 @@ def main() -> int:
         )
         prepared.append(entry)
 
-    if not args.only:
+    if not args.only and not args.include_local:
         fb_idx = 0
         target_count = len(BOARD_SPECS)
         have_count = len(boards_out) + len(prepared)

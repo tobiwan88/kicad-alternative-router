@@ -24,6 +24,19 @@ A clean-room PCB autorouter built in Rust for KiCad 10. It combines a portable C
 - Stackup-aware impedance solver, strict plane and layer rules, and `--export-dru` for KiCad design rules.
 - KiCad 10 Action Plugin integration and standalone CLI.
 
+## Wave 6D defaults
+
+The CLI and Rust API enable assigned escape ports, track snapping, fair repair scheduling, crossing probes, plane islands, depth-3 shove and window optimizer v2. Departure-layer limiting and access eviction stay off. Use `--p6-off` for the previous flags-off configuration or individual overrides such as `--p6c-window-v2=false`. High-speed DRU parsing, pair routing and delay tuning remain opt-in with `--dru-hs --p6c-hs-pairs --p6c-tuning-delay`.
+
+Run the external comparison with KiCad 10 and Freerouting 2.6 installed as described by the benchmark harness. Add `--include-local` only when prepared private boards are available under `benchmarks/local_boards/`. Results and per-board decisions stay in `benchmarks/runs/<run-id>/result.json`.
+
+```sh
+cargo build --release --bin kicad-router
+python3 benchmarks/run_external_benchmark.py --router-bin "$PWD/target/release/kicad-router" --run-id wave6d-default --reuse-prepared
+```
+
+See the [next routing experiments](docs/wave6d-research.md) for paired escapes, bus planning and tuning-space allocation.
+
 ## Benchmark snapshot
 
 The published external benchmark v4 report describes four real-world boards measured on an Apple M4 with KiCad 10.0.7. The router completed all four boards in 34–94 seconds; the report also details DRC and completion gaps and the comparison methodology. See the [full benchmark report](benchmarks/reports/external_benchmark_v4.md) for measurements and caveats.
