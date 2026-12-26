@@ -3,6 +3,7 @@ name = "dsn-ses-io"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 thiserror = { workspace = true }

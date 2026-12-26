@@ -3,6 +3,7 @@ name = "router-cli"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [[bin]]
 name = "router-cli"

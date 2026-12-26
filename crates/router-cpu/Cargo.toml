@@ -3,6 +3,7 @@ name = "router-cpu"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 dsn-ses-io = { workspace = true }
