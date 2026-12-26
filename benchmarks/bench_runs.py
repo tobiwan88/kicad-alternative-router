@@ -12,6 +12,7 @@ import collections
 import hashlib
 import json
 import os
+import statistics
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime
@@ -171,6 +172,72 @@ def compute_new_error_instances_by_type(
         if count > 0:
             by_type[vtype] += count
     return dict(sorted(by_type.items()))
+
+
+def interleaved_repeat_schedule(
+    items: Any, repeats: int
+) -> list[tuple[int, Any]]:
+    """Round-major schedule: r0 items, r1 items, ... (pure, T35)."""
+    if repeats < 1:
+        raise ValueError("repeats must be >= 1")
+    seq = list(items)
+    return [(r, item) for r in range(repeats) for item in seq]
+
+
+# Alias: the schedule is the interleaving unit for repeat passes.
+def repeat_schedule(items: Any, repeats: int) -> list[tuple[int, Any]]:
+    return interleaved_repeat_schedule(items, repeats)
+
+
+def median_metric(values: Any) -> float:
+    vals = list(values)
+    if not vals:
+        raise ValueError("median of empty values")
+    return float(statistics.median(vals))
+
+
+def summarize_repeats(values: Any) -> dict[str, Any]:
+    vals = list(values)
+    if not vals:
+        raise ValueError("cannot summarize empty repeats")
+    lo, hi = min(vals), max(vals)
+    return {
+        "count": len(vals),
+        "values": vals,
+        "median": median_metric(vals),
+        "min": lo,
+        "max": hi,
+        "range": [lo, hi],
+    }
+
+
+def summarize_metric_repeats(metrics: Any) -> dict[str, dict[str, Any]]:
+    """Summarize repeated numeric metrics.
+
+    Accepts either a list of per-repeat metric dicts or a dict mapping
+    metric name -> iterable of values across repeats.
+    """
+    if isinstance(metrics, dict):
+        return {str(k): summarize_repeats(v) for k, v in metrics.items()}
+    rows = list(metrics)
+    keys: list[str] = []
+    for row in rows:
+        if isinstance(row, dict):
+            for k in row:
+                if k not in keys:
+                    keys.append(str(k))
+    out: dict[str, dict[str, Any]] = {}
+    for k in keys:
+        vals = [
+            row[k]
+            for row in rows
+            if isinstance(row, dict)
+            and isinstance(row.get(k), (int, float))
+            and not isinstance(row.get(k), bool)
+        ]
+        if vals:
+            out[k] = summarize_repeats(vals)
+    return out
 
 
 def _manifest_path(root: Path) -> Path:

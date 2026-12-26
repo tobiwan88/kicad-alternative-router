@@ -123,6 +123,11 @@ fn outer_pour_smd_pad_starved_thermals_add_risk() {
         area_nm2: 1e12,
         clearance_nm: 250_000,
         is_inner: false,
+        thermal_gap_nm: 0,
+        thermal_bridge_width_nm: 0,
+        min_thickness_nm: 0,
+        priority: 0,
+        thermal_min_spokes: 2,
     };
     // Smaller foreign polygon listed first would shadow `plane_owner_at`;
     // the explicit per-layer outer-pour check must still see the SMD pad.
@@ -184,6 +189,7 @@ fn outer_pour_smd_pad_starved_thermals_add_risk() {
         stackup: grid_core::StackupIR::default_fr4(&["F.Cu".to_string(), "B.Cu".to_string()]),
         fixed_segments: vec![],
         fixed_vias: vec![],
+        tuning_profiles: Default::default(),
     };
     // Clean arm: no foreign copper near the four cardinal spokes.
     assert_eq!(compute_thermal_and_split_risk(&board, &[], &[]), 0);
@@ -257,6 +263,7 @@ fn minimal_board() -> BoardIR {
         stackup: StackupIR::default_fr4(&["F.Cu".into(), "B.Cu".into()]),
         fixed_segments: vec![],
         fixed_vias: vec![],
+        tuning_profiles: Default::default(),
     }
 }
 

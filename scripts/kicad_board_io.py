@@ -803,6 +803,172 @@ def _extract_edge_cutout_holes(pcbnew: Any, board: Any) -> list[list[list[int]]]
     return []
 
 
+def _safe_zone_int(obj: Any, names: tuple[str, ...], default: int = 0) -> int:
+    for name in names:
+        try:
+            v = getattr(obj, name, None)
+            if v is None:
+                continue
+            if callable(v):
+                v = v()
+            if v is None:
+                continue
+            return int(v)
+        except Exception:
+            continue
+    return default
+
+
+def zone_thermal_fields(z: Any) -> dict[str, int]:
+    return {
+        "thermal_gap_nm": _safe_zone_int(z, ("GetThermalReliefGap",)),
+        "thermal_bridge_width_nm": _safe_zone_int(z, ("GetThermalReliefWidth",)),
+        "min_thickness_nm": _safe_zone_int(z, ("GetMinThickness",)),
+        "priority": _safe_zone_int(z, ("GetAssignedPriority", "GetPriority")),
+        "thermal_min_spokes": 2,
+    }
+
+
+def _delay_to_fs_per_mm(entry: dict[str, Any]) -> int:
+    if "delay_fs_per_mm" in entry:
+        try:
+            return int(entry["delay_fs_per_mm"])
+        except Exception:
+            return 0
+    try:
+        return int(round(float(entry.get("delay", 0) or 0) / 1000.0))
+    except Exception:
+        return 0
+
+
+def _via_delay_to_fs_per_mm(profile: dict[str, Any]) -> int:
+    if "via_prop_delay_fs_per_mm" in profile:
+        try:
+            return int(profile["via_prop_delay_fs_per_mm"])
+        except Exception:
+            return 0
+    try:
+        return int(round(float(profile.get("via_prop_delay", 0) or 0) / 1000.0))
+    except Exception:
+        return 0
+
+
+def _int_field(entry: dict[str, Any], *keys: str) -> int:
+    for k in keys:
+        if k in entry:
+            try:
+                return int(entry[k])
+            except Exception:
+                return 0
+    return 0
+
+
+def _kicad_pro_candidates(board: Any, pcb_path: Any) -> list[Path]:
+    out: list[Path] = []
+    seen: set[str] = set()
+
+    def _add(p: Any) -> None:
+        try:
+            if not p:
+                return
+            path = Path(str(p))
+            if path.suffix == ".kicad_pro":
+                cand = path
+            else:
+                cand = path.with_suffix(".kicad_pro")
+            key = str(cand)
+            if key not in seen:
+                seen.add(key)
+                out.append(cand)
+        except Exception:
+            return
+
+    _add(pcb_path)
+    try:
+        fn = getattr(board, "GetFileName", None)
+        if callable(fn):
+            _add(fn())
+        elif fn:
+            _add(fn)
+    except Exception:
+        pass
+    return out
+
+
+def parse_tuning_profiles(
+    board: Any = None, pcb_path: str | Path | None = None
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Parse sibling ``.kicad_pro`` tuning profiles; never raises."""
+    data: Any = None
+    for cand in _kicad_pro_candidates(board, pcb_path):
+        try:
+            if cand.is_file():
+                data = json.loads(cand.read_text(encoding="utf-8"))
+                break
+        except Exception:
+            return [], {}
+    if not isinstance(data, dict):
+        return [], {}
+    try:
+        tp = data.get("tuning_profiles")
+        raw: Any = []
+        if isinstance(tp, dict):
+            raw = tp.get("tuning_profiles_impedance_geometric") or []
+        elif isinstance(tp, list):
+            raw = tp
+        if not isinstance(raw, list):
+            raw = []
+        profiles: list[dict[str, Any]] = []
+        for prof in raw:
+            if not isinstance(prof, dict):
+                continue
+            entries_raw = prof.get("layer_entries") or prof.get("layers") or []
+            if not isinstance(entries_raw, list):
+                entries_raw = []
+            entries: list[dict[str, Any]] = []
+            for e in entries_raw:
+                if not isinstance(e, dict):
+                    continue
+                entries.append(
+                    {
+                        "signal_layer": str(e.get("signal_layer") or e.get("layer") or ""),
+                        "delay_fs_per_mm": _delay_to_fs_per_mm(e),
+                        "width_nm": _int_field(e, "width_nm", "width"),
+                        "diff_pair_gap_nm": _int_field(e, "diff_pair_gap_nm", "diff_pair_gap"),
+                    }
+                )
+            profiles.append(
+                {
+                    "profile_name": str(prof.get("profile_name") or prof.get("name") or ""),
+                    "enable_time_domain_tuning": bool(prof.get("enable_time_domain_tuning", False)),
+                    "via_prop_delay_fs_per_mm": _via_delay_to_fs_per_mm(prof),
+                    "layer_entries": entries,
+                }
+            )
+        netclass_map: dict[str, str] = {}
+        classes = (data.get("net_settings") or {}).get("classes") if isinstance(data.get("net_settings"), dict) else None
+        if isinstance(classes, dict):
+            for cname, cdef in classes.items():
+                prof_name = ""
+                if isinstance(cdef, dict):
+                    prof_name = str(cdef.get("tuning_profile") or "")
+                elif isinstance(cdef, str):
+                    prof_name = cdef
+                if prof_name:
+                    netclass_map[str(cname)] = prof_name
+        elif isinstance(classes, list):
+            for cdef in classes:
+                if not isinstance(cdef, dict):
+                    continue
+                cname = str(cdef.get("name") or "")
+                prof_name = str(cdef.get("tuning_profile") or "")
+                if cname and prof_name:
+                    netclass_map[cname] = prof_name
+        return profiles, netclass_map
+    except Exception:
+        return [], {}
+
+
 def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, strip_mode: str) -> dict[str, Any]:
     """Extract full KiCad board metadata for `kicad-router --meta`."""
     ds = board.GetDesignSettings()
@@ -882,6 +1048,7 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
         dnv = bool(z.GetDoNotAllowVias()) if is_ko else False
         dnp = bool(z.GetDoNotAllowPads()) if is_ko else False
         min_th = int(z.GetMinThickness()) if hasattr(z, "GetMinThickness") else 0
+        thermal_fields = {} if is_ko else zone_thermal_fields(z)
         # Rule-area keepouts: the zone outline itself is the boundary; keep 0.
         clr_nm = 0 if is_ko else (int(z.GetLocalClearance()) if hasattr(z, "GetLocalClearance") else 0)
         ol = z.Outline()
@@ -910,6 +1077,7 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
                         "clearance_nm": clr_nm,
                         "outline_nm": pts,
                         "holes_nm": holes,
+                        **thermal_fields,
                     }
                 )
     cu_set = set(cu_stack)
@@ -1026,6 +1194,7 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
                     }
                 )
     fixed_tracks, fixed_vias = extract_fixed_copper(pcbnew, board, strip_mode)
+    tuning_profiles, netclass_tuning_profiles = parse_tuning_profiles(board, pcb_path)
     return {
         "cu_layers": cu_names,
         "bbox_nm": {
@@ -1052,6 +1221,8 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
         "fixed_tracks": fixed_tracks,
         "fixed_vias": fixed_vias,
         "holes_nm": _extract_edge_cutout_holes(pcbnew, board),
+        "tuning_profiles": tuning_profiles,
+        "netclass_tuning_profiles": netclass_tuning_profiles,
     }
 
 

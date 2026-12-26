@@ -1125,6 +1125,7 @@ mod tests {
             stackup: StackupIR::default_fr4(&layer_names),
             fixed_segments: Vec::new(),
             fixed_vias: Vec::new(),
+            tuning_profiles: Default::default(),
         }
     }
 
@@ -1179,6 +1180,11 @@ mod tests {
                 area_nm2: 5e13,
                 clearance_nm: 250_000,
                 is_inner: true,
+                thermal_gap_nm: 0,
+                thermal_bridge_width_nm: 0,
+                min_thickness_nm: 0,
+                priority: 0,
+                thermal_min_spokes: 2,
             }],
         )
     }
@@ -1264,6 +1270,11 @@ mod tests {
             area_nm2: 1e14,
             clearance_nm: 250_000,
             is_inner: false,
+            thermal_gap_nm: 0,
+            thermal_bridge_width_nm: 0,
+            min_thickness_nm: 0,
+            priority: 0,
+            thermal_min_spokes: 2,
         }
     }
 

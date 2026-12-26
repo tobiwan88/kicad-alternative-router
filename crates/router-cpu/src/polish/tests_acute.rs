@@ -115,6 +115,7 @@ fn test_board(num_layers: usize, size_nm: i64) -> BoardIR {
         stackup: grid_core::StackupIR::default_fr4(&layer_names),
         fixed_segments: vec![],
         fixed_vias: vec![],
+        tuning_profiles: Default::default(),
     }
 }
 

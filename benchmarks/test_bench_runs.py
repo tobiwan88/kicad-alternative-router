@@ -253,6 +253,142 @@ class BenchRunsTest(unittest.TestCase):
             bench_runs.compute_new_error_instances_by_type({"violations": no_sev}, []), {}
         )
 
+    def test_t35_repeat_interleaving_and_medians(self):
+        # Interleaving: r0 a,b ; r1 a,b ; r2 a,b
+        sched = bench_runs.interleaved_repeat_schedule(["a", "b"], 3)
+        self.assertEqual(
+            sched,
+            [(0, "a"), (0, "b"), (1, "a"), (1, "b"), (2, "a"), (2, "b")],
+        )
+        self.assertEqual(bench_runs.repeat_schedule(["x"], 2), [(0, "x"), (1, "x")])
+        with self.assertRaises(ValueError):
+            bench_runs.interleaved_repeat_schedule(["a"], 0)
+        # Odd N median/range exact
+        odd = bench_runs.summarize_repeats([30, 10, 20])
+        self.assertEqual(odd["median"], 20.0)
+        self.assertEqual((odd["min"], odd["max"]), (10, 30))
+        self.assertEqual(odd["range"], [10, 30])
+        self.assertEqual(odd["values"], [30, 10, 20])
+        # Even N median/range exact
+        even = bench_runs.summarize_repeats([10.0, 20.0, 30.0, 40.0])
+        self.assertEqual(even["median"], 25.0)
+        self.assertEqual((even["min"], even["max"]), (10.0, 40.0))
+        self.assertEqual(even["range"], [10.0, 40.0])
+        self.assertEqual(bench_runs.median_metric([5, 1, 9]), 5.0)
+        self.assertEqual(bench_runs.median_metric([1, 2, 3, 4]), 2.5)
+        # Dict-of-rows form used by repeat summaries
+        rows = [{"opens": 3, "drc": 1.5}, {"opens": 1, "drc": 2.5}, {"opens": 2, "drc": 9.0}]
+        summ = bench_runs.summarize_metric_repeats(rows)
+        self.assertEqual(summ["opens"]["median"], 2.0)
+        self.assertEqual(summ["opens"]["range"], [1, 3])
+        self.assertEqual(summ["drc"]["median"], 2.5)
+        # External runner summary: per-board + aggregate totals, even N
+        def entry(opens, drc):
+            return {"metal_pcb_v4": {"status": "ok", "router_wall_s": float(opens),
+                                      "eval": {"metrics": {"unconnected_count": opens,
+                                                           "drc_errors_total": drc, "total_vias": opens}},
+                                      "router_meta": {"open_components_final": opens}}}
+        rb = {0: {"b1": entry(10, 1), "b2": entry(100, 2)},
+              1: {"b1": entry(20, 3), "b2": entry(200, 4)},
+              2: {"b1": entry(30, 5), "b2": entry(300, 6)},
+              3: {"b1": entry(40, 7), "b2": entry(400, 8)}}
+        rs = reb.build_repeat_summary(rb, 4)
+        self.assertEqual(rs["boards"]["b1"]["unconnected_count"]["median"], 25.0)
+        self.assertEqual(rs["boards"]["b1"]["unconnected_count"]["range"], [10, 40])
+        self.assertEqual(rs["boards"]["b2"]["unconnected_count"]["median"], 250.0)
+        # aggregate totals per repeat: 110,220,330,440 -> median 275, range [110,440]
+        self.assertEqual(rs["aggregate"]["unconnected_count"]["median"], 275.0)
+        self.assertEqual(rs["aggregate"]["unconnected_count"]["range"], [110, 440])
+        self.assertIn("boards_by_repeat", rs)
+
+    def test_repeat_cli_runs_interleaved_repeats(self):
+        spec = next(s for s in reb.BOARD_SPECS if s["name"] == "olimex_esp32_poe_m2")
+        corpus_board = self.td / "external_corpus" / spec["name"]
+        corpus_board.mkdir(parents=True)
+        (corpus_board / "orig.kicad_pcb").write_text("orig", encoding="utf-8")
+        (corpus_board / "unrouted.kicad_pcb").write_text("unrouted pcb", encoding="utf-8")
+        (corpus_board / "unrouted.dsn").write_text("unrouted dsn", encoding="utf-8")
+        (corpus_board / "unrouted.kicad_pro").write_text("{}", encoding="utf-8")
+        runs_root = self.td / "runs_repeat"
+        summary = {"layers": 4, "width_mm": 10.0, "height_mm": 10.0, "pads": 10,
+                   "routable_nets": 3, "airwires": 2, "zones": 0, "segs": 1,
+                   "vias": 0, "wirelength_mm": 1.0}
+
+        def fake_fetch(spec_arg, reuse_prepared=False):
+            return {"spec": spec_arg, "bdir": corpus_board,
+                    "orig_pcb": corpus_board / "orig.kicad_pcb",
+                    "orig_pro": corpus_board / "unrouted.kicad_pro", "orig_dru": None,
+                    "unrouted_pcb": corpus_board / "unrouted.kicad_pcb",
+                    "unrouted_pro": corpus_board / "unrouted.kicad_pro", "unrouted_dru": None,
+                    "unrouted_dsn": corpus_board / "unrouted.dsn",
+                    "dsn_export_s": 0.0, "summary": dict(summary)}
+
+        def fake_drc(pcb_path, out_json):
+            Path(out_json).parent.mkdir(parents=True, exist_ok=True)
+            Path(out_json).write_text("{}", encoding="utf-8")
+            return {"unconnected": 0, "errors_total": 0, "errors_by_type": {},
+                    "_sigs": set(), "_violations": []}
+
+        def fake_eval(pcb_path, label=None, **_kw):
+            pillars = {p: 0 for p in reb.rda.PILLAR_WEIGHTS}
+            return {"metrics": {"unconnected_count": 1, "drc_errors_total": 6,
+                                "geometric_drc_errors": 6, "starved_thermal_errors": 0,
+                                "overlapping_drills": 0, "via_in_small_smd_pad_count": 0,
+                                "acute_angle_count": 0, "inner_plane_foreign_pct": 0.0,
+                                "parallel_3w_violation_mm": 0.0, "wall_clock_s": 0.1,
+                                "e2e_wall_clock_s": 0.1, "total_vias": 7,
+                                "drc_errors_by_type": {}},
+                    "scoring": {"overall_score": 50.0, "clean_pass": False,
+                                "grade": "C", "pillars": pillars}}
+
+        def fake_score(_adj):
+            return {"overall_score": 1.0, "grade": "X", "clean_pass": False,
+                    "pillars": {p: 0 for p in reb.rda.PILLAR_WEIGHTS}}
+
+        captured: list[list[str]] = []
+
+        def fake_run(cmd, timeout):
+            captured.append(list(cmd))
+            out_pcb = Path(cmd[cmd.index("-o") + 1])
+            rep = Path(cmd[cmd.index("--report-json") + 1])
+            out_pcb.parent.mkdir(parents=True, exist_ok=True)
+            out_pcb.write_text("routed", encoding="utf-8")
+            rep.write_text(json.dumps({"router_metrics": {
+                "total_ms": 100.0, "total_tasks": 3, "unrouted_tasks": 1,
+                "open_components_final": 4}, "drc": {}}), encoding="utf-8")
+            return (0, False, "")
+
+        argv = ["run_external_benchmark.py", "--only", spec["name"], "--repeat", "2",
+                "--run-id", "repeatrun", "--router-bin", str(self.fake_bin),
+                "--skip-freerouting", "--reuse-prepared"]
+        with mock.patch.object(reb, "RUNS_ROOT", runs_root), \
+             mock.patch.object(reb, "fetch_and_prepare", fake_fetch), \
+             mock.patch.object(reb, "run_kicad_drc_types", fake_drc), \
+             mock.patch.object(reb, "_run_with_pgroup_timeout", fake_run), \
+             mock.patch.object(reb.rda, "evaluate_board", fake_eval), \
+             mock.patch.object(reb.rda, "score_ee_metrics", fake_score), \
+             mock.patch.object(reb.rda, "decide_comparison", lambda *a, **k: {}), \
+             mock.patch.object(sys, "argv", argv):
+            self.assertEqual(reb.main(), 0)
+        self.assertEqual(len(captured), 2)
+        outs = [c[c.index("-o") + 1] for c in captured]
+        self.assertIn("repeat_0", outs[0])
+        self.assertIn("repeat_1", outs[1])
+        run_root = runs_root / "repeatrun"
+        result = json.loads((run_root / "result.json").read_text())
+        self.assertEqual(result["repeat"], 2)
+        summ = result["repeat_summary"]["boards"][spec["name"]]["unconnected_count"]
+        self.assertEqual(summ["median"], 1.0)
+        self.assertEqual(summ["range"], [1, 1])
+        self.assertEqual(set(result["repeat_summary"]["boards_by_repeat"]), {"0", "1"})
+        # --repeat 0 refused before any fetch
+        bad_argv = [argv[0], "--only", spec["name"], "--repeat", "0",
+                    "--run-id", "badrepeat", "--router-bin", str(self.fake_bin),
+                    "--skip-freerouting"]
+        with mock.patch.object(sys, "argv", bad_argv):
+            with self.assertRaises(SystemExit):
+                reb.main()
+
     def test_e2e_help_exposes_router_arg_and_parses_repeated(self):
         proc = subprocess.run(
             [sys.executable, str(E2E_SCRIPT), "--help"],

@@ -104,6 +104,7 @@ fn long_pad_false_contact() {
         stackup: StackupIR::default_fr4(&["F.Cu".into(), "B.Cu".into()]),
         fixed_segments: vec![],
         fixed_vias: vec![],
+        tuning_profiles: Default::default(),
     };
     let mut drc = DrcEngine::new(&board);
     drc.add_segment(SegmentIR {
@@ -208,6 +209,7 @@ fn tangential_cap_kiss_is_not_connected() {
         stackup: StackupIR::default_fr4(&["F.Cu".into(), "B.Cu".into()]),
         fixed_segments: vec![],
         fixed_vias: vec![],
+        tuning_profiles: Default::default(),
     };
     board.rules.min_track_width_nm = 100_000;
     let mut drc = DrcEngine::new(&board);

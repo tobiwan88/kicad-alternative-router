@@ -76,6 +76,7 @@ fn board() -> BoardIR {
         stackup: StackupIR::default_fr4(&["L0".into(), "L1".into(), "L2".into()]),
         fixed_segments: vec![seg(1, 0, 1, 1, 3, 1)],
         fixed_vias: vec![via(1, 8, 1)],
+        tuning_profiles: Default::default(),
     }
 }
 

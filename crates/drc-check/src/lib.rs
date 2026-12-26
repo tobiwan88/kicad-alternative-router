@@ -1874,6 +1874,7 @@ mod tests {
             ]),
             fixed_segments: vec![],
             fixed_vias: vec![],
+            tuning_profiles: Default::default(),
         }
     }
 

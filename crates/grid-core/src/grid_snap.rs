@@ -126,6 +126,10 @@ fn within_cell_budget(board: &BoardIR, spec: GridSpec) -> bool {
         .is_some_and(|(_, _, total)| total <= max_cells(board.num_layers()) as usize)
 }
 
+pub fn snap_grid_tracks(board: &BoardIR, base_nm: i64, arrays: &[PadArray]) -> GridSpec {
+    snap_grid(board, base_nm, arrays)
+}
+
 pub fn snap_grid(board: &BoardIR, base_nm: i64, arrays: &[PadArray]) -> GridSpec {
     let default_origin = (board.bbox_nm.0, board.bbox_nm.1);
     let fallback = GridSpec {
@@ -268,6 +272,7 @@ mod tests {
             stackup: crate::impedance::StackupIR::default_fr4(&layer_names),
             fixed_segments: Vec::new(),
             fixed_vias: Vec::new(),
+            tuning_profiles: Default::default(),
         }
     }
 

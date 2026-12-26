@@ -1,10 +1,11 @@
 use crate::constraints::{compile_constraints, CompiledConstraints, RoutingConstraints};
 use crate::geom::{point_in_polygon, point_in_polygon_with_holes, polygon_bbox};
 use crate::impedance::{StackupIR, StackupLayer};
+use crate::tuning::{TuningProfile, TuningProfiles};
 use dsn_ses_io::dru::DruRules;
 use dsn_ses_io::dsn::{transform_image_point, DsnDesign, DsnShapeGeom, DsnViaDef};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub type NetId = u32; // 0 = no-net / obstacle
 
@@ -132,6 +133,16 @@ pub struct PlaneIR {
     pub clearance_nm: i64,
     /// True if this is an inner copper layer (`0 < layer_idx < num_layers - 1`).
     pub is_inner: bool,
+    #[serde(default)]
+    pub thermal_gap_nm: i64,
+    #[serde(default)]
+    pub thermal_bridge_width_nm: i64,
+    #[serde(default)]
+    pub min_thickness_nm: i64,
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default)]
+    pub thermal_min_spokes: u8,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -192,6 +203,8 @@ pub struct BoardIR {
     /// Pre-existing fixed copper preserved in incremental / keep-locked routing modes.
     pub fixed_segments: Vec<SegmentIR>,
     pub fixed_vias: Vec<ViaIR>,
+    #[serde(default)]
+    pub tuning_profiles: TuningProfiles,
 }
 
 // Optional KiCad `board_meta.json` deserialization structs.
@@ -210,6 +223,10 @@ pub struct BoardMetaJson {
     pub fixed_vias: Vec<MetaViaJson>,
     #[serde(default)]
     pub holes_nm: Vec<Vec<[i64; 2]>>,
+    #[serde(default)]
+    pub tuning_profiles: Vec<TuningProfile>,
+    #[serde(default)]
+    pub netclass_tuning_profiles: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -289,6 +306,16 @@ pub struct MetaZoneJson {
     pub outline_nm: Vec<[i64; 2]>,
     #[serde(default)]
     pub holes_nm: Vec<Vec<[i64; 2]>>,
+    #[serde(default)]
+    pub thermal_gap_nm: i64,
+    #[serde(default)]
+    pub thermal_bridge_width_nm: i64,
+    #[serde(default)]
+    pub min_thickness_nm: i64,
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default)]
+    pub thermal_min_spokes: u8,
 }
 
 /// Extract corner radius (nm) from KiCad DSN padstack names like
@@ -842,6 +869,15 @@ impl BoardIR {
                         area_nm2: area,
                         clearance_nm: z.clearance_nm.max(rules.min_clearance_nm),
                         is_inner,
+                        thermal_gap_nm: z.thermal_gap_nm,
+                        thermal_bridge_width_nm: z.thermal_bridge_width_nm,
+                        min_thickness_nm: z.min_thickness_nm,
+                        priority: z.priority,
+                        thermal_min_spokes: if z.thermal_min_spokes == 0 {
+                            2
+                        } else {
+                            z.thermal_min_spokes
+                        },
                     });
                 }
             }
@@ -928,6 +964,11 @@ impl BoardIR {
                     area_nm2: area,
                     clearance_nm: rules.min_clearance_nm,
                     is_inner: li > 0 && li + 1 < num_layers,
+                    thermal_gap_nm: 0,
+                    thermal_bridge_width_nm: 0,
+                    min_thickness_nm: 0,
+                    priority: 0,
+                    thermal_min_spokes: 2,
                 });
             }
         }
@@ -1298,6 +1339,10 @@ impl BoardIR {
             stackup,
             fixed_segments,
             fixed_vias,
+            tuning_profiles: meta.map_or_else(TuningProfiles::default, |m| TuningProfiles {
+                profiles: m.tuning_profiles.clone(),
+                netclass_profiles: m.netclass_tuning_profiles.clone(),
+            }),
         }
     }
 
@@ -1605,6 +1650,8 @@ mod tests {
             fixed_tracks: Vec::new(),
             fixed_vias: Vec::new(),
             holes_nm: Vec::new(),
+            tuning_profiles: Vec::new(),
+            netclass_tuning_profiles: Default::default(),
         };
         let board = BoardIR::from_dsn(&dsn, Some(&meta), None);
         let vd = &board.via_defs[0];
@@ -1650,6 +1697,8 @@ mod tests {
             fixed_tracks: Vec::new(),
             fixed_vias: Vec::new(),
             holes_nm: Vec::new(),
+            tuning_profiles: Vec::new(),
+            netclass_tuning_profiles: Default::default(),
         };
         let board = BoardIR::from_dsn(&dsn, Some(&meta), None);
         let vd = &board.via_defs[0];

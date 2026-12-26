@@ -12,7 +12,7 @@ use crate::tasks::build_tap_ports;
 use crate::types::RouteTask;
 use drc_check::DrcEngine;
 use grid_core::choose_grid_pitch_nm;
-use grid_core::grid_snap::snap_grid;
+use grid_core::grid_snap::{snap_grid, snap_grid_tracks};
 use grid_core::package::detect_arrays;
 use grid_core::BoardIR;
 use grid_core::CompiledConstraints;
@@ -120,9 +120,13 @@ pub fn route_board_with_constraints(
     };
 
     let pitch_nm = choose_grid_pitch_nm(board, cfg.grid_pitch_um);
-    let (base_grid, grid_snapped) = if cfg.phase6.grid_snap {
+    let (base_grid, grid_snapped) = if cfg.phase6.grid_snap || cfg.phase6.snap_tracks {
         let arrays = detect_arrays(board);
-        let spec = snap_grid(board, pitch_nm, &arrays);
+        let spec = if cfg.phase6.snap_tracks {
+            snap_grid_tracks(board, pitch_nm, &arrays)
+        } else {
+            snap_grid(board, pitch_nm, &arrays)
+        };
         let snapped =
             spec.pitch_nm != pitch_nm || spec.origin_nm != (board.bbox_nm.0, board.bbox_nm.1);
         let grid = if let Some(ref p) = pool {

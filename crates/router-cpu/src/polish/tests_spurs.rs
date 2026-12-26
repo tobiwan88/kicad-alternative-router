@@ -128,6 +128,11 @@ fn board() -> BoardIR {
             area_nm2: 1e12,
             clearance_nm: 200_000,
             is_inner: false,
+            thermal_gap_nm: 0,
+            thermal_bridge_width_nm: 0,
+            min_thickness_nm: 0,
+            priority: 0,
+            thermal_min_spokes: 2,
         }],
         via_defs: vec![DsnViaDef {
             name: "V".into(),
@@ -142,6 +147,7 @@ fn board() -> BoardIR {
         ),
         fixed_segments: vec![],
         fixed_vias: vec![],
+        tuning_profiles: Default::default(),
     }
 }
 

@@ -1856,6 +1856,7 @@ fn local_window_fixture() -> (BoardIR, RoutingGrid, Vec<LocalWindowTask>) {
         stackup: StackupIR::default_fr4(&layer_names),
         fixed_segments: Vec::new(),
         fixed_vias: Vec::new(),
+        tuning_profiles: Default::default(),
     };
 
     let (w, h, layers) = (20usize, 16usize, 4usize);

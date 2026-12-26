@@ -17,7 +17,8 @@ const STAMP_ROUND: usize = 4;
 pub(crate) enum BlockerProbe {
     Blockers(Vec<usize>),
     StaticBlocked,
-    Capped,
+    CapHit,
+    NoPath,
 }
 
 pub(crate) struct ProbeParams {
@@ -64,7 +65,7 @@ fn straight_probe(
         params.smd_pen,
         false,
     ) else {
-        return BlockerProbe::Capped;
+        return BlockerProbe::CapHit;
     };
     let geometry = path_to_geometry(
         ctx.board,
@@ -75,7 +76,7 @@ fn straight_probe(
         Some(ctx.drc),
     );
     let Some((segs, vias)) = geometry else {
-        return BlockerProbe::Capped;
+        return BlockerProbe::NoPath;
     };
     match owners_of(ctx.drc, state, &segs, &vias) {
         OwnerSet::Static => BlockerProbe::StaticBlocked,
@@ -162,14 +163,14 @@ fn soft_probe(
         );
         let Some(path) = path else {
             return if attempt == 0 {
-                BlockerProbe::Capped
+                BlockerProbe::CapHit
             } else {
                 BlockerProbe::StaticBlocked
             };
         };
         let geometry = path_to_geometry(board, grid, task, &path, tap_ports, Some(ctx.drc));
         let Some((segs, vias)) = geometry else {
-            return BlockerProbe::Capped;
+            return BlockerProbe::NoPath;
         };
         if let OwnerSet::Tasks(blockers) = owners_of(ctx.drc, state, &segs, &vias) {
             return BlockerProbe::Blockers(blockers);

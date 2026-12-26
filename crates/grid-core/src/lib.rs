@@ -9,6 +9,7 @@ pub mod grid_snap;
 pub mod impedance;
 pub mod ir;
 pub mod package;
+pub mod tuning;
 
 pub use constraints::{
     compile_constraints, detect_auto_diff_pairs, export_constraints_to_dru, matches_pattern,
@@ -29,3 +30,4 @@ pub use ir::{
     BoardIR, BoardMetaJson, DesignRules, KeepoutIR, LayerIR, MetaTrackJson, MetaViaJson,
     NetClassIR, NetIR, NetId, PadIR, PadShape, PlaneIR, SegmentIR, ViaIR,
 };
+pub use tuning::{TuningLayerEntry, TuningProfile, TuningProfiles};

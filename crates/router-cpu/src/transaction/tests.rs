@@ -89,6 +89,7 @@ pub(crate) fn board(n_nets: u32) -> BoardIR {
         stackup: StackupIR::default_fr4(&["L0".into(), "L1".into()]),
         fixed_segments: vec![],
         fixed_vias: vec![],
+        tuning_profiles: Default::default(),
     }
 }
 

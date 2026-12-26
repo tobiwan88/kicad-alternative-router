@@ -51,6 +51,11 @@ fn make_board(starved: bool) -> grid_core::BoardIR {
             area_nm2: 1e14,
             clearance_nm: 250_000,
             is_inner: false,
+            thermal_gap_nm: 0,
+            thermal_bridge_width_nm: 0,
+            min_thickness_nm: 0,
+            priority: 0,
+            thermal_min_spokes: 2,
         }]
     } else {
         Vec::new()
@@ -122,6 +127,7 @@ fn make_board(starved: bool) -> grid_core::BoardIR {
         stackup: StackupIR::default_fr4(&["F.Cu".to_string(), "B.Cu".to_string()]),
         fixed_segments: Vec::new(),
         fixed_vias: Vec::new(),
+        tuning_profiles: Default::default(),
     }
 }
 

@@ -7,7 +7,9 @@ Clean-room MIT OR Apache-2.0.
 
 from __future__ import annotations
 
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -229,10 +231,70 @@ class FakeFootprint:
         return False
 
 
+class FakeZone:
+    def __init__(self, *, net="GND", is_rule_area=False, thermal_gap=0, thermal_width=0,
+                 min_thickness=0, priority=None, priority_fallback=None,
+                 outline=((0, 0), (10 * MM, 0), (10 * MM, 10 * MM), (0, 10 * MM)), clearance=200_000):
+        self._net, self._ko = net, is_rule_area
+        self._gap, self._width, self._min_th = thermal_gap, thermal_width, min_thickness
+        self._priority, self._priority_fb = priority, priority_fallback
+        self._outline, self._clr = [list(outline)], clearance
+
+    def GetLayerSet(self):
+        return FakeLayerSet((0,))
+
+    def GetLayer(self):
+        return 0
+
+    def GetIsRuleArea(self):
+        return self._ko
+
+    def GetDoNotAllowTracks(self):
+        return False
+
+    def GetDoNotAllowVias(self):
+        return False
+
+    def GetDoNotAllowPads(self):
+        return False
+
+    def GetMinThickness(self):
+        return self._min_th
+
+    def GetLocalClearance(self):
+        return self._clr
+
+    def GetNetname(self):
+        return self._net
+
+    def Outline(self):
+        return FakePolySet(self._outline)
+
+    def GetThermalReliefGap(self):
+        return self._gap
+
+    def GetThermalReliefWidth(self):
+        return self._width
+
+    def GetPriority(self):
+        if self._priority_fb is None:
+            raise AttributeError("no GetPriority")
+        return self._priority_fb
+
+
+def _zone_with_assigned_priority(zone, value):
+    zone.GetAssignedPriority = lambda: value
+    return zone
+
+
 class FakeBoard:
-    def __init__(self, footprints=(), drawings=()):
+    def __init__(self, footprints=(), drawings=(), zones=(), file_name=None):
         self._fps, self._drawings = list(footprints), list(drawings)
+        self._zones, self._file_name = list(zones), file_name
         self._names = {0: "F.Cu", 1: "F.Mask", 2: "B.Cu", 3: "B.Mask"}
+
+    def GetFileName(self):
+        return self._file_name or ""
 
     def GetDesignSettings(self):
         return SimpleNamespace(
@@ -250,7 +312,7 @@ class FakeBoard:
         return list(self._drawings)
 
     def Zones(self):
-        return []
+        return list(self._zones)
 
     def GetTracks(self):
         return []
@@ -262,8 +324,8 @@ class FakeBoard:
         return FakeBBox(0, 0, 100 * MM, 100 * MM)
 
 
-def meta(board):
-    return bio.extract_board_meta(make_pcbnew(), board, None, "all")
+def meta(board, pcb_path=None):
+    return bio.extract_board_meta(make_pcbnew(), board, pcb_path, "all")
 
 
 def keepouts(result, layer=None):
@@ -435,6 +497,116 @@ class ExactOverlapTests(unittest.TestCase):
         pad["x_nm"] = 2 * MM
         pad["y_nm"] = 2 * MM
         self.assertTrue(bio.pad_overlaps_graphic_nm(pad, L_SHAPE, [], 200_000))
+
+
+class TuningProfileAndThermalTests(unittest.TestCase):
+    def _h616_pro(self, directory: Path):
+        pro = {
+            "tuning_profiles": {
+                "tuning_profiles_impedance_geometric": [
+                    {
+                        "profile_name": "DDR3_SINGLE",
+                        "enable_time_domain_tuning": True,
+                        "via_prop_delay": 7000000,
+                        "layer_entries": [
+                            {"signal_layer": "F.Cu", "delay": 6000000, "width": 107200, "diff_pair_gap": 0},
+                            {"signal_layer": "In2.Cu", "delay": 7100000, "width": 106400, "diff_pair_gap": 0},
+                            {"signal_layer": "B.Cu", "delay": 6000000, "width": 107200, "diff_pair_gap": 0},
+                        ],
+                    },
+                    {
+                        "profile_name": "DDR3_DIFF",
+                        "enable_time_domain_tuning": True,
+                        "via_prop_delay": 7000000,
+                        "layer_entries": [
+                            {"signal_layer": "F.Cu", "delay": 6000000, "width": 102100, "diff_pair_gap": 329900},
+                        ],
+                    },
+                ]
+            },
+            "net_settings": {
+                "classes": [
+                    {"name": "DDR3_ADDR", "tuning_profile": "DDR3_SINGLE"},
+                    {"name": "DDR3_DIFF", "tuning_profile": "DDR3_DIFF"},
+                    {"name": "Default", "tuning_profile": ""},
+                ]
+            },
+        }
+        path = directory / "board.kicad_pro"
+        path.write_text(json.dumps(pro), encoding="utf-8")
+        return path
+
+    def test_kicad_pro_tuning_profiles_h616_units(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            self._h616_pro(d)
+            pcb = d / "board.kicad_pcb"
+            pcb.write_text("(kicad_pcb)", encoding="utf-8")
+            result = meta(FakeBoard(), pcb_path=pcb)
+        profiles = result["tuning_profiles"]
+        self.assertEqual(len(profiles), 2)
+        p0 = profiles[0]
+        self.assertEqual(p0["profile_name"], "DDR3_SINGLE")
+        self.assertTrue(p0["enable_time_domain_tuning"])
+        self.assertEqual(p0["via_prop_delay_fs_per_mm"], 7000)
+        self.assertEqual(p0["layer_entries"][0],
+                         {"signal_layer": "F.Cu", "delay_fs_per_mm": 6000,
+                          "width_nm": 107200, "diff_pair_gap_nm": 0})
+        self.assertEqual(p0["layer_entries"][1]["delay_fs_per_mm"], 7100)
+        self.assertEqual(profiles[1]["layer_entries"][0]["diff_pair_gap_nm"], 329900)
+        self.assertEqual(result["netclass_tuning_profiles"],
+                         {"DDR3_ADDR": "DDR3_SINGLE", "DDR3_DIFF": "DDR3_DIFF"})
+
+    def test_kicad_pro_via_getfilename_and_missing_or_malformed(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            self._h616_pro(d)
+            board = FakeBoard(file_name=str(d / "board.kicad_pcb"))
+            result = meta(board)
+            self.assertEqual(result["tuning_profiles"][0]["profile_name"], "DDR3_SINGLE")
+        # Missing -> [] / {}
+        missing = meta(FakeBoard(), pcb_path=Path("/nonexistent/board.kicad_pcb"))
+        self.assertEqual(missing["tuning_profiles"], [])
+        self.assertEqual(missing["netclass_tuning_profiles"], {})
+        # Malformed -> [] / {}
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "bad.kicad_pro").write_text("{not json", encoding="utf-8")
+            (d / "bad.kicad_pcb").write_text("(kicad_pcb)", encoding="utf-8")
+            bad = meta(FakeBoard(), pcb_path=d / "bad.kicad_pcb")
+            self.assertEqual(bad["tuning_profiles"], [])
+            self.assertEqual(bad["netclass_tuning_profiles"], {})
+
+    def test_zone_thermal_metadata(self):
+        z1 = _zone_with_assigned_priority(
+            FakeZone(net="GND", thermal_gap=508_000, thermal_width=254_000,
+                     min_thickness=254_000), 3)
+        z2 = FakeZone(net="VCC", thermal_gap=100_000, thermal_width=50_000,
+                      min_thickness=80_000, priority_fallback=7)
+        # z2 has no GetAssignedPriority; GetPriority fallback must be used.
+        result = meta(FakeBoard(zones=[z1, z2]))
+        zones = {z["net_name"]: z for z in result["zones"] if not z["is_keepout"]}
+        self.assertEqual(zones["GND"]["thermal_gap_nm"], 508_000)
+        self.assertEqual(zones["GND"]["thermal_bridge_width_nm"], 254_000)
+        self.assertEqual(zones["GND"]["min_thickness_nm"], 254_000)
+        self.assertEqual(zones["GND"]["priority"], 3)
+        self.assertEqual(zones["GND"]["thermal_min_spokes"], 2)
+        self.assertEqual(zones["VCC"]["priority"], 7)
+        self.assertEqual(zones["VCC"]["thermal_min_spokes"], 2)
+
+    def test_zone_without_thermal_methods_defaults(self):
+        class BareZone(FakeZone):
+            pass
+
+        z = BareZone(net="GND")
+        # Remove thermal getters by shadowing with raising callables is covered
+        # by defaults path in zone_thermal_fields via a bare object:
+        fields = bio.zone_thermal_fields(object())
+        self.assertEqual(fields, {"thermal_gap_nm": 0, "thermal_bridge_width_nm": 0,
+                                  "min_thickness_nm": 0, "priority": 0, "thermal_min_spokes": 2})
+        result = meta(FakeBoard(zones=[z]))
+        zone = [zz for zz in result["zones"] if not zz["is_keepout"]][0]
+        self.assertEqual(zone["thermal_min_spokes"], 2)
 
 
 if __name__ == "__main__":

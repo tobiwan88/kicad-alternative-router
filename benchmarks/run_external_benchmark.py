@@ -46,7 +46,15 @@ if str(_BENCH_DIR) not in sys.path:
     sys.path.insert(0, str(_BENCH_DIR))
 
 import bench_runs  # noqa: E402
-from bench_runs import compute_new_error_instances_by_type, hash_unrouted_files, open_run, record_prepared_inputs  # noqa: E402
+from bench_runs import (  # noqa: E402
+    compute_new_error_instances_by_type,
+    hash_unrouted_files,
+    interleaved_repeat_schedule,
+    open_run,
+    record_prepared_inputs,
+    summarize_metric_repeats,
+    summarize_repeats,
+)
 
 RUNS_ROOT = ROOT / "benchmarks" / "runs"
 E2E_SCRIPT = SCRIPTS_DIR / "kicad_route_e2e.py"
@@ -846,12 +854,85 @@ def compute_routing_only_eval(
     }
 
 
+_REPEAT_METRIC_SOURCES = (
+    ("metrics", ("unconnected_count", "drc_errors_total", "geometric_drc_errors",
+                 "total_vias", "wall_clock_s", "e2e_wall_clock_s", "starved_thermal_errors")),
+    ("router_meta", ("total_ms", "open_components_final", "unrouted_tasks", "total_tasks")),
+    ("metal", ("router_wall_s", "e2e_wall_s")),
+)
+
+
+def _board_repeat_metrics(entry: dict[str, Any]) -> dict[str, Any]:
+    metal = entry.get("metal_pcb_v4") or {}
+    ev = metal.get("eval") or {}
+    sources = {
+        "metrics": ev.get("metrics") or {},
+        "router_meta": metal.get("router_meta") or {},
+        "metal": metal,
+    }
+    out: dict[str, Any] = {}
+    for src_name, keys in _REPEAT_METRIC_SOURCES:
+        src = sources[src_name]
+        for k in keys:
+            v = src.get(k) if isinstance(src, dict) else None
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                out[k] = v
+    return out
+
+
+def build_repeat_summary(
+    repeat_boards: dict[int, dict[str, dict[str, Any]]], repeats: int
+) -> dict[str, Any]:
+    """Per-board medians/ranges plus aggregate (cross-board total) ranges."""
+    names: list[str] = []
+    for idx in range(repeats):
+        for name in repeat_boards.get(idx, {}):
+            if name not in names:
+                names.append(name)
+    per_board: dict[str, Any] = {}
+    for name in names:
+        rows = [
+            _board_repeat_metrics(repeat_boards[idx][name])
+            for idx in range(repeats)
+            if name in repeat_boards.get(idx, {})
+        ]
+        per_board[name] = summarize_metric_repeats(rows)
+    aggregate: dict[str, Any] = {}
+    keys: list[str] = []
+    for rows in per_board.values():
+        for k in rows:
+            if k not in keys:
+                keys.append(k)
+    for k in keys:
+        totals = []
+        for idx in range(repeats):
+            vals = [
+                _board_repeat_metrics(repeat_boards[idx][name]).get(k)
+                for name in names
+                if name in repeat_boards.get(idx, {})
+            ]
+            vals = [v for v in vals if isinstance(v, (int, float))]
+            if vals:
+                totals.append(sum(vals))
+        if totals:
+            aggregate[k] = summarize_repeats(totals)
+    return {
+        "repeat": repeats,
+        "boards": per_board,
+        "aggregate": aggregate,
+        "boards_by_repeat": {
+            str(idx): repeat_boards.get(idx, {}) for idx in range(repeats)
+        },
+    }
+
+
 def _build_out_doc(
     boards_out: dict[str, Any],
     substitutions: list[dict[str, str]],
     fr_max_passes: int,
     fr_timeout_s: int,
     metal_timeout_s: int,
+    repeat_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     orig_evals = [b["orig_human"] for b in boards_out.values() if isinstance(b.get("orig_human"), dict) and "scoring" in b["orig_human"]]
     fr_evals = [b["freerouting_v2_6"]["eval"] for b in boards_out.values() if b.get("freerouting_v2_6", {}).get("status") == "ok" and "eval" in b["freerouting_v2_6"]]
@@ -875,7 +956,7 @@ def _build_out_doc(
         for n, b in boards_out.items()
         if b.get("freerouting_v2_6", {}).get("status") == "ok" and b.get("metal_pcb_v4", {}).get("status") == "ok"
     ]
-    return {
+    doc = {
         "schema_version": rda.SCHEMA_VERSION,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "hardware": "Apple M4 (arm64), 10-Core GPU, Metal 4, 32 GB Unified Memory",
@@ -909,6 +990,15 @@ def _build_out_doc(
         },
         "boards": boards_out,
     }
+    if repeat_summary is not None:
+        doc["repeat"] = repeat_summary.get("repeat")
+        doc["repeat_summary"] = repeat_summary
+        doc["repeat_medians"] = repeat_summary.get("boards")
+        doc["repeat_ranges"] = {
+            name: {k: v.get("range") for k, v in metrics.items()}
+            for name, metrics in (repeat_summary.get("boards") or {}).items()
+        }
+    return doc
 
 
 def _flush_out(out_path: Path, doc: dict[str, Any]) -> None:
@@ -933,7 +1023,10 @@ def main() -> int:
     ap.add_argument("--router-bin", type=Path, default=None, help="Path to kicad-router binary (required unless --skip-metal)")
     ap.add_argument("--router-arg", action="append", default=[], help="Extra arg passed verbatim to kicad-router (repeatable, e.g. --router-arg=--p6-roi-stamp)")
     ap.add_argument("--reuse-prepared", action="store_true", help="Reuse existing unrouted.* in the corpus without re-exporting")
+    ap.add_argument("--repeat", type=int, default=1, help="Interleaved repeat passes per board (default 1; output format unchanged when 1)")
     args = ap.parse_args()
+    if args.repeat < 1:
+        ap.error("--repeat must be >= 1")
     if not args.skip_metal and not args.router_bin:
         ap.error("--router-bin is required unless --skip-metal is given")
     metal_timeout_s = args.timeout if args.timeout is not None else args.metal_timeout
@@ -1020,13 +1113,26 @@ def main() -> int:
         if args.out_json is not None and Path(args.out_json) != run_result_path:
             _flush_out(Path(args.out_json), out_doc)
 
-    for entry in prepared:
+    repeat_boards: dict[int, dict[str, dict[str, Any]]] = {}
+
+    def _repeat_summary() -> dict[str, Any] | None:
+        if args.repeat <= 1:
+            return None
+        return build_repeat_summary(repeat_boards, args.repeat)
+
+    schedule = interleaved_repeat_schedule(prepared, args.repeat)
+    for repeat_idx, entry in schedule:
         spec = entry["spec"]
         name = spec["name"]
         bdir: Path = run_ctx.board_dir(name)
+        if args.repeat > 1:
+            bdir = bdir / f"repeat_{repeat_idx}"
         bdir.mkdir(parents=True, exist_ok=True)
         entry["out_bdir"] = bdir
-        print(f"\n=== BENCHMARKING {name} ({spec['title']}) ===", flush=True)
+        if args.repeat > 1:
+            print(f"\n=== BENCHMARKING {name} ({spec['title']}) repeat={repeat_idx} ===", flush=True)
+        else:
+            print(f"\n=== BENCHMARKING {name} ({spec['title']}) ===", flush=True)
 
         # 1) orig_human
         print("  [1/3] orig_human...", flush=True)
@@ -1147,7 +1253,7 @@ def main() -> int:
         if fr_res["status"] == "ok" and "scoring" in orig_ev:
             decisions["freerouting_vs_orig_human"] = rda.decide_comparison(orig_ev, fr_res["eval"])
 
-        boards_out[name] = {
+        board_entry = {
             "spec": spec,
             "summary": entry["summary"],
             "dsn_export_s": entry["dsn_export_s"],
@@ -1157,12 +1263,17 @@ def main() -> int:
             "metal_pcb_v4": {k: v for k, v in m_res.items() if k != "pcb_path"},
             "decisions": decisions,
         }
+        if args.repeat > 1:
+            board_entry["repeat_index"] = repeat_idx
+            repeat_boards.setdefault(repeat_idx, {})[name] = board_entry
+        if args.repeat <= 1 or repeat_idx == 0:
+            boards_out[name] = board_entry
         _flush_all(
-            _build_out_doc(boards_out, substitutions, args.fr_max_passes, fr_timeout_s, metal_timeout_s),
+            _build_out_doc(boards_out, substitutions, args.fr_max_passes, fr_timeout_s, metal_timeout_s, repeat_summary=_repeat_summary()),
         )
 
     _flush_all(
-        _build_out_doc(boards_out, substitutions, args.fr_max_passes, fr_timeout_s, metal_timeout_s),
+        _build_out_doc(boards_out, substitutions, args.fr_max_passes, fr_timeout_s, metal_timeout_s, repeat_summary=_repeat_summary()),
     )
     print(f"\n[done] Wrote {run_result_path}", flush=True)
     return 0

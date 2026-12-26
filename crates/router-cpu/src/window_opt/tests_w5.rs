@@ -103,6 +103,7 @@ fn mk_board(n_layers: usize, nets: Vec<NetIR>, pads: Vec<PadIR>, planes: Vec<Pla
         stackup: StackupIR::default_fr4(&names),
         fixed_segments: Vec::new(),
         fixed_vias: Vec::new(),
+        tuning_profiles: Default::default(),
     }
 }
 #[test]
@@ -220,6 +221,11 @@ fn plane_cut_window_selects_offending_net_and_reroutes() {
         area_nm2: 1e14,
         clearance_nm: 250_000,
         is_inner: true,
+        thermal_gap_nm: 0,
+        thermal_bridge_width_nm: 0,
+        min_thickness_nm: 0,
+        priority: 0,
+        thermal_min_spokes: 2,
     };
     let board = mk_board(
         4,
@@ -447,6 +453,11 @@ fn local_endpoint_reroute_same_pad_stub_never_teleports() {
         area_nm2: 1e14,
         clearance_nm: 250_000,
         is_inner: true,
+        thermal_gap_nm: 0,
+        thermal_bridge_width_nm: 0,
+        min_thickness_nm: 0,
+        priority: 0,
+        thermal_min_spokes: 2,
     };
     let board = mk_board(
         4,

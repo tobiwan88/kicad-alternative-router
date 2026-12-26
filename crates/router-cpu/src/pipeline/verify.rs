@@ -255,7 +255,13 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
         p6_stats.spurs_pruned = crate::polish::prune_spurs(board, drc);
     }
     let length_match_results = if !lm_groups.is_empty() {
-        crate::length_match::apply_length_matching_ps(board, drc, &lm_groups, cfg.phase6.dru_hs)
+        crate::length_match::apply_length_matching_ps(
+            board,
+            drc,
+            &lm_groups,
+            cfg.phase6.dru_hs,
+            cfg.phase6.tuning_delay,
+        )
     } else {
         Vec::new()
     };

@@ -214,8 +214,14 @@ impl Pass2<'_, '_, '_> {
                 self.ctx.p6_stats.p2_static_blocked += 1;
                 return false;
             }
-            BlockerProbe::Capped => {
+            BlockerProbe::CapHit => {
                 self.ctx.p6_stats.p2_capped += 1;
+                self.ctx.p6_stats.p2_cap_hit += 1;
+                return false;
+            }
+            BlockerProbe::NoPath => {
+                self.ctx.p6_stats.p2_capped += 1;
+                self.ctx.p6_stats.p2_no_path += 1;
                 return false;
             }
             // Only the soft probe sees live copper, so only its empty set is a clear path.
@@ -314,5 +320,7 @@ pub(crate) fn run_pass2(
             still_pending.push(tid);
         }
     }
+    pass.ctx.p6_stats.pass2_ms += pass.ctx.clock(t_p2) * 1000.0;
+    pass.ctx.p6_stats.evict_ms += budget.spent_s * 1000.0;
     (still_pending, made_progress)
 }

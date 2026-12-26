@@ -292,6 +292,7 @@ mod tests {
             ),
             fixed_segments: Vec::new(),
             fixed_vias: Vec::new(),
+            tuning_profiles: Default::default(),
         }
     }
 
@@ -365,6 +366,7 @@ mod tests {
             ),
             fixed_segments: Vec::new(),
             fixed_vias: Vec::new(),
+            tuning_profiles: Default::default(),
         };
         let dr = r#"
 (version 1)

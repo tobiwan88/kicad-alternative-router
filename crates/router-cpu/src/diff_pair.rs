@@ -1372,6 +1372,7 @@ mod tests {
             ),
             fixed_segments: vec![],
             fixed_vias: vec![],
+            tuning_profiles: Default::default(),
         };
         let grid = RoutingGrid::build(&board, 125_000);
         let mut constraints = CompiledConstraints::empty(&board);
@@ -1526,6 +1527,7 @@ mod tests {
                 mk_seg(2, (4_000_000, 5_000_000), (14_000_000, 5_000_000)),
             ],
             fixed_vias: vec![],
+            tuning_profiles: Default::default(),
         };
         let grid = RoutingGrid::build(&board, 125_000);
         let mut constraints = CompiledConstraints::empty(&board);

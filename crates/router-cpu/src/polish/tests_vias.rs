@@ -128,6 +128,7 @@ fn test_board(num_layers: usize, size_nm: i64) -> BoardIR {
         stackup: grid_core::StackupIR::default_fr4(&layer_names),
         fixed_segments: vec![],
         fixed_vias: vec![],
+        tuning_profiles: Default::default(),
     }
 }
 
@@ -237,6 +238,11 @@ fn plane_connected_hop_via_is_preserved() {
         area_nm2: 1e12,
         clearance_nm: 200_000,
         is_inner: true,
+        thermal_gap_nm: 0,
+        thermal_bridge_width_nm: 0,
+        min_thickness_nm: 0,
+        priority: 0,
+        thermal_min_spokes: 2,
     });
     let mut drc = DrcEngine::new(&board);
     let constraints = CompiledConstraints::empty(&board);

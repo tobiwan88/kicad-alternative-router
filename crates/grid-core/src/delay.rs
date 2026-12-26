@@ -1,5 +1,6 @@
 use crate::impedance::TransmissionLineGeom;
-use crate::ir::BoardIR;
+use crate::ir::{BoardIR, NetId};
+use crate::tuning::{via_z_mm, TuningProfile};
 use serde::{Deserialize, Serialize};
 
 const C_M_S: f64 = 299_792_458.0;
@@ -8,6 +9,10 @@ const FALLBACK_ER: f64 = 4.2;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DelayTable {
     pub fs_per_mm: Vec<u32>,
+    #[serde(default)]
+    pub via_delay_fs_per_mm: u32,
+    #[serde(default)]
+    pub has_profile: bool,
 }
 
 fn fs_per_mm_from_ee(ee: f64) -> u32 {
@@ -70,7 +75,55 @@ impl DelayTable {
                 fs_per_mm_from_ee(ee)
             })
             .collect();
-        Self { fs_per_mm }
+        Self {
+            fs_per_mm,
+            via_delay_fs_per_mm: 0,
+            has_profile: false,
+        }
+    }
+
+    pub fn from_board_with_profile(board: &BoardIR, profile: &TuningProfile) -> Self {
+        let fs_per_mm = board
+            .layers
+            .iter()
+            .map(|layer| {
+                profile
+                    .layer_entries
+                    .iter()
+                    .find(|e| e.signal_layer == layer.name)
+                    .map_or(0, |e| e.delay_fs_per_mm)
+            })
+            .collect();
+        Self {
+            fs_per_mm,
+            via_delay_fs_per_mm: profile.via_prop_delay_fs_per_mm,
+            has_profile: true,
+        }
+    }
+
+    pub fn for_net(board: &BoardIR, net_id: NetId) -> Self {
+        let profile = (net_id > 0)
+            .then(|| board.nets.get((net_id - 1) as usize))
+            .flatten()
+            .and_then(|net| board.netclasses.get(net.class_id))
+            .and_then(|cls| board.tuning_profiles.profile_for_netclass(&cls.name));
+        match profile {
+            Some(p) => Self::from_board_with_profile(board, p),
+            None => Self::from_board(board),
+        }
+    }
+
+    pub fn segment_delay_ps(&self, layer: usize, len_nm: i64) -> f64 {
+        if self.has_profile {
+            let fs = self.fs_per_mm.get(layer).copied().unwrap_or(0) as f64;
+            (len_nm as f64 / 1_000_000.0) * fs / 1000.0
+        } else {
+            self.length_nm_to_ps(layer, len_nm)
+        }
+    }
+
+    pub fn via_delay_ps(&self, board: &BoardIR, top_layer: usize, bottom_layer: usize) -> f64 {
+        (f64::from(self.via_delay_fs_per_mm) * via_z_mm(board, top_layer, bottom_layer)) / 1000.0
     }
 
     fn fs_at(&self, layer: usize) -> u32 {
@@ -100,6 +153,8 @@ mod tests {
     use super::*;
     use crate::impedance::StackupIR;
     use crate::ir::{DesignRules, LayerIR, NetClassIR, NetIR};
+    use crate::tuning::{TuningLayerEntry, TuningProfile, TuningProfiles};
+    use std::collections::BTreeMap;
     use std::collections::HashMap;
 
     fn board_with_stackup(stackup: StackupIR) -> BoardIR {
@@ -148,6 +203,7 @@ mod tests {
             stackup,
             fixed_segments: Vec::new(),
             fixed_vias: Vec::new(),
+            tuning_profiles: Default::default(),
         }
     }
 
@@ -210,5 +266,67 @@ mod tests {
         }
         assert_eq!(dt.ps_to_nm(0, 0.0), 0);
         assert!(dt.ps_to_nm(99, 10.0) > 0);
+    }
+
+    #[test]
+    fn t36_tuning_profile_delay_and_vias() {
+        let names = vec![
+            "F.Cu".to_string(),
+            "In1.Cu".into(),
+            "In2.Cu".into(),
+            "B.Cu".into(),
+        ];
+        let mut board = board_with_stackup(StackupIR::default_fr4(&names));
+        let profile = TuningProfile {
+            profile_name: "P".into(),
+            enable_time_domain_tuning: true,
+            via_prop_delay_fs_per_mm: 7000,
+            layer_entries: vec![
+                TuningLayerEntry {
+                    signal_layer: "F.Cu".into(),
+                    delay_fs_per_mm: 6000,
+                    width_nm: 107_200,
+                    diff_pair_gap_nm: 0,
+                },
+                TuningLayerEntry {
+                    signal_layer: "B.Cu".into(),
+                    delay_fs_per_mm: 6000,
+                    width_nm: 107_200,
+                    diff_pair_gap_nm: 0,
+                },
+            ],
+        };
+        board.tuning_profiles = TuningProfiles {
+            profiles: vec![profile.clone()],
+            netclass_profiles: BTreeMap::from([("Default".to_string(), "P".to_string())]),
+        };
+        let dt = DelayTable::from_board_with_profile(&board, &profile);
+        assert!(dt.has_profile);
+        // 31.20 mm on F.Cu at 6000 fs/mm.
+        let ps = dt.segment_delay_ps(0, 31_200_000);
+        assert!((ps - 187.2).abs() < 1e-6, "{ps}");
+        // Absent layer in an active profile means 0 ps (KiCad behaviour).
+        assert_eq!(dt.segment_delay_ps(2, 31_200_000), 0.0);
+        // Vias add delay.
+        assert!(
+            dt.via_delay_ps(&board, 0, 3) > 0.0,
+            "{}",
+            dt.via_delay_ps(&board, 0, 3)
+        );
+        let via_tp = board.tuning_profiles.via_delay_ps(&profile, &board, 0, 3);
+        assert!(via_tp > 0.0);
+        assert!((via_tp - dt.via_delay_ps(&board, 0, 3)).abs() < 1e-9);
+        // for_net resolves through the netclass map.
+        let by_net = DelayTable::for_net(&board, 1);
+        assert!(by_net.has_profile);
+        assert!((by_net.segment_delay_ps(0, 31_200_000) - 187.2).abs() < 1e-6);
+        // Without a profile, from_board keeps fallback behaviour.
+        let plain = DelayTable::from_board(&board_with_stackup(StackupIR {
+            source: "none".into(),
+            layers: Vec::new(),
+        }));
+        assert!(!plain.has_profile);
+        assert!(plain.segment_delay_ps(2, 1_000_000) > 0.0);
+        assert_eq!(plain.via_delay_ps(&board, 0, 3), 0.0);
     }
 }

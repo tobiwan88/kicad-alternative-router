@@ -362,6 +362,7 @@ mod tests {
             stackup: StackupIR::default_fr4(&["F.Cu".into(), "B.Cu".into()]),
             fixed_segments: vec![],
             fixed_vias: vec![],
+            tuning_profiles: Default::default(),
         }
     }
 

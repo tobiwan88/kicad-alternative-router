@@ -9,14 +9,15 @@ use std::collections::{BTreeMap, HashMap};
 #[path = "length_match_ps.rs"]
 mod ps;
 
-/// Phase D entry point: picosecond matching when `dru_hs`, else the mm path.
+/// Phase D entry point: picosecond matching when `dru_hs || tuning_delay`, else the mm path.
 pub fn apply_length_matching_ps(
     board: &BoardIR,
     drc: &mut DrcEngine,
     groups: &[CompiledLengthGroup],
     dru_hs: bool,
+    _tuning_delay: bool,
 ) -> Vec<LengthMatchResult> {
-    if dru_hs {
+    if dru_hs || _tuning_delay {
         ps::apply(board, drc, groups)
     } else {
         apply_length_matching(board, drc, groups)
@@ -779,6 +780,7 @@ mod tests {
             stackup: StackupIR::default_fr4(&["F.Cu".into(), "B.Cu".into()]),
             fixed_segments: vec![],
             fixed_vias: vec![],
+            tuning_profiles: Default::default(),
         };
         let mut drc = DrcEngine::new(&board);
         drc.add_segment(SegmentIR {
@@ -894,6 +896,7 @@ mod tests {
             stackup: StackupIR::default_fr4(&["F.Cu".into(), "B.Cu".into()]),
             fixed_segments: vec![],
             fixed_vias: vec![],
+            tuning_profiles: Default::default(),
         }
     }
 

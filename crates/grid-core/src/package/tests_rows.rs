@@ -55,6 +55,7 @@ fn board(pads: Vec<PadIR>) -> BoardIR {
         stackup: crate::impedance::StackupIR::default_fr4(&layer_names),
         fixed_segments: Vec::new(),
         fixed_vias: Vec::new(),
+        tuning_profiles: Default::default(),
     }
 }
 

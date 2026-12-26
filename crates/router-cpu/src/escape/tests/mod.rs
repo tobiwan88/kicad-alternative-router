@@ -111,6 +111,7 @@ pub(crate) fn board(layers: usize, via: (i64, i64), mut pads: Vec<PadIR>) -> Boa
         stackup: StackupIR::default_fr4(&names),
         fixed_segments: vec![],
         fixed_vias: vec![],
+        tuning_profiles: Default::default(),
     }
 }
 

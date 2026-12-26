@@ -117,6 +117,7 @@ fn test_board(num_layers: usize, size_nm: i64) -> BoardIR {
         stackup: grid_core::StackupIR::default_fr4(&layer_names),
         fixed_segments: vec![],
         fixed_vias: vec![],
+        tuning_profiles: Default::default(),
     }
 }
 
@@ -142,6 +143,11 @@ fn gnd_plane_board(size_nm: i64) -> BoardIR {
         area_nm2: 1e12,
         clearance_nm: 200_000,
         is_inner: true,
+        thermal_gap_nm: 0,
+        thermal_bridge_width_nm: 0,
+        min_thickness_nm: 0,
+        priority: 0,
+        thermal_min_spokes: 2,
     });
     // Second GND inner plane (layer 2) so return vias stitch >= 2 layers.
     board.planes.push(PlaneIR {
@@ -163,6 +169,11 @@ fn gnd_plane_board(size_nm: i64) -> BoardIR {
         area_nm2: 1e12,
         clearance_nm: 200_000,
         is_inner: true,
+        thermal_gap_nm: 0,
+        thermal_bridge_width_nm: 0,
+        min_thickness_nm: 0,
+        priority: 0,
+        thermal_min_spokes: 2,
     });
     board
 }
@@ -284,6 +295,11 @@ fn return_via_skips_single_layer_gnd_plane() {
         area_nm2: 1e12,
         clearance_nm: 200_000,
         is_inner: true,
+        thermal_gap_nm: 0,
+        thermal_bridge_width_nm: 0,
+        min_thickness_nm: 0,
+        priority: 0,
+        thermal_min_spokes: 2,
     });
     let mut drc = DrcEngine::new(&board);
     let constraints = CompiledConstraints::empty(&board);
@@ -320,6 +336,11 @@ fn is_gnd_plane_point_rejects_embedded_foreign_split_plane() {
             area_nm2: 4e12,
             clearance_nm: 200_000,
             is_inner: true,
+            thermal_gap_nm: 0,
+            thermal_bridge_width_nm: 0,
+            min_thickness_nm: 0,
+            priority: 0,
+            thermal_min_spokes: 2,
         },
     );
     // Inside the foreign split: only layer 2 remains GND (< 2) -> false.

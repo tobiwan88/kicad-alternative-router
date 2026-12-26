@@ -46,6 +46,22 @@ pub struct Phase6Args {
     pub site_shield: u32,
     #[arg(long = "dru-hs", default_value_t = false)]
     pub dru_hs: bool,
+    #[arg(long = "p6c-fair-pass2", default_value_t = false)]
+    pub fair_pass2: bool,
+    #[arg(long = "p6c-crossing-probe", default_value_t = false)]
+    pub crossing_probe: bool,
+    #[arg(long = "p6c-hs-pairs", default_value_t = false)]
+    pub hs_pairs: bool,
+    #[arg(long = "p6c-tuning-delay", default_value_t = false)]
+    pub tuning_delay: bool,
+    #[arg(long = "p6c-plane-islands", default_value_t = false)]
+    pub plane_islands: bool,
+    #[arg(long = "p6c-snap-tracks", default_value_t = false)]
+    pub snap_tracks: bool,
+    #[arg(long = "p6c-shove", default_value_t = 0)]
+    pub shove_depth: u8,
+    #[arg(long = "p6c-window-v2", default_value_t = false)]
+    pub window_v2: bool,
 }
 
 impl From<&Phase6Args> for Phase6Config {
@@ -64,6 +80,14 @@ impl From<&Phase6Args> for Phase6Config {
             lanes: args.lanes,
             site_shield: args.site_shield,
             dru_hs: args.dru_hs,
+            fair_pass2: args.fair_pass2,
+            crossing_probe: args.crossing_probe,
+            hs_pairs: args.hs_pairs,
+            tuning_delay: args.tuning_delay,
+            plane_islands: args.plane_islands,
+            snap_tracks: args.snap_tracks,
+            shove_depth: args.shove_depth,
+            window_v2: args.window_v2,
         }
     }
 }
@@ -100,6 +124,14 @@ mod tests {
         assert!(!cfg.lanes);
         assert_eq!(cfg.site_shield, 0);
         assert!(!cfg.dru_hs);
+        assert!(!cfg.fair_pass2);
+        assert!(!cfg.crossing_probe);
+        assert!(!cfg.hs_pairs);
+        assert!(!cfg.tuning_delay);
+        assert!(!cfg.plane_islands);
+        assert!(!cfg.snap_tracks);
+        assert_eq!(cfg.shove_depth, 0);
+        assert!(!cfg.window_v2);
     }
 
     #[test]
@@ -140,6 +172,29 @@ mod tests {
         assert!(cfg.lanes);
         assert_eq!(cfg.site_shield, 250);
         assert!(cfg.dru_hs);
+    }
+
+    #[test]
+    fn wave6c_flags_parse() {
+        let cfg = config(&[
+            "prog",
+            "--p6c-fair-pass2",
+            "--p6c-crossing-probe",
+            "--p6c-hs-pairs",
+            "--p6c-tuning-delay",
+            "--p6c-plane-islands",
+            "--p6c-snap-tracks",
+            "--p6c-shove=3",
+            "--p6c-window-v2",
+        ]);
+        assert!(cfg.fair_pass2);
+        assert!(cfg.crossing_probe);
+        assert!(cfg.hs_pairs);
+        assert!(cfg.tuning_delay);
+        assert!(cfg.plane_islands);
+        assert!(cfg.snap_tracks);
+        assert_eq!(cfg.shove_depth, 3);
+        assert!(cfg.window_v2);
     }
 
     #[test]

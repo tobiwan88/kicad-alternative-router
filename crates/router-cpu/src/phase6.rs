@@ -26,6 +26,14 @@ pub struct Phase6Config {
     pub lanes: bool,
     pub site_shield: u32,
     pub dru_hs: bool,
+    pub fair_pass2: bool,
+    pub crossing_probe: bool,
+    pub hs_pairs: bool,
+    pub tuning_delay: bool,
+    pub plane_islands: bool,
+    pub snap_tracks: bool,
+    pub shove_depth: u8,
+    pub window_v2: bool,
 }
 
 impl Phase6Config {
@@ -57,4 +65,22 @@ pub struct Phase6Stats {
     pub grid_snapped: bool,
     #[serde(default)]
     pub lane_ports: usize,
+    #[serde(default)]
+    pub p2_cap_hit: usize,
+    #[serde(default)]
+    pub p2_no_path: usize,
+    #[serde(default)]
+    pub pass1_ms: f64,
+    #[serde(default)]
+    pub pass2_ms: f64,
+    #[serde(default)]
+    pub evict_ms: f64,
+    #[serde(default)]
+    pub finalize_ms: f64,
+    #[serde(default)]
+    pub shove_tried: usize,
+    #[serde(default)]
+    pub shove_ok: usize,
+    #[serde(default)]
+    pub plane_islands_stitched: usize,
 }
