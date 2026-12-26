@@ -57,7 +57,8 @@ class BenchRunsTest(unittest.TestCase):
     def tearDown(self) -> None:
         self._td.cleanup()
 
-    def _open(self, run_id="run1", router_args=(), resume=False, hashes=None, bin_path=None):
+    def _open(self, run_id="run1", router_args=(), resume=False, hashes=None, bin_path=None,
+              require_router_bin=False):
         return bench_runs.open_run(
             run_id,
             bin_path if bin_path is not None else self.fake_bin,
@@ -65,6 +66,7 @@ class BenchRunsTest(unittest.TestCase):
             resume,
             runs_root=self.runs_root,
             input_hashes=hashes,
+            require_router_bin=require_router_bin,
         )
 
     def test_existing_run_refused_without_resume(self):
@@ -115,6 +117,94 @@ class BenchRunsTest(unittest.TestCase):
         ctx = self._open(router_args=("--p6-roi-stamp",), resume=True, hashes=hashes)
         self.assertEqual(ctx.run_id, "run1")
 
+    def test_require_router_bin_fails_closed(self):
+        missing = self.td / "no-such-router"
+        with self.assertRaises(ValueError):
+            self._open(run_id="req1", bin_path=missing, require_router_bin=True)
+        nonexec = self.td / "nonexec-router"
+        nonexec.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        nonexec.chmod(0o644)
+        with self.assertRaises(ValueError):
+            self._open(run_id="req2", bin_path=nonexec, require_router_bin=True)
+        with self.assertRaises(ValueError):  # directory is not a regular file
+            self._open(run_id="req3", bin_path=self.td, require_router_bin=True)
+        # Compatibility: without the requirement a missing dummy bin is accepted.
+        ctx = self._open(run_id="req4", bin_path=missing, require_router_bin=False)
+        self.assertEqual(ctx.run_id, "req4")
+        ctx2 = self._open(run_id="req5", require_router_bin=True)
+        self.assertEqual(ctx2.router_bin, self.fake_bin.resolve())
+
+    def test_find_router_bin_explicit_fails_closed(self):
+        # Lazy: top-level import would let kicad_route_e2e's sys.path inserts
+        # shadow scripts/kicad_board_io.py for test_board_meta in same process.
+        import kicad_route_e2e as e2e
+
+        self.assertEqual(e2e.find_router_bin(str(self.fake_bin)), self.fake_bin)
+        with self.assertRaises(FileNotFoundError):
+            e2e.find_router_bin(str(self.td / "missing-router"))
+        nonexec = self.td / "nonexec2"
+        nonexec.write_text("x", encoding="utf-8")
+        nonexec.chmod(0o644)
+        with self.assertRaises(FileNotFoundError):
+            e2e.find_router_bin(str(nonexec))
+
+    def test_resume_deleted_unrouted_file_fails(self):
+        hashes = {"boardA": {"unrouted.kicad_pcb": "a" * 64, "unrouted.dsn": "b" * 64}}
+        ctx = self._open(hashes=hashes)
+        # Deleted file: current file set is a strict subset of the manifest set.
+        partial = {"boardA": {"unrouted.kicad_pcb": "a" * 64}}
+        with self.assertRaises(ValueError):
+            self._open(resume=True, hashes=partial)
+        with self.assertRaises(ValueError):  # record_prepared_inputs also exact
+            bench_runs.record_prepared_inputs(ctx, partial)
+        with self.assertRaises(ValueError):  # all files deleted
+            bench_runs.record_prepared_inputs(ctx, {"boardA": {}})
+        ctx2 = self._open(resume=True, hashes=hashes)
+        self.assertEqual(ctx2.run_id, "run1")
+
+    def test_wave5_refused_before_fetch_and_prepare(self):
+        fetch = mock.MagicMock(side_effect=AssertionError("fetch must not run"))
+        argv = ["run_external_benchmark.py", "--only", "olimex_esp32_poe_m2",
+                "--run-id", "wave5_baseline", "--router-bin", str(self.fake_bin),
+                "--skip-freerouting"]
+        with mock.patch.object(reb, "fetch_and_prepare", fetch), \
+             mock.patch.object(reb, "RUNS_ROOT", self.runs_root), \
+             mock.patch.object(sys, "argv", argv):
+            with self.assertRaises(ValueError):
+                reb.main()
+        fetch.assert_not_called()
+
+    def test_invalid_router_bin_refused_before_fetch(self):
+        fetch = mock.MagicMock(side_effect=AssertionError("fetch must not run"))
+        argv = ["run_external_benchmark.py", "--only", "olimex_esp32_poe_m2",
+                "--run-id", "badrun", "--router-bin", str(self.td / "missing"),
+                "--skip-freerouting"]
+        with mock.patch.object(reb, "fetch_and_prepare", fetch), \
+             mock.patch.object(reb, "RUNS_ROOT", self.runs_root), \
+             mock.patch.object(sys, "argv", argv):
+            with self.assertRaises(ValueError):
+                reb.main()
+        fetch.assert_not_called()
+
+    def test_multiset_consumption_duplicate_non_mask_errors(self):
+        cand_path = self.td / "cand_drc.json"
+        cand_path.write_text(json.dumps({"violations": _violations("clearance", "gap", 3)}),
+                               encoding="utf-8")
+        ev = {"metrics": {"unconnected_count": 0, "drc_errors_total": 3,
+                          "geometric_drc_errors": 3, "overlapping_drills": 0}}
+        orig_sigs = {("clearance", "gap")}
+        orig_viols = _violations("clearance", "gap", 1)
+
+        def fake_score(adj):
+            return {"overall_score": 1.0, "grade": "X", "clean_pass": adj.get("clean_pass", False),
+                    "pillars": {}}
+
+        with mock.patch.object(reb.rda, "score_ee_metrics", fake_score):
+            out = reb.compute_routing_only_eval(
+                ev, {"clearance": 3}, orig_sigs, cand_path, orig_violations=orig_viols)
+        self.assertEqual(out["excluded_preexisting_count"], 1)
+        self.assertEqual(out["excluded_by_type"], {"clearance": 1})
+
     def test_resume_merges_non_overlapping_board_hashes(self):
         self._open(hashes={"boardA": {"unrouted.dsn": "a" * 64}})
         ctx = self._open(resume=True, hashes={"boardB": {"unrouted.dsn": "b" * 64}})
@@ -154,6 +244,11 @@ class BenchRunsTest(unittest.TestCase):
                 {"errors": _violations("clearance", "x", 2)}, []
             ),
             {"clearance": 2},
+        )
+        # Severity filter is strict: only severity == "error" counts.
+        no_sev = [{"type": "clearance", "description": "x"}]
+        self.assertEqual(
+            bench_runs.compute_new_error_instances_by_type({"violations": no_sev}, []), {}
         )
 
     def test_e2e_help_exposes_router_arg_and_parses_repeated(self):

@@ -188,6 +188,61 @@ fn qfn_04_no_inter_lead() {
 }
 
 #[test]
+fn qfn_even_pins_with_centered_exposed_pad_is_perimeter() {
+    let n = 8i32;
+    let mut pads = Vec::new();
+    let mut id = 0usize;
+    for j in 0..n {
+        for i in 0..n {
+            if i == 0 || j == 0 || i == n - 1 || j == n - 1 {
+                pads.push(pad(
+                    id,
+                    10_000_000 + i as i64 * 400_000,
+                    20_000_000 + j as i64 * 400_000,
+                    "U2",
+                    0.0,
+                ));
+                id += 1;
+            }
+        }
+    }
+    // Centered exposed pad: splits the middle x/y gaps in half.
+    pads.push(pad(
+        id,
+        10_000_000 + 3 * 400_000 + 200_000,
+        20_000_000 + 3 * 400_000 + 200_000,
+        "U2",
+        0.0,
+    ));
+    let arrs = detect_arrays(&board(pads));
+    assert_eq!(arrs.len(), 1, "expected one Perimeter, got {arrs:?}");
+    let a = &arrs[0];
+    assert_eq!(a.kind, ArrayKind::Perimeter);
+    assert_eq!(a.axis_deg, 0.0);
+    assert!(
+        (a.pitch_nm.0 - 400_000).abs() <= 2_000 && (a.pitch_nm.1 - 400_000).abs() <= 2_000,
+        "pitch={:?}",
+        a.pitch_nm
+    );
+}
+
+#[test]
+fn rotated_rect_bga_reports_board_axis_pitch() {
+    // 0.8 x 0.65 mm BGA placed at 90deg: board x pitch 0.65, board y pitch 0.8.
+    let pads = grid_pads(10, 12, 650_000, 800_000, 90.0, &|_, _| false);
+    let arrs = detect_arrays(&board(pads));
+    assert_eq!(arrs.len(), 1, "expected one Area, got {arrs:?}");
+    let a = &arrs[0];
+    assert_eq!(a.kind, ArrayKind::Area);
+    assert_eq!(a.axis_deg, 0.0);
+    assert!(
+        (a.pitch_nm.0 - 650_000).abs() <= 2_000 && (a.pitch_nm.1 - 800_000).abs() <= 2_000,
+        "pitch={:?}",
+        a.pitch_nm
+    );
+}
+
+#[test]
 fn ref_star_merge_is_safe() {
     let mut pads = Vec::new();
     let mut id = 0usize;

@@ -68,7 +68,8 @@ def make_pcbnew():
 class FakePad:
     def __init__(self, *, pos, shape_pos=None, offset=None, angle=0.0, size=(MM, MM),
                  shape=1, net="SIG", layers=(0,), number="1", drill=(0, 0), bbox=None,
-                 shape_pos_noarg=False):
+                 shape_pos_noarg=False, attribute=0):
+        self._attribute = attribute
         self._pos, self._shape_pos, self._offset = V(*pos), shape_pos, offset
         self._angle, self._size, self._shape = angle, size, shape
         self._net, self._layers, self._number = net, layers, number
@@ -90,7 +91,7 @@ class FakePad:
         return FakeLayerSet(self._layers)
 
     def GetAttribute(self):
-        return 0
+        return self._attribute
 
     def GetShape(self):
         return self._shape
@@ -280,13 +281,35 @@ class PadPositionTests(unittest.TestCase):
         self.assertEqual((p["x_nm"], p["y_nm"]), (300_000, 400_000))
 
     def test_fallback_rotated_offset(self):
-        # Offset (200k, 0) on a 90-degree pad -> board offset (0, +200k) (y-down).
+        # y-down rotation: offset (200k, 0) at 90deg -> (0, -200k).
         pad = FakePad(pos=(10 * MM, 5 * MM), offset=(200_000, 0), angle=90.0)
         pad.ShapePos = None  # no ShapePos at all
         board = FakeBoard([FakeFootprint("J1", [pad])])
         (p,) = meta(board)["pads"]
-        self.assertEqual((p["x_nm"], p["y_nm"]), (10 * MM, 5 * MM + 200_000))
+        self.assertAlmostEqual(p["x_nm"], 10 * MM, delta=1)
+        self.assertAlmostEqual(p["y_nm"], 5 * MM - 200_000, delta=1)
         self.assertEqual((p["drill_x_nm"], p["drill_y_nm"]), (10 * MM, 5 * MM))
+
+        pad45 = FakePad(pos=(10 * MM, 5 * MM), offset=(200_000, 0), angle=45.0)
+        pad45.ShapePos = None
+        board45 = FakeBoard([FakeFootprint("J1", [pad45])])
+        (p45,) = meta(board45)["pads"]
+        self.assertAlmostEqual(p45["x_nm"], 10 * MM + 141_421, delta=1)
+        self.assertAlmostEqual(p45["y_nm"], 5 * MM - 141_421, delta=1)
+
+    def test_offset_smd_moves_but_offset_pth_keeps_drill_centre(self):
+        smd = FakePad(pos=(10 * MM, 5 * MM), shape_pos=(10 * MM + 200_000, 5 * MM - 100_000),
+                      drill=(0, 0), number="1")
+        pth = FakePad(pos=(20 * MM, 5 * MM), shape_pos=(20 * MM + 200_000, 5 * MM - 100_000),
+                      drill=(800_000, 800_000), attribute=1, number="2")
+        board = FakeBoard([FakeFootprint("J1", [smd, pth])])
+        pads = {p["pad_num"]: p for p in meta(board)["pads"]}
+        self.assertEqual((pads["1"]["x_nm"], pads["1"]["y_nm"]),
+                         (10 * MM + 200_000, 5 * MM - 100_000))
+        self.assertEqual((pads["1"]["drill_x_nm"], pads["1"]["drill_y_nm"]), (10 * MM, 5 * MM))
+        self.assertEqual((pads["2"]["x_nm"], pads["2"]["y_nm"]), (20 * MM, 5 * MM))
+        self.assertEqual((pads["2"]["drill_x_nm"], pads["2"]["drill_y_nm"]), (20 * MM, 5 * MM))
+        self.assertEqual(pads["2"]["drill_nm"], 800_000)
 
     def test_custom_pad_keeps_bbox_sizing(self):
         bbox = FakeBBox(9 * MM, 4 * MM, 13 * MM, 7 * MM)
@@ -361,6 +384,14 @@ class ExactOverlapTests(unittest.TestCase):
         pad = FakePad(pos=(2 * MM, 2 * MM), shape_pos=(2 * MM, 2 * MM), layers=(0,))
         board = FakeBoard([FakeFootprint("U1", [pad], [over])])
         self.assertEqual(keepouts(meta(board), "F.Cu"), [])
+
+    def test_rotated_rect_uses_poly_shape_not_bbox(self):
+        diamond = [[5 * MM, 0], [10 * MM, 5 * MM], [5 * MM, 10 * MM], [0, 5 * MM]]
+        item = FakeShape(layer=0, shape=1, outlines=[diamond],
+                         bbox=FakeBBox(0, 0, 10 * MM, 10 * MM))
+        cands = bio.shape_graphic_candidates(make_pcbnew(), item, 0)
+        self.assertEqual(len(cands), 1)
+        self.assertEqual(cands[0][0], diamond)
 
     def test_helpers_directly(self):
         pad = {"x_nm": 7 * MM, "y_nm": 7 * MM, "sx_nm": MM, "sy_nm": MM,

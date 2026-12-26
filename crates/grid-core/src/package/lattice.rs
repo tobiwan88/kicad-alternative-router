@@ -2,7 +2,7 @@
 //! index assignment), then validate inliers/duplicates before emitting.
 
 use super::{ArrayKind, PadArray, PadPt};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 const CLUSTER_TOL: f64 = 30_000.0;
 const MAX_RESID: f64 = 15_000.0;
@@ -14,6 +14,11 @@ fn sorted(pts: &[PadPt]) -> Vec<PadPt> {
         a.x.partial_cmp(&b.x)
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(a.y.partial_cmp(&b.y).unwrap_or(std::cmp::Ordering::Equal))
+            .then(
+                a.angle
+                    .partial_cmp(&b.angle)
+                    .unwrap_or(std::cmp::Ordering::Equal),
+            )
             .then(a.id.cmp(&b.id))
     });
     v
@@ -64,30 +69,64 @@ fn linfit(idx: &[f64], val: &[f64]) -> (f64, f64) {
     (slope, mv - slope * mi)
 }
 
-/// (pitch, intercept) fitting cluster centers on integer indices; the min
-/// gap seeds indices so depopulated rows/columns keep their true indices.
+/// (pitch, intercept) fitting cluster centers on integer indices; the
+/// dominant clustered gap seeds indices so depopulated rows/columns keep
+/// their true indices (a centered exposed pad must not halve the seed).
 fn estimate_pitch(centers: &[f64]) -> Option<(f64, f64)> {
     if centers.len() < 2 {
         return None;
     }
-    let base = centers
+    let mut gaps: Vec<f64> = centers
         .windows(2)
         .map(|w| w[1] - w[0])
         .filter(|d| *d > 0.0)
+        .collect();
+    if gaps.is_empty() {
+        return None;
+    }
+    gaps.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let mut clusters: Vec<Vec<f64>> = Vec::new();
+    for g in gaps {
+        match clusters.last_mut() {
+            Some(last) if last.last().is_some_and(|&l| g - l <= CLUSTER_TOL) => last.push(g),
+            _ => clusters.push(vec![g]),
+        }
+    }
+    let max_count = clusters.iter().map(|c| c.len()).max()?;
+    let base = clusters
+        .iter()
+        .filter(|c| c.len() == max_count)
+        .map(|c| median(c))
         .fold(f64::INFINITY, f64::min);
     if !base.is_finite() || base <= 0.0 {
         return None;
     }
     let mut fit = (base, centers[0]);
     for _ in 0..2 {
-        let idx: Vec<f64> = centers
-            .iter()
-            .map(|c| ((c - fit.1) / fit.0).round())
-            .collect();
-        if idx.windows(2).any(|w| w[1] <= w[0]) {
+        // A centered exposed pad rounds onto a pin index at the true pitch:
+        // per duplicated index keep the centre closest to its prediction.
+        let mut idx: Vec<f64> = Vec::new();
+        let mut vals: Vec<f64> = Vec::new();
+        for &c in centers {
+            let ix = ((c - fit.1) / fit.0).round();
+            let pred = fit.1 + ix * fit.0;
+            match idx.last() {
+                Some(&last) if last == ix => {
+                    let kept = *vals.last().unwrap();
+                    if (c - pred).abs() < (kept - pred).abs() {
+                        *vals.last_mut().unwrap() = c;
+                    }
+                }
+                _ => {
+                    idx.push(ix);
+                    vals.push(c);
+                }
+            }
+        }
+        if vals.len() < 2 || idx.windows(2).any(|w| w[1] <= w[0]) {
             return None;
         }
-        fit = linfit(&idx, centers);
+        fit = linfit(&idx, &vals);
         if fit.0 <= 0.0 {
             return None;
         }
@@ -95,25 +134,11 @@ fn estimate_pitch(centers: &[f64]) -> Option<(f64, f64)> {
     Some(fit)
 }
 
-fn dominant_angle(pts: &[PadPt]) -> f64 {
-    let mut counts: BTreeMap<i64, usize> = BTreeMap::new();
-    for p in pts {
-        let a = p.angle.rem_euclid(360.0).round() as i64 % 360;
-        *counts.entry(a).or_default() += 1;
-    }
-    counts
-        .into_iter()
-        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
-        .map(|(a, _)| a as f64)
-        .unwrap_or(0.0)
-}
-
 fn build(
     kind_pts: Vec<(PadPt, (i32, i32))>,
     origin: (f64, f64),
     pitch: (f64, f64),
     kind: ArrayKind,
-    angles: &[PadPt],
 ) -> PadArray {
     let mut pairs = kind_pts;
     pairs.sort_by_key(|(p, c)| (c.1, c.0, p.id));
@@ -121,7 +146,8 @@ fn build(
         kind,
         pad_ids: pairs.iter().map(|(p, _)| p.id).collect(),
         origin_nm: (origin.0.round() as i64, origin.1.round() as i64),
-        axis_deg: dominant_angle(angles),
+        // Board-axis array: pitch/cells are already in board coordinates.
+        axis_deg: 0.0,
         pitch_nm: (pitch.0.round() as i64, pitch.1.round() as i64),
         cells: pairs.iter().map(|(_, c)| *c).collect(),
     }
@@ -192,8 +218,7 @@ pub(crate) fn fit_area(pts_in: &[PadPt]) -> Option<PadArray> {
         .map(|(p, c, _)| (*p, (c.0 - minx, c.1 - miny)))
         .collect();
     let origin = (ox + minx as f64 * px, oy + miny as f64 * py);
-    let angles: Vec<PadPt> = cells.iter().map(|(p, _)| *p).collect();
-    Some(build(cells, origin, (px, py), ArrayKind::Area, &angles))
+    Some(build(cells, origin, (px, py), ArrayKind::Area))
 }
 
 pub(crate) fn fit_perimeter(pts_in: &[PadPt]) -> Option<PadArray> {
@@ -297,13 +322,11 @@ pub(crate) fn fit_perimeter(pts_in: &[PadPt]) -> Option<PadArray> {
     }
     let pitchx = fx.map_or(xmax - xmin, |(px, _)| px);
     let pitchy = fy.map_or(ymax - ymin, |(py, _)| py);
-    let angles: Vec<PadPt> = mapped.iter().map(|(p, _)| *p).collect();
     Some(build(
         mapped,
         (xmin, ymin),
         (pitchx, pitchy),
         ArrayKind::Perimeter,
-        &angles,
     ))
 }
 

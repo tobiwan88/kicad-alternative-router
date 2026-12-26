@@ -11,6 +11,7 @@ from __future__ import annotations
 import collections
 import hashlib
 import json
+import os
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime
@@ -138,8 +139,7 @@ def _violations(drc: Any) -> list[dict[str, Any]]:
 def _error_counter(drc: Any) -> collections.Counter[tuple[str, str]]:
     counter: collections.Counter[tuple[str, str]] = collections.Counter()
     for v in _violations(drc):
-        severity = v.get("severity")
-        if severity is not None and severity != "error":
+        if v.get("severity") != "error":
             continue
         counter[(str(v.get("type", "")), str(v.get("description", "")))] += 1
     return counter
@@ -183,14 +183,19 @@ def record_prepared_inputs(
     existing: dict[str, dict[str, str]] = dict(manifest.get("prepared_input_sha256") or {})
     for board, hashes in input_hashes.items():
         if board in existing:
+            if set(existing[board].keys()) != set(hashes.keys()):
+                raise ValueError(
+                    f"prepared_input_sha256 file-set mismatch for {board}: "
+                    f"manifest {sorted(existing[board])} != new {sorted(hashes)}"
+                )
             for fname, digest in hashes.items():
-                if fname in existing[board] and existing[board][fname] != digest:
+                if existing[board][fname] != digest:
                     raise ValueError(
                         f"prepared_input_sha256 mismatch for {board}/{fname}: "
                         f"manifest {existing[board][fname]} != new {digest}"
                     )
-            existing[board] = {**existing[board], **hashes}
-        else:
+            existing[board] = dict(hashes)
+        elif hashes:
             existing[board] = dict(hashes)
     manifest["prepared_input_sha256"] = existing
     manifest.setdefault("run_id", ctx.run_id)
@@ -205,6 +210,7 @@ def open_run(
     resume: bool,
     runs_root: Path = DEFAULT_RUNS_ROOT,
     input_hashes: dict[str, dict[str, str]] | None = None,
+    require_router_bin: bool = False,
 ) -> RunContext:
     """Open (or, with ``resume``, reopen) an isolated run directory."""
     if run_id is None:
@@ -212,6 +218,12 @@ def open_run(
     _validate_run_id(run_id)
 
     router_bin = Path(router_bin) if router_bin is not None else Path("")
+    if require_router_bin:
+        if not (router_bin.is_file() and os.access(router_bin, os.X_OK)):
+            raise ValueError(
+                f"router_bin {router_bin} is not an existing executable regular file"
+            )
+        router_bin = router_bin.resolve()
     router_args = tuple(router_args or ())
     runs_root = Path(runs_root)
     root = runs_root / run_id
@@ -253,8 +265,14 @@ def open_run(
         )
         for board, hashes in new_hashes.items():
             if board in existing_hashes:
+                if set(existing_hashes[board].keys()) != set(hashes.keys()):
+                    mismatches.append(
+                        f"prepared_input_sha256 file-set mismatch for {board}: "
+                        f"manifest {sorted(existing_hashes[board])} != new {sorted(hashes)}"
+                    )
+                    continue
                 for fname, digest in hashes.items():
-                    if fname in existing_hashes[board] and existing_hashes[board][fname] != digest:
+                    if existing_hashes[board][fname] != digest:
                         mismatches.append(
                             f"prepared_input_sha256 mismatch for {board}/{fname}"
                         )

@@ -55,6 +55,11 @@ pub fn pad_via_gap_nm(pad: &PadIR, v: &ViaIR) -> f64 {
 }
 
 fn inner_half(p: &PadIR) -> (f64, f64) {
+    if p.shape == PadShape::Circle {
+        // Disk of radius hx (parity with pad_seg_gap_nm/pad_via_gap_nm):
+        // inner core is the centre point regardless of hy.
+        return (0.0, 0.0);
+    }
     let r = disk_r(p);
     (
         (p.hx_nm.max(0) as f64 - r).max(0.0),
@@ -224,6 +229,18 @@ mod tests {
         assert_eq!(pad_seg_gap_nm(&p, &seg(0, 0, 500_000, 0, 100_000)), 0.0);
         let on = seg(0, 100_000, 500_000, 100_000, 100_000);
         assert_eq!(pad_seg_gap_nm(&p, &on), 0.0);
+    }
+
+    #[test]
+    fn circle_pad_pad_gap_uses_hx_disk() {
+        // hy deliberately != hx: pad-pad must match seg/via disk-of-hx parity.
+        let mut c = pad(0, 0, 250_000, 500_000, 250_000, 0.0);
+        c.shape = PadShape::Circle;
+        let mut c2 = pad(700_000, 0, 250_000, 250_000, 250_000, 0.0);
+        c2.shape = PadShape::Circle;
+        assert!((pad_pad_gap_nm(&c, &c2) - 200_000.0).abs() < 1.0);
+        assert!(!pad_pad_touch(&c, &c2, 100_000.0));
+        assert!(pad_pad_touch(&c, &c2, 200_000.0));
     }
 
     #[test]

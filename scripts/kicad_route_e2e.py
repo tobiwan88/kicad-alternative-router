@@ -113,9 +113,14 @@ def _same_path(a: Path, b: Path) -> bool:
 
 
 def find_router_bin(explicit: str | None) -> Path:
-    candidates: list[Path] = []
     if explicit:
-        candidates.append(Path(explicit))
+        explicit_path = Path(explicit)
+        if not (explicit_path.is_file() and os.access(explicit_path, os.X_OK)):
+            raise FileNotFoundError(
+                f"Explicit --router-bin {explicit_path} is not an existing executable regular file."
+            )
+        return explicit_path
+    candidates: list[Path] = []
     env_bin = os.environ.get("KICAD_ALT_ROUTER_BIN")
     if env_bin:
         candidates.append(Path(env_bin))

@@ -317,8 +317,8 @@ def pad_shape_position_nm(pcbnew: Any, pad: Any, layer_ids: Any = ()) -> tuple[i
                 ang = 0.0
             rad = math.radians(ang)
             # KiCad board coords (y down): pad-local offset rotates with the pad.
-            rx = off[0] * math.cos(rad) - off[1] * math.sin(rad)
-            ry = off[0] * math.sin(rad) + off[1] * math.cos(rad)
+            rx = off[0] * math.cos(rad) + off[1] * math.sin(rad)
+            ry = -off[0] * math.sin(rad) + off[1] * math.cos(rad)
             return int(round(pos[0] + rx)), int(round(pos[1] + ry))
     return pos
 
@@ -326,7 +326,7 @@ def pad_shape_position_nm(pcbnew: Any, pad: Any, layer_ids: Any = ()) -> tuple[i
 def _rotated_pts(local: list[tuple[float, float]], cx: int, cy: int, angle_deg: float) -> list[tuple[int, int]]:
     rad = math.radians(angle_deg)
     cos_a, sin_a = math.cos(rad), math.sin(rad)
-    return [(int(round(cx + x * cos_a - y * sin_a)), int(round(cy + x * sin_a + y * cos_a))) for x, y in local]
+    return [(int(round(cx + x * cos_a + y * sin_a)), int(round(cy - x * sin_a + y * cos_a))) for x, y in local]
 
 
 def pad_polygon_nm(pad: dict[str, Any]) -> list[tuple[int, int]]:
@@ -602,13 +602,21 @@ def shape_graphic_candidates(pcbnew: Any, item: Any, inflate_nm: int, exact_only
             xs, ys = [p[0] for p in pts], [p[1] for p in pts]
             candidates = [(pts, [], inflate_nm, (min(xs) - inflate_nm, min(ys) - inflate_nm, max(xs) + inflate_nm, max(ys) + inflate_nm))]
     if not candidates and (shape_val == rect_t or (isinstance(shape_val, str) and shape_val.lower() in ("rect", "rectangle"))):
-        try:
-            bb = item.GetBoundingBox()
-            x0, y0, x1, y1 = int(bb.GetLeft()), int(bb.GetTop()), int(bb.GetRight()), int(bb.GetBottom())
-            if x1 > x0 and y1 > y0:
-                candidates = [([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], [], inflate_nm, (x0 - inflate_nm, y0 - inflate_nm, x1 + inflate_nm, y1 + inflate_nm))]
-        except Exception:
-            candidates = []
+        # Rotated rectangles: the poly shape carries the true corners; the
+        # axis-aligned bbox would over-cover concave neighbourhoods.
+        if hasattr(item, "GetPolyShape"):
+            try:
+                candidates = _poly_set_candidates(item.GetPolyShape(), inflate_nm)
+            except Exception:
+                candidates = []
+        if not candidates:
+            try:
+                bb = item.GetBoundingBox()
+                x0, y0, x1, y1 = int(bb.GetLeft()), int(bb.GetTop()), int(bb.GetRight()), int(bb.GetBottom())
+                if x1 > x0 and y1 > y0:
+                    candidates = [([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], [], inflate_nm, (x0 - inflate_nm, y0 - inflate_nm, x1 + inflate_nm, y1 + inflate_nm))]
+            except Exception:
+                candidates = []
     if not candidates and not exact_only:
         try:
             bb = item.GetBoundingBox()
@@ -772,7 +780,13 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
             rr = pad.GetRoundRectCornerRadius() if hasattr(pad, "GetRoundRectCornerRadius") else 0
             pad_lc = int(pad.GetLocalClearance() or 0) if hasattr(pad, "GetLocalClearance") else 0
             fp_lc = int(fp.GetLocalClearance() or 0) if hasattr(fp, "GetLocalClearance") else 0
-            x_nm, y_nm = shape_pos
+            # SMD copper centre follows ShapePos (offset pads); PTH/NPTH keep
+            # x_nm/y_nm at the drill anchor so hole-clearance stays centred.
+            drill_nm = int(max(drill.x, drill.y))
+            if drill_nm == 0:
+                x_nm, y_nm = shape_pos
+            else:
+                x_nm, y_nm = int(pos.x), int(pos.y)
             drill_x_nm, drill_y_nm = int(pos.x), int(pos.y)
             sx_nm = int(sz.x)
             sy_nm = int(sz.y)
@@ -801,7 +815,7 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
                     "sx_nm": sx_nm,
                     "sy_nm": sy_nm,
                     "angle_deg": angle_deg,
-                    "drill_nm": int(max(drill.x, drill.y)),
+                    "drill_nm": drill_nm,
                     "is_through_hole": bool(is_th),
                     "roundrect_radius_nm": int(rr),
                     "local_clearance_nm": max(pad_lc, fp_lc),

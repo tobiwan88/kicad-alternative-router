@@ -46,7 +46,7 @@ if str(_BENCH_DIR) not in sys.path:
     sys.path.insert(0, str(_BENCH_DIR))
 
 import bench_runs  # noqa: E402
-from bench_runs import compute_new_error_instances_by_type, hash_unrouted_files, open_run  # noqa: E402
+from bench_runs import compute_new_error_instances_by_type, hash_unrouted_files, open_run, record_prepared_inputs  # noqa: E402
 
 RUNS_ROOT = ROOT / "benchmarks" / "runs"
 E2E_SCRIPT = SCRIPTS_DIR / "kicad_route_e2e.py"
@@ -768,7 +768,7 @@ def compute_routing_only_eval(
         orig_counts_by_type = {}
         if orig_violations is not None:
             for v in bench_runs._violations(orig_violations):
-                if v.get("severity") is not None and v.get("severity") != "error":
+                if v.get("severity") != "error":
                     continue
                 t = str(v.get("type", ""))
                 orig_counts_by_type[t] = orig_counts_by_type.get(t, 0) + 1
@@ -776,32 +776,56 @@ def compute_routing_only_eval(
             # Fall back to distinct-signature count when instances unknown.
             for t, _d in orig_sigs:
                 orig_counts_by_type[t] = orig_counts_by_type.get(t, 0) + 1
-    smb_allowance = int(str(orig_counts_by_type.get("solder_mask_bridge", 0)))
+    smb_allowance = int(orig_counts_by_type.get("solder_mask_bridge", 0) or 0)
+    orig_info_present = orig_violations is not None or bool(orig_sigs)
+    sig_remaining: collections.Counter[tuple[str, str]] = collections.Counter()
+    if orig_violations is not None:
+        for v in bench_runs._violations(orig_violations):
+            if v.get("severity") != "error":
+                continue
+            sig_remaining[(str(v.get("type", "")), str(v.get("description", "")))] += 1
+    elif orig_sigs:
+        for sig in orig_sigs:
+            sig_remaining[(str(sig[0]), str(sig[1]))] += 1
+    type_remaining: collections.Counter[str] = collections.Counter(
+        {str(k): int(v or 0) for k, v in orig_counts_by_type.items()}
+    )
     if drc_json_path and drc_json_path.exists():
         raw = json.loads(drc_json_path.read_text(encoding="utf-8"))
         errs = [v for v in raw.get("violations", []) if v.get("severity") == "error"]
         for v in errs:
-            vt = v.get("type", "unknown")
-            sig = (vt, v.get("description", ""))
-            if vt == "solder_mask_bridge":
-                if smb_allowance > 0:
-                    smb_allowance -= 1
-                    excluded_total += 1
-                    excluded_by_type[vt] = excluded_by_type.get(vt, 0) + 1
-                continue
-            if vt in PREEXISTING_NON_ROUTING_TYPES or sig in orig_sigs:
+            vt = str(v.get("type", "unknown"))
+            sig = (vt, str(v.get("description", "")))
+            excluded = False
+            if sig_remaining[sig] > 0:
+                sig_remaining[sig] -= 1
+                if type_remaining[vt] > 0:
+                    type_remaining[vt] -= 1
+                excluded = True
+            elif vt == "solder_mask_bridge" and type_remaining[vt] > 0:
+                type_remaining[vt] -= 1
+                excluded = True
+            elif vt in PREEXISTING_NON_ROUTING_TYPES:
+                if not orig_info_present:
+                    excluded = True
+                elif type_remaining[vt] > 0:
+                    type_remaining[vt] -= 1
+                    excluded = True
+            if excluded:
                 excluded_total += 1
                 excluded_by_type[vt] = excluded_by_type.get(vt, 0) + 1
     elif board_err_by_type:
         for vt, cnt in board_err_by_type.items():
+            cnt = int(cnt)
             if vt == "solder_mask_bridge":
                 take = min(cnt, smb_allowance)
-                if take > 0:
-                    excluded_total += take
-                    excluded_by_type[vt] = take
-            elif vt in PREEXISTING_NON_ROUTING_TYPES:
-                excluded_total += cnt
-                excluded_by_type[vt] = cnt
+            elif vt in PREEXISTING_NON_ROUTING_TYPES and not orig_info_present:
+                take = cnt
+            else:
+                take = min(cnt, int(type_remaining.get(vt, 0)))
+            if take > 0:
+                excluded_total += take
+                excluded_by_type[vt] = take
     adj = dict(ev["metrics"])
     adj["drc_errors_total"] = max(0, int(adj.get("drc_errors_total", 0)) - excluded_total)
     adj["geometric_drc_errors"] = max(0, int(adj.get("geometric_drc_errors", 0)) - excluded_total)
@@ -914,6 +938,19 @@ def main() -> int:
     metal_timeout_s = args.timeout if args.timeout is not None else args.metal_timeout
     fr_timeout_s = args.timeout if args.timeout is not None else args.fr_timeout
 
+    # Open the isolated run BEFORE touching the corpus: invalid --router-bin,
+    # wave5_baseline, or an existing run without --resume fail closed here.
+    router_bin_for_run = Path(args.router_bin) if args.router_bin is not None else Path("")
+    run_ctx = open_run(
+        args.run_id,
+        router_bin_for_run,
+        tuple(args.router_arg),
+        args.resume,
+        runs_root=Path(RUNS_ROOT),
+        require_router_bin=(not args.skip_metal),
+    )
+    run_result_path = run_ctx.root / "result.json"
+
     CORPUS_DIR.mkdir(parents=True, exist_ok=True)
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -921,40 +958,41 @@ def main() -> int:
     prepared: list[dict[str, Any]] = []
     substitutions: list[dict[str, str]] = []
     boards_out: dict[str, Any] = {}
-    # Resume source: the run's own result.json first, then an explicit --out-json.
-    resume_sources: list[Path] = []
-    if args.run_id:
-        resume_sources.append(Path(RUNS_ROOT) / args.run_id / "result.json")
-    if args.out_json is not None:
-        resume_sources.append(args.out_json)
+    # Resume loads ONLY from this run's own result.json (never --out-json).
     if args.resume:
-        for src in resume_sources:
-            if src.exists():
-                prev = json.loads(src.read_text(encoding="utf-8"))
-                boards_out.update(prev.get("boards") or {})
-                substitutions.extend(prev.get("substitutions") or [])
-                print(f"[resume] Loaded {len(boards_out)} completed board(s) from {src}", flush=True)
-                break
+        src = run_ctx.root / "result.json"
+        if src.exists():
+            prev = json.loads(src.read_text(encoding="utf-8"))
+            boards_out.update(prev.get("boards") or {})
+            substitutions.extend(prev.get("substitutions") or [])
+            print(f"[resume] Loaded {len(boards_out)} completed board(s) from {src}", flush=True)
+
+    def _record(ctx: Any, entry: dict[str, Any]) -> None:
+        record_prepared_inputs(ctx, {entry["spec"]["name"]: hash_unrouted_files(entry["bdir"])})
 
     for spec in candidates:
-        if args.resume and spec["name"] in boards_out:
-            print(f"[resume] Skipping already-completed {spec['name']}", flush=True)
-            continue
         print(f"[prepare] {spec['name']} ({spec['repo']}@{spec['sha']}, {spec['license']})...", flush=True)
         try:
             entry = fetch_and_prepare(spec, reuse_prepared=args.reuse_prepared)
-            s = entry["summary"]
-            print(
-                f"  OK: {s['layers']}L {s['width_mm']}x{s['height_mm']}mm pads={s['pads']} "
-                f"nets={s['routable_nets']} airwires={s['airwires']} zones={s['zones']} "
-                f"orig_segs={s['segs']} orig_vias={s['vias']} orig_wl={s['wirelength_mm']}mm "
-                f"dsn_export={entry['dsn_export_s']}s",
-                flush=True,
-            )
-            prepared.append(entry)
         except Exception as exc:
             print(f"  FAIL {spec['name']}: {exc}", flush=True)
             substitutions.append({"failed": spec["name"], "reason": str(exc)[:300]})
+            continue
+        # Validate/record prepared inputs before skipping completed boards,
+        # so a deleted/modified unrouted.* fails --resume (fail-closed).
+        _record(run_ctx, entry)
+        if args.resume and spec["name"] in boards_out:
+            print(f"[resume] Skipping already-completed {spec['name']}", flush=True)
+            continue
+        s = entry["summary"]
+        print(
+            f"  OK: {s['layers']}L {s['width_mm']}x{s['height_mm']}mm pads={s['pads']} "
+            f"nets={s['routable_nets']} airwires={s['airwires']} zones={s['zones']} "
+            f"orig_segs={s['segs']} orig_vias={s['vias']} orig_wl={s['wirelength_mm']}mm "
+            f"dsn_export={entry['dsn_export_s']}s",
+            flush=True,
+        )
+        prepared.append(entry)
 
     if not args.only:
         fb_idx = 0
@@ -963,35 +1001,18 @@ def main() -> int:
         while have_count < target_count and fb_idx < len(FALLBACK_SPECS):
             fb = FALLBACK_SPECS[fb_idx]
             fb_idx += 1
-            if fb["name"] in boards_out:
-                continue
             print(f"[fallback prepare] {fb['name']}...", flush=True)
             try:
                 entry = fetch_and_prepare(fb, reuse_prepared=args.reuse_prepared)
-                prepared.append(entry)
-                have_count += 1
-                substitutions.append({"added_fallback": fb["name"], "repo": fb["repo"]})
             except Exception as exc:
                 print(f"  FAIL fallback {fb['name']}: {exc}", flush=True)
-
-    # Open the isolated run (manifest-checked on --resume).  Prepared-input
-    # hashes are taken read-only from the corpus dirs of prepared boards.
-    input_hashes: dict[str, dict[str, str]] = {}
-    for _e in prepared:
-        _n = _e["spec"]["name"]
-        _h = hash_unrouted_files(_e["bdir"])
-        if _h:
-            input_hashes[_n] = _h
-    router_bin_for_run = Path(args.router_bin) if args.router_bin is not None else Path("")
-    run_ctx = open_run(
-        args.run_id,
-        router_bin_for_run,
-        tuple(args.router_arg),
-        args.resume,
-        runs_root=Path(RUNS_ROOT),
-        input_hashes=input_hashes,
-    )
-    run_result_path = run_ctx.root / "result.json"
+                continue
+            _record(run_ctx, entry)
+            if fb["name"] in boards_out and args.resume:
+                continue
+            prepared.append(entry)
+            have_count += 1
+            substitutions.append({"added_fallback": fb["name"], "repo": fb["repo"]})
 
     def _flush_all(out_doc: dict[str, Any]) -> None:
         _flush_out(run_result_path, out_doc)
