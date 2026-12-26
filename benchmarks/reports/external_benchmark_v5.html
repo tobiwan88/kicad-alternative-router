@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>External Real-World Benchmark v5 — 13 Boards (4L–14L)</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  .wrap { width: 100%; display: flex; flex-direction: column; gap: 16px; }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+  }
+  .kpi-label { font-size: 11px; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px; }
+  .kpi-val { font-size: 20px; font-weight: 700; font-family: var(--font-mono); color: var(--foreground); line-height: 1.15; }
+  .kpi-val.pos { color: var(--success); }
+  .kpi-sub { font-size: 11px; color: var(--muted-foreground); margin-top: 3px; }
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+  }
+  .panel-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--foreground);
+    margin: 0 0 2px 0;
+  }
+  .panel-sub { font-size: 11.5px; color: var(--muted-foreground); margin: 0 0 12px 0; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px; color: var(--muted-foreground); margin-bottom: 8px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+  .chart-box { width: 100%; height: 292px; }
+  .tbl-wrap { width: 100%; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; font-family: var(--font-sans); }
+  th, td {
+    padding: 6px 6px;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+    white-space: nowrap;
+  }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-size: 10.5px; font-weight: 600; color: var(--muted-foreground); }
+  td.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  td.pos { color: var(--success); font-weight: 600; }
+  td.warn { color: var(--warning); }
+  td.neg { color: var(--destructive); }
+  .tier-tag {
+    display: inline-block;
+    font-size: 9.5px;
+    font-family: var(--font-mono);
+    padding: 1px 4px;
+    border-radius: 3px;
+    background: var(--secondary);
+    color: var(--muted-foreground);
+    margin-left: 4px;
+  }
+  .note { font-size: 10.5px; color: var(--muted-foreground); margin: 8px 0 0 0; line-height: 1.4; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kpis">
+    <div class="kpi">
+      <div class="kpi-label">Metal PCB Abschluss</div>
+      <div class="kpi-val pos">13 / 13</div>
+      <div class="kpi-sub">vs. Freerouting 2.6: 1 / 13 (12 TO)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Ø Router-Zeit</div>
+      <div class="kpi-val">89,3 s</div>
+      <div class="kpi-sub">35–152 s (FR Olimex: 232 s)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Task-Completion</div>
+      <div class="kpi-val">91,6 %</div>
+      <div class="kpi-sub">15.850 / 17.310 Tasks · 0 Drill-Ovlp</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Ø 3W-Crosstalk</div>
+      <div class="kpi-val pos">53,8 mm</div>
+      <div class="kpi-sub">vs. Mensch 2.210,3 mm (41× weniger)</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <p class="panel-title">Laufzeit (Sekunden): Metal PCB v4/4B vs. Freerouting 2.6 (-mp 10, Timeout 240 s)</p>
+    <p class="panel-sub">Alle 13 Produktionsboards (4L–14L, 255–3.250 Airwires) · Apple M4 · 0 Timeouts bei Metal PCB</p>
+    <div class="legend">
+      <span><i class="dot" style="background:var(--chart-1)"></i>Metal PCB v4/4B (ok)</span>
+      <span><i class="dot" style="background:var(--chart-5)"></i>Freerouting 2.6 (ok)</span>
+      <span><i class="dot" style="background:var(--destructive)"></i>Freerouting 2.6 (Timeout 240 s)</span>
+    </div>
+    <div class="chart-box">
+      <svg id="wall-chart" viewBox="0 0 680 292" width="100%" height="292" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+  </div>
+
+  <div class="panel">
+    <p class="panel-title">13-Board-Scorecard (routing_decision.v2)</p>
+    <p class="panel-sub">Werte aus external_benchmark_v5.json · new = eindeutige neue KiCad-DRC-Signaturen ggü. orig_human · Tier A = 4L–6L, Tier B = 6L–14L</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Board</th>
+            <th>L</th>
+            <th>Mensch</th>
+            <th>FR 2.6</th>
+            <th>Metal</th>
+            <th>Zeit</th>
+            <th>Tasks</th>
+            <th>Unc</th>
+            <th>DRC (new)</th>
+            <th>3W mm</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="note">Olimex hole_clearance sank von 162 (v4) auf 0 (v5); Glasgow clearance von 2 auf 0; PolarFire enthält 199 drill_out_of_range (1 neue Signatur); H616 enthält 45 items_not_allowed &amp; 53 skew_out_of_range. mnt_reform2_mb30 (CERN-OHL-S-2.0) wird ausschließlich lokal/gitignored evaluiert.</p>
+  </div>
+</div>
+
+<script>
+const data = [
+  { name: "glasgow_revC3", tier: "A", l: "4L", h: "5.50", frOk: false, frW: 240, mRaw: "5.14", mW: 38.1, tasks: "91.7%", unc: 67, drc: "5 (1)", w3: "46.9" },
+  { name: "buspirate5_rev10a", tier: "A", l: "4L", h: "4.20", frOk: false, frW: 240, mRaw: "5.50", mW: 39.0, tasks: "94.9%", unc: 34, drc: "10 (0)", w3: "53.3" },
+  { name: "olimex_esp32_poe_m2", tier: "A", l: "4L", h: "4.77", frOk: true, frW: 232.0, mRaw: "2.93", mW: 50.8, tasks: "94.1%", unc: 38, drc: "24 (5)", w3: "61.8" },
+  { name: "cynthion", tier: "A", l: "6L", h: "4.98", frOk: false, frW: 240, mRaw: "3.99", mW: 73.2, tasks: "94.6%", unc: 52, drc: "20 (4)", w3: "19.7" },
+  { name: "ddr5_testbed", tier: "B", l: "6L", h: "8.79", frOk: false, frW: 240, mRaw: "6.79", mW: 35.1, tasks: "94.6%", unc: 14, drc: "0 (0)", w3: "5.7" },
+  { name: "lpddr5_testbed", tier: "B", l: "6L", h: "5.50", frOk: false, frW: 240, mRaw: "3.60", mW: 86.1, tasks: "91.8%", unc: 69, drc: "7 (1)", w3: "89.9" },
+  { name: "h616_ddr3_8l", tier: "B", l: "8L", h: "4.48", frOk: false, frW: 240, mRaw: "4.12", mW: 81.7, tasks: "88.6%", unc: 77, drc: "102 (49)", w3: "58.1" },
+  { name: "jetson_orin_8l", tier: "B", l: "8L", h: "5.07", frOk: false, frW: 240, mRaw: "3.55", mW: 118.5, tasks: "93.4%", unc: 124, drc: "116 (38)", w3: "62.1" },
+  { name: "sodimm_ddr5_12l", tier: "B", l: "12L", h: "5.25", frOk: false, frW: 240, mRaw: "4.86", mW: 96.4, tasks: "94.9%", unc: 98, drc: "20 (9)", w3: "12.4" },
+  { name: "mnt_reform2_mb30", tier: "B", l: "6L", h: "4.98", frOk: false, frW: 240, mRaw: "3.72", mW: 140.9, tasks: "85.5%", unc: 188, drc: "1 (0)", w3: "136.8" },
+  { name: "kintex_410t_10l", tier: "B", l: "10L", h: "5.02", frOk: false, frW: 240, mRaw: "4.18", mW: 124.4, tasks: "90.5%", unc: 300, drc: "25 (6)", w3: "136.3" },
+  { name: "rdimm_ddr5_12l", tier: "B", l: "12L", h: "5.26", frOk: false, frW: 240, mRaw: "4.39", mW: 152.5, tasks: "93.3%", unc: 169, drc: "31 (7)", w3: "4.1" },
+  { name: "polarfire_som_14l", tier: "B", l: "14L", h: "5.24", frOk: false, frW: 240, mRaw: "3.09", mW: 124.0, tasks: "87.2%", unc: 217, drc: "243 (5)", w3: "12.8" }
+];
+
+const svg = document.getElementById("wall-chart");
+const ns = "http://www.w3.org/2000/svg";
+const el = (tag, attrs, text) => {
+  const n = document.createElementNS(ns, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+
+const padL = 148, padR = 44, padT = 8, padB = 22;
+const chartW = 680 - padL - padR;
+const rowH = 20;
+const maxS = 240;
+
+for (const tick of [0, 60, 120, 180, 240]) {
+  const x = padL + (tick / maxS) * chartW;
+  svg.appendChild(el("line", { x1: x, y1: padT, x2: x, y2: padT + data.length * rowH, stroke: "var(--border)", "stroke-width": 1, "stroke-dasharray": tick === 240 ? "3,3" : "" }));
+  svg.appendChild(el("text", { x: x, y: padT + data.length * rowH + 15, fill: "var(--muted-foreground)", "font-size": 10, "font-family": "var(--font-mono)", "text-anchor": "middle" }, tick + "s"));
+}
+
+data.forEach((d, i) => {
+  const y = padT + i * rowH;
+  svg.appendChild(el("text", { x: padL - 8, y: y + 12, fill: "var(--foreground)", "font-size": 10.5, "font-family": "var(--font-mono)", "text-anchor": "end" }, d.name));
+  const frW = (d.frW / maxS) * chartW;
+  svg.appendChild(el("rect", { x: padL, y: y + 2, width: frW, height: 6, rx: 2, fill: d.frOk ? "var(--chart-5)" : "var(--destructive)", opacity: d.frOk ? 0.9 : 0.45 }));
+  const mW = (d.mW / maxS) * chartW;
+  svg.appendChild(el("rect", { x: padL, y: y + 10, width: mW, height: 7, rx: 2, fill: "var(--chart-1)" }));
+  svg.appendChild(el("text", { x: padL + mW + 5, y: y + 16, fill: "var(--foreground)", "font-size": 9.5, "font-family": "var(--font-mono)" }, d.mW.toFixed(1) + "s"));
+  if (!d.frOk) {
+    svg.appendChild(el("text", { x: padL + frW + 5, y: y + 8, fill: "var(--destructive)", "font-size": 9, "font-family": "var(--font-mono)" }, "TO"));
+  } else {
+    svg.appendChild(el("text", { x: padL + frW + 5, y: y + 8, fill: "var(--chart-5)", "font-size": 9, "font-family": "var(--font-mono)" }, d.frW.toFixed(0) + "s"));
+  }
+});
+
+const tbody = document.getElementById("rows");
+data.forEach((d) => {
+  const tr = document.createElement("tr");
+  const frCell = d.frOk ? '<td class="mono warn">232s</td>' : '<td class="mono neg">TO</td>';
+  const drcCls = d.drc.includes("(0)") ? "pos" : (d.drc.includes("(49)") || d.drc.includes("(38)") ? "neg" : "");
+  const mCls = parseFloat(d.mRaw) > parseFloat(d.h) ? "pos" : "";
+  tr.innerHTML =
+    `<td>${d.name}<span class="tier-tag">${d.tier}</span></td>` +
+    `<td class="mono">${d.l}</td>` +
+    `<td class="mono">${d.h}</td>` +
+    frCell +
+    `<td class="mono ${mCls}">${d.mRaw}</td>` +
+    `<td class="mono">${d.mW.toFixed(1)}s</td>` +
+    `<td class="mono">${d.tasks}</td>` +
+    `<td class="mono">${d.unc}</td>` +
+    `<td class="mono ${drcCls}">${d.drc}</td>` +
+    `<td class="mono">${d.w3}</td>`;
+  tbody.appendChild(tr);
+});
+</script>
+</body>
+</html>

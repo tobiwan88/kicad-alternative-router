@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Wave 4 External Real-World KiCad Benchmark Campaign (9 boards, 4L-12L).
+"""Wave 4 External Real-World KiCad Benchmark Campaign (13 boards, 4L-14L).
 
-Downloads 9 pinned, permissively licensed, production-shipped KiCad PCBs into
-`benchmarks/external_corpus/` (gitignored), prepares identical unrouted boards
-and Specctra DSN files via KiCad 10 `pcbnew`, benchmarks:
+Downloads 13 pinned, mostly permissively licensed, production-shipped KiCad PCBs into
+`benchmarks/external_corpus/` (gitignored; `mnt_reform2_mb30` CERN-OHL-S-2.0 is local eval only),
+prepares identical unrouted boards and Specctra DSN files via KiCad 10 `pcbnew`, benchmarks:
   - orig_human        (real shipped human layout, read-only)
   - freerouting_v2_6  (tools/freerouting/freerouting-cli -mp 10)
   - metal_pcb_v4      (~/.local/bin/kicad-route-pcb)
@@ -17,6 +17,7 @@ import collections
 import json
 import os
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -159,6 +160,59 @@ BOARD_SPECS: list[dict[str, Any]] = [
         "dru": "sodimm-ddr5-tester.kicad_dru",
         "license_file": "LICENSE",
     },
+    {
+        "name": "mnt_reform2_mb30",
+        "tier": "B",
+        "title": "MNT Reform 2 Motherboard v3.0",
+        "repo": "reform/reform",
+        "raw_base_url": "https://source.mnt.re/reform/reform/-/raw/73c561875a54",
+        "sha": "73c561875a54",
+        "license": "CERN-OHL-S-2.0 (local gitignored eval only)",
+        "description": "MNT Reform 2 laptop motherboard (PCIe, USB3, GbE, HDMI, SoM)",
+        "pcb": "reform2-motherboard30-pcb/reform2-motherboard30.kicad_pcb",
+        "pro": "reform2-motherboard30-pcb/reform2-motherboard30.kicad_pro",
+        "dru": None,
+        "license_file": "LICENSE",
+    },
+    {
+        "name": "antmicro_kintex_410t_10l",
+        "tier": "B",
+        "title": "Antmicro Kintex-7 410T Devboard",
+        "repo": "antmicro/kintex-410t-devboard",
+        "sha": "aeacd840ec3d",
+        "license": "Apache-2.0",
+        "description": "10L Xilinx Kintex-7 410T BGA + DDR + PCIe with custom DRU",
+        "pcb": "k410t-devboard.kicad_pcb",
+        "pro": "k410t-devboard.kicad_pro",
+        "dru": "k410t-devboard.kicad_dru",
+        "license_file": "LICENSE",
+    },
+    {
+        "name": "antmicro_rdimm_ddr5_12l",
+        "tier": "B",
+        "title": "Antmicro RDIMM DDR5 Tester",
+        "repo": "antmicro/rdimm-ddr5-tester",
+        "sha": "85de45ca7921",
+        "license": "Apache-2.0",
+        "description": "12L FPGA BGA + RDIMM DDR5 data-center tester with custom DRU",
+        "pcb": "data-center-rdimm-ddr5-tester.kicad_pcb",
+        "pro": "data-center-rdimm-ddr5-tester.kicad_pro",
+        "dru": "data-center-rdimm-ddr5-tester.kicad_dru",
+        "license_file": "LICENSE",
+    },
+    {
+        "name": "antmicro_polarfire_som_14l",
+        "tier": "B",
+        "title": "Antmicro PolarFire SoM",
+        "repo": "antmicro/polarfire-som",
+        "sha": "1c787f6b8bb9",
+        "license": "Apache-2.0",
+        "description": "14L Microchip PolarFire MPFS250T RISC-V FPGA BGA + DDR4/LPDDR4 SoM",
+        "pcb": "polarfire-som.kicad_pcb",
+        "pro": "polarfire-som.kicad_pro",
+        "dru": "polarfire-som.kicad_dru",
+        "license_file": "LICENSE",
+    },
 ]
 
 FALLBACK_SPECS: list[dict[str, Any]] = [
@@ -253,8 +307,9 @@ else:
 '''
 
 
-def raw_url(repo: str, sha: str, path: str) -> str:
-    return f"https://raw.githubusercontent.com/{repo}/{sha}/{path}"
+def raw_url(spec: dict[str, Any], path: str) -> str:
+    base = spec.get("raw_base_url") or f"https://raw.githubusercontent.com/{spec['repo']}/{spec['sha']}"
+    return f"{base.rstrip('/')}/{path}"
 
 
 def download_file(url: str, dst: Path) -> None:
@@ -262,7 +317,7 @@ def download_file(url: str, dst: Path) -> None:
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(url, headers={"User-Agent": "kicad-alt-router-bench/1.0"})
-    with urllib.request.urlopen(req, timeout=90) as resp:
+    with urllib.request.urlopen(req, timeout=150) as resp:
         data = resp.read()
     dst.write_bytes(data)
 
@@ -275,7 +330,7 @@ def run_pcbnew(args: list[str]) -> dict[str, Any]:
         capture_output=True,
         text=True,
         env=env,
-        timeout=240,
+        timeout=300,
         check=False,
     )
     if proc.returncode != 0:
@@ -304,7 +359,7 @@ def run_kicad_drc_types(pcb_path: Path, out_json: Path) -> dict[str, Any]:
         str(out_json),
         str(pcb_path),
     ]
-    subprocess.run(cmd, capture_output=True, text=True, timeout=240, check=False)
+    subprocess.run(cmd, capture_output=True, text=True, timeout=300, check=False)
     if not out_json.exists():
         return {"error": "drc_json_missing"}
     raw = json.loads(out_json.read_text(encoding="utf-8"))
@@ -331,13 +386,13 @@ def fetch_and_prepare(spec: dict[str, Any]) -> dict[str, Any]:
     unrouted_dsn = bdir / "unrouted.dsn"
     lic_dst = bdir / spec["license_file"]
 
-    download_file(raw_url(spec["repo"], spec["sha"], spec["pcb"]), orig_pcb)
-    download_file(raw_url(spec["repo"], spec["sha"], spec["license_file"]), lic_dst)
+    download_file(raw_url(spec, spec["pcb"]), orig_pcb)
+    download_file(raw_url(spec, spec["license_file"]), lic_dst)
     if spec["pro"] and orig_pro and unrouted_pro:
-        download_file(raw_url(spec["repo"], spec["sha"], spec["pro"]), orig_pro)
+        download_file(raw_url(spec, spec["pro"]), orig_pro)
         shutil.copy2(orig_pro, unrouted_pro)
     if spec["dru"] and orig_dru and unrouted_dru:
-        download_file(raw_url(spec["repo"], spec["sha"], spec["dru"]), orig_dru)
+        download_file(raw_url(spec, spec["dru"]), orig_dru)
         shutil.copy2(orig_dru, unrouted_dru)
 
     t0 = time.perf_counter()
@@ -376,6 +431,33 @@ def evaluate_new_drc_vs_orig(pcb_path: Path, out_json: Path, orig_sigs: set[tupl
     }
 
 
+def _run_with_pgroup_timeout(cmd: list[str], timeout_s: int) -> tuple[int | None, bool, str]:
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        out, err = proc.communicate(timeout=timeout_s)
+        return proc.returncode, False, (err or out or "")
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            proc.communicate(timeout=2)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.communicate()
+        return None, True, ""
+
+
 def run_freerouting(entry: dict[str, Any], max_passes: int, timeout_s: int) -> dict[str, Any]:
     bdir: Path = entry["bdir"]
     ses_out = bdir / "freerouting.ses"
@@ -397,15 +479,8 @@ def run_freerouting(entry: dict[str, Any], max_passes: int, timeout_s: int) -> d
     ]
     t_e2e0 = time.perf_counter()
     t0 = time.perf_counter()
-    timed_out = False
-    rc = None
-    err_tail = ""
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s, check=False)
-        rc = proc.returncode
-        err_tail = (proc.stderr or proc.stdout or "")[-400:]
-    except subprocess.TimeoutExpired:
-        timed_out = True
+    rc, timed_out, out_err = _run_with_pgroup_timeout(cmd, timeout_s)
+    err_tail = out_err[-400:]
     router_wall_s = round(time.perf_counter() - t0, 3)
 
     if timed_out:
@@ -493,15 +568,8 @@ def run_metal_v4(entry: dict[str, Any], fr_router_wall_s: float | None, timeout_
         str(rep_json),
     ]
     t0 = time.perf_counter()
-    timed_out = False
-    rc = None
-    err_tail = ""
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s, check=False)
-        rc = proc.returncode
-        err_tail = (proc.stderr or proc.stdout or "")[-500:]
-    except subprocess.TimeoutExpired:
-        timed_out = True
+    rc, timed_out, out_err = _run_with_pgroup_timeout(cmd, timeout_s)
+    err_tail = out_err[-500:]
     e2e_wall_s = round(time.perf_counter() - t0, 3)
 
     if timed_out:
@@ -663,199 +731,44 @@ def compute_routing_only_eval(
     }
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--timeout", type=int, default=300)
-    ap.add_argument("--fr-max-passes", type=int, default=10)
-    ap.add_argument("--skip-freerouting", action="store_true")
-    ap.add_argument("--only", nargs="*", help="Optional subset of board names")
-    ap.add_argument("--out-json", type=Path, default=REPORTS_DIR / "external_benchmark_v5.json")
-    args = ap.parse_args()
-
-    CORPUS_DIR.mkdir(parents=True, exist_ok=True)
-    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-
-    candidates = [s for s in BOARD_SPECS if not args.only or s["name"] in args.only]
-    prepared: list[dict[str, Any]] = []
-    substitutions: list[dict[str, str]] = []
-
-    for spec in candidates:
-        print(f"[prepare] {spec['name']} ({spec['repo']}@{spec['sha']}, {spec['license']})...", flush=True)
-        try:
-            entry = fetch_and_prepare(spec)
-            s = entry["summary"]
-            print(
-                f"  OK: {s['layers']}L {s['width_mm']}x{s['height_mm']}mm pads={s['pads']} "
-                f"nets={s['routable_nets']} airwires={s['airwires']} zones={s['zones']} "
-                f"orig_segs={s['segs']} orig_vias={s['vias']} orig_wl={s['wirelength_mm']}mm "
-                f"dsn_export={entry['dsn_export_s']}s",
-                flush=True,
-            )
-            prepared.append(entry)
-        except Exception as exc:
-            print(f"  FAIL {spec['name']}: {exc}", flush=True)
-            substitutions.append({"failed": spec["name"], "reason": str(exc)[:300]})
-
-    if not args.only:
-        fb_idx = 0
-        target_count = len(BOARD_SPECS)
-        while len(prepared) < target_count and fb_idx < len(FALLBACK_SPECS):
-            fb = FALLBACK_SPECS[fb_idx]
-            fb_idx += 1
-            print(f"[fallback prepare] {fb['name']}...", flush=True)
-            try:
-                entry = fetch_and_prepare(fb)
-                prepared.append(entry)
-                substitutions.append({"added_fallback": fb["name"], "repo": fb["repo"]})
-            except Exception as exc:
-                print(f"  FAIL fallback {fb['name']}: {exc}", flush=True)
-
-    boards_out: dict[str, Any] = {}
-    orig_evals: list[dict[str, Any]] = []
-    fr_evals: list[dict[str, Any]] = []
-    metal_evals: list[dict[str, Any]] = []
-
-    for entry in prepared:
-        spec = entry["spec"]
-        name = spec["name"]
-        bdir: Path = entry["bdir"]
-        print(f"\n=== BENCHMARKING {name} ({spec['title']}) ===", flush=True)
-
-        # 1) orig_human
-        print("  [1/3] orig_human...", flush=True)
-        orig_drc_json = bdir / "orig_drc_types.json"
-        orig_drc_info = run_kicad_drc_types(entry["orig_pcb"], orig_drc_json)
-        orig_sigs = orig_drc_info.pop("_sigs", set())
-        orig_ev = rda.evaluate_board(
-            entry["orig_pcb"],
-            label="orig_human",
-            pro_path=entry["orig_pro"],
-            dru_path=entry["orig_dru"],
-        )
-        orig_ev["routing_only_eval"] = compute_routing_only_eval(
-            orig_ev, orig_drc_info.get("errors_by_type"), orig_sigs, orig_drc_json
-        )
-        orig_evals.append(orig_ev)
-        print(
-            f"    raw={orig_ev['scoring']['overall_score']} routing_only={orig_ev['routing_only_eval']['routing_score_excl_preexisting']} "
-            f"CP={orig_ev['scoring']['clean_pass']} unconn={orig_ev['metrics']['unconnected_count']} "
-            f"drc={orig_ev['metrics']['drc_errors_total']} types={orig_drc_info.get('errors_by_type')}",
-            flush=True,
-        )
-
-        # 2) freerouting_v2_6
-        if args.skip_freerouting:
-            print("  [2/3] freerouting_v2_6 skipped (--skip-freerouting)", flush=True)
-            fr_res: dict[str, Any] = {"status": "skipped", "timed_out": False, "failed": False}
-            fr_router_wall_s: float | None = None
-        else:
-            print(f"  [2/3] freerouting_v2_6 (-mp {args.fr_max_passes}, timeout={args.timeout}s)...", flush=True)
-            fr_res = run_freerouting(entry, args.fr_max_passes, args.timeout)
-            fr_router_wall_s = None
-            if fr_res["status"] == "ok":
-                fr_ev = fr_res["eval"]
-                fr_evals.append(fr_ev)
-                fr_router_wall_s = fr_res["router_wall_s"]
-                fr_drc_json = bdir / "fr_drc_types.json"
-                fr_res["drc_vs_orig"] = evaluate_new_drc_vs_orig(
-                    Path(fr_res["pcb_path"]), fr_drc_json, orig_sigs
-                )
-                fr_ev["routing_only_eval"] = compute_routing_only_eval(
-                    fr_ev, fr_ev["metrics"].get("drc_errors_by_type"), orig_sigs, fr_drc_json
-                )
-                print(
-                    f"    OK wall={fr_res['router_wall_s']}s e2e={fr_res['e2e_wall_s']}s "
-                    f"raw={fr_ev['scoring']['overall_score']} routing_only={fr_ev['routing_only_eval']['routing_score_excl_preexisting']} "
-                    f"CP={fr_ev['scoring']['clean_pass']} unconn={fr_ev['metrics']['unconnected_count']} "
-                    f"drc={fr_ev['metrics']['drc_errors_total']} new_drc={fr_res['drc_vs_orig'].get('newly_introduced_drc_errors')}",
-                    flush=True,
-                )
-            else:
-                print(
-                    f"    {fr_res['status'].upper()} wall={fr_res['router_wall_s']}s "
-                    f"{fr_res.get('error_tail', '')[:160]}",
-                    flush=True,
-                )
-
-        # 3) metal_pcb_v4
-        print(f"  [3/3] metal_pcb_v4 (timeout={args.timeout}s)...", flush=True)
-        m_res = run_metal_v4(entry, fr_router_wall_s, args.timeout)
-        if m_res["status"] == "ok":
-            m_ev = m_res["eval"]
-            metal_evals.append(m_ev)
-            m_drc_json = bdir / "metal_drc_types.json"
-            m_res["drc_vs_orig"] = evaluate_new_drc_vs_orig(
-                Path(m_res["pcb_path"]), m_drc_json, orig_sigs
-            )
-            m_ev["routing_only_eval"] = compute_routing_only_eval(
-                m_ev, m_ev["metrics"].get("drc_errors_by_type"), orig_sigs, m_drc_json
-            )
-            rm = m_res["router_meta"]
-            print(
-                f"    OK wall={m_res['router_wall_s']}s e2e={m_res['e2e_wall_s']}s "
-                f"raw={m_ev['scoring']['overall_score']} routing_only={m_ev['routing_only_eval']['routing_score_excl_preexisting']} "
-                f"CP={m_ev['scoring']['clean_pass']} tasks={rm.get('total_tasks', 0) - rm.get('unrouted_tasks', 0)}/{rm.get('total_tasks')} "
-                f"unconn={m_ev['metrics']['unconnected_count']} drc={m_ev['metrics']['drc_errors_total']} "
-                f"new_drc={m_res['drc_vs_orig'].get('newly_introduced_drc_errors')} "
-                f"vias={m_ev['metrics']['total_vias']} "
-                f"backend={rm.get('backend_used')} arm={rm.get('winning_arm')} "
-                f"metal_batches={rm.get('metal_batches')} wo={rm.get('window_opt_windows_tried')}/{rm.get('window_opt_accepted')}",
-                flush=True,
-            )
-        else:
-            print(
-                f"    {m_res['status'].upper()} e2e={m_res['e2e_wall_s']}s "
-                f"{m_res.get('error_tail', '')[:200]}",
-                flush=True,
-            )
-
-        decisions: dict[str, Any] = {}
-        if m_res["status"] == "ok" and fr_res["status"] == "ok":
-            decisions["metal_v4_vs_freerouting"] = rda.decide_comparison(fr_res["eval"], m_res["eval"])
-        if m_res["status"] == "ok":
-            decisions["metal_v4_vs_orig_human"] = rda.decide_comparison(orig_ev, m_res["eval"])
-        if fr_res["status"] == "ok":
-            decisions["freerouting_vs_orig_human"] = rda.decide_comparison(orig_ev, fr_res["eval"])
-
-        # Drop absolute local pcb_path from JSON report where unneeded, keep clean summary
-        boards_out[name] = {
-            "spec": spec,
-            "summary": entry["summary"],
-            "dsn_export_s": entry["dsn_export_s"],
-            "orig_drc_types": orig_drc_info,
-            "orig_human": orig_ev,
-            "freerouting_v2_6": {k: v for k, v in fr_res.items() if k != "pcb_path"},
-            "metal_pcb_v4": {k: v for k, v in m_res.items() if k != "pcb_path"},
-            "decisions": decisions,
-        }
+def _build_out_doc(
+    boards_out: dict[str, Any],
+    substitutions: list[dict[str, str]],
+    fr_max_passes: int,
+    fr_timeout_s: int,
+    metal_timeout_s: int,
+) -> dict[str, Any]:
+    orig_evals = [b["orig_human"] for b in boards_out.values() if isinstance(b.get("orig_human"), dict) and "scoring" in b["orig_human"]]
+    fr_evals = [b["freerouting_v2_6"]["eval"] for b in boards_out.values() if b.get("freerouting_v2_6", {}).get("status") == "ok" and "eval" in b["freerouting_v2_6"]]
+    metal_evals = [b["metal_pcb_v4"]["eval"] for b in boards_out.values() if b.get("metal_pcb_v4", {}).get("status") == "ok" and "eval" in b["metal_pcb_v4"]]
 
     def tier_averages(tier: str) -> dict[str, Any]:
         names = [n for n, b in boards_out.items() if b["spec"].get("tier", "A") == tier]
         return {
             "board_names": names,
-            "orig_human": avg_evals([boards_out[n]["orig_human"] for n in names]),
+            "orig_human": avg_evals([boards_out[n]["orig_human"] for n in names if isinstance(boards_out[n].get("orig_human"), dict) and "scoring" in boards_out[n]["orig_human"]]),
             "freerouting_v2_6": avg_evals(
-                [boards_out[n]["freerouting_v2_6"]["eval"] for n in names if boards_out[n]["freerouting_v2_6"]["status"] == "ok"]
+                [boards_out[n]["freerouting_v2_6"]["eval"] for n in names if boards_out[n].get("freerouting_v2_6", {}).get("status") == "ok" and "eval" in boards_out[n]["freerouting_v2_6"]]
             ),
             "metal_pcb_v4": avg_evals(
-                [boards_out[n]["metal_pcb_v4"]["eval"] for n in names if boards_out[n]["metal_pcb_v4"]["status"] == "ok"]
+                [boards_out[n]["metal_pcb_v4"]["eval"] for n in names if boards_out[n].get("metal_pcb_v4", {}).get("status") == "ok" and "eval" in boards_out[n]["metal_pcb_v4"]]
             ),
         }
 
-    # Matched-board averages (only boards where both routers completed)
     both_names = [
         n
         for n, b in boards_out.items()
-        if b["freerouting_v2_6"]["status"] == "ok" and b["metal_pcb_v4"]["status"] == "ok"
+        if b.get("freerouting_v2_6", {}).get("status") == "ok" and b.get("metal_pcb_v4", {}).get("status") == "ok"
     ]
-    out_doc = {
+    return {
         "schema_version": rda.SCHEMA_VERSION,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "hardware": "Apple M4 (arm64), 10-Core GPU, Metal 4, 32 GB Unified Memory",
         "kicad_version": "10.0.7",
         "freerouting_version": "2.6.0 (native macOS arm64 CLI)",
-        "freerouting_max_passes": args.fr_max_passes,
-        "timeout_s": args.timeout,
+        "freerouting_max_passes": fr_max_passes,
+        "fr_timeout_s": fr_timeout_s,
+        "metal_timeout_s": metal_timeout_s,
         "substitutions": substitutions,
         "completion_counts": {
             "total_boards": len(boards_out),
@@ -875,17 +788,219 @@ def main() -> int:
         },
         "averages_matched_both_ok": {
             "board_names": both_names,
-            "orig_human": avg_evals([boards_out[n]["orig_human"] for n in both_names]),
+            "orig_human": avg_evals([boards_out[n]["orig_human"] for n in both_names if "scoring" in boards_out[n].get("orig_human", {})]),
             "freerouting_v2_6": avg_evals([boards_out[n]["freerouting_v2_6"]["eval"] for n in both_names]),
             "metal_pcb_v4": avg_evals([boards_out[n]["metal_pcb_v4"]["eval"] for n in both_names]),
         },
         "boards": boards_out,
     }
 
-    out_path = args.out_json
+
+def _flush_out(out_path: Path, doc: dict[str, Any]) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(out_doc, indent=2), encoding="utf-8")
-    print(f"\n[done] Wrote {out_path}", flush=True)
+    tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
+    tmp_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+    os.replace(tmp_path, out_path)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--timeout", type=int, default=None, help="Fallback timeout for both routers")
+    ap.add_argument("--metal-timeout", type=int, default=300)
+    ap.add_argument("--fr-timeout", type=int, default=240)
+    ap.add_argument("--fr-max-passes", type=int, default=10)
+    ap.add_argument("--skip-freerouting", action="store_true")
+    ap.add_argument("--resume", action="store_true", help="Reuse completed boards already in --out-json")
+    ap.add_argument("--only", nargs="*", help="Optional subset of board names")
+    ap.add_argument("--out-json", type=Path, default=REPORTS_DIR / "external_benchmark_v5.json")
+    args = ap.parse_args()
+    metal_timeout_s = args.timeout if args.timeout is not None else args.metal_timeout
+    fr_timeout_s = args.timeout if args.timeout is not None else args.fr_timeout
+
+    CORPUS_DIR.mkdir(parents=True, exist_ok=True)
+    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+
+    candidates = [s for s in BOARD_SPECS if not args.only or s["name"] in args.only]
+    prepared: list[dict[str, Any]] = []
+    substitutions: list[dict[str, str]] = []
+    boards_out: dict[str, Any] = {}
+    if args.resume and args.out_json.exists():
+        prev = json.loads(args.out_json.read_text(encoding="utf-8"))
+        boards_out.update(prev.get("boards") or {})
+        substitutions.extend(prev.get("substitutions") or [])
+        print(f"[resume] Loaded {len(boards_out)} completed board(s) from {args.out_json}", flush=True)
+
+    for spec in candidates:
+        if args.resume and spec["name"] in boards_out:
+            print(f"[resume] Skipping already-completed {spec['name']}", flush=True)
+            continue
+        print(f"[prepare] {spec['name']} ({spec['repo']}@{spec['sha']}, {spec['license']})...", flush=True)
+        try:
+            entry = fetch_and_prepare(spec)
+            s = entry["summary"]
+            print(
+                f"  OK: {s['layers']}L {s['width_mm']}x{s['height_mm']}mm pads={s['pads']} "
+                f"nets={s['routable_nets']} airwires={s['airwires']} zones={s['zones']} "
+                f"orig_segs={s['segs']} orig_vias={s['vias']} orig_wl={s['wirelength_mm']}mm "
+                f"dsn_export={entry['dsn_export_s']}s",
+                flush=True,
+            )
+            prepared.append(entry)
+        except Exception as exc:
+            print(f"  FAIL {spec['name']}: {exc}", flush=True)
+            substitutions.append({"failed": spec["name"], "reason": str(exc)[:300]})
+
+    if not args.only:
+        fb_idx = 0
+        target_count = len(BOARD_SPECS)
+        have_count = len(boards_out) + len(prepared)
+        while have_count < target_count and fb_idx < len(FALLBACK_SPECS):
+            fb = FALLBACK_SPECS[fb_idx]
+            fb_idx += 1
+            if fb["name"] in boards_out:
+                continue
+            print(f"[fallback prepare] {fb['name']}...", flush=True)
+            try:
+                entry = fetch_and_prepare(fb)
+                prepared.append(entry)
+                have_count += 1
+                substitutions.append({"added_fallback": fb["name"], "repo": fb["repo"]})
+            except Exception as exc:
+                print(f"  FAIL fallback {fb['name']}: {exc}", flush=True)
+
+    for entry in prepared:
+        spec = entry["spec"]
+        name = spec["name"]
+        bdir: Path = entry["bdir"]
+        print(f"\n=== BENCHMARKING {name} ({spec['title']}) ===", flush=True)
+
+        # 1) orig_human
+        print("  [1/3] orig_human...", flush=True)
+        orig_drc_json = bdir / "orig_drc_types.json"
+        orig_sigs: set[tuple[str, str]] = set()
+        try:
+            orig_drc_info = run_kicad_drc_types(entry["orig_pcb"], orig_drc_json)
+            orig_sigs = orig_drc_info.pop("_sigs", set())
+            orig_ev = rda.evaluate_board(
+                entry["orig_pcb"],
+                label="orig_human",
+                pro_path=entry["orig_pro"],
+                dru_path=entry["orig_dru"],
+            )
+            orig_ev["routing_only_eval"] = compute_routing_only_eval(
+                orig_ev, orig_drc_info.get("errors_by_type"), orig_sigs, orig_drc_json
+            )
+            print(
+                f"    raw={orig_ev['scoring']['overall_score']} routing_only={orig_ev['routing_only_eval']['routing_score_excl_preexisting']} "
+                f"CP={orig_ev['scoring']['clean_pass']} unconn={orig_ev['metrics']['unconnected_count']} "
+                f"drc={orig_ev['metrics']['drc_errors_total']} types={orig_drc_info.get('errors_by_type')}",
+                flush=True,
+            )
+        except Exception as exc:
+            orig_drc_info = {"error": str(exc)[:300]}
+            orig_ev = {"status": "error", "error": str(exc)[:300]}
+            print(f"    ERROR orig_human: {exc}", flush=True)
+
+        # 2) freerouting_v2_6
+        fr_router_wall_s: float | None = None
+        if args.skip_freerouting:
+            print("  [2/3] freerouting_v2_6 skipped (--skip-freerouting)", flush=True)
+            fr_res: dict[str, Any] = {"status": "skipped", "timed_out": False, "failed": False}
+        else:
+            print(f"  [2/3] freerouting_v2_6 (-mp {args.fr_max_passes}, timeout={fr_timeout_s}s)...", flush=True)
+            try:
+                fr_res = run_freerouting(entry, args.fr_max_passes, fr_timeout_s)
+                if fr_res["status"] == "ok":
+                    fr_ev = fr_res["eval"]
+                    fr_router_wall_s = fr_res["router_wall_s"]
+                    fr_drc_json = bdir / "fr_drc_types.json"
+                    fr_res["drc_vs_orig"] = evaluate_new_drc_vs_orig(
+                        Path(fr_res["pcb_path"]), fr_drc_json, orig_sigs
+                    )
+                    fr_ev["routing_only_eval"] = compute_routing_only_eval(
+                        fr_ev, fr_ev["metrics"].get("drc_errors_by_type"), orig_sigs, fr_drc_json
+                    )
+                    print(
+                        f"    OK wall={fr_res['router_wall_s']}s e2e={fr_res['e2e_wall_s']}s "
+                        f"raw={fr_ev['scoring']['overall_score']} routing_only={fr_ev['routing_only_eval']['routing_score_excl_preexisting']} "
+                        f"CP={fr_ev['scoring']['clean_pass']} unconn={fr_ev['metrics']['unconnected_count']} "
+                        f"drc={fr_ev['metrics']['drc_errors_total']} new_drc={fr_res['drc_vs_orig'].get('newly_introduced_drc_errors')}",
+                        flush=True,
+                    )
+                else:
+                    print(
+                        f"    {fr_res['status'].upper()} wall={fr_res.get('router_wall_s')}s "
+                        f"{fr_res.get('error_tail', '')[:160]}",
+                        flush=True,
+                    )
+            except Exception as exc:
+                fr_res = {"status": "error", "timed_out": False, "failed": True, "error_tail": str(exc)[:300]}
+                print(f"    ERROR freerouting: {exc}", flush=True)
+
+        # 3) metal_pcb_v4
+        print(f"  [3/3] metal_pcb_v4 (timeout={metal_timeout_s}s)...", flush=True)
+        try:
+            m_res = run_metal_v4(entry, fr_router_wall_s, metal_timeout_s)
+            if m_res["status"] == "ok":
+                m_ev = m_res["eval"]
+                m_drc_json = bdir / "metal_drc_types.json"
+                m_res["drc_vs_orig"] = evaluate_new_drc_vs_orig(
+                    Path(m_res["pcb_path"]), m_drc_json, orig_sigs
+                )
+                m_ev["routing_only_eval"] = compute_routing_only_eval(
+                    m_ev, m_ev["metrics"].get("drc_errors_by_type"), orig_sigs, m_drc_json
+                )
+                rm = m_res["router_meta"]
+                print(
+                    f"    OK wall={m_res['router_wall_s']}s e2e={m_res['e2e_wall_s']}s "
+                    f"raw={m_ev['scoring']['overall_score']} routing_only={m_ev['routing_only_eval']['routing_score_excl_preexisting']} "
+                    f"CP={m_ev['scoring']['clean_pass']} tasks={rm.get('total_tasks', 0) - rm.get('unrouted_tasks', 0)}/{rm.get('total_tasks')} "
+                    f"unconn={m_ev['metrics']['unconnected_count']} drc={m_ev['metrics']['drc_errors_total']} "
+                    f"new_drc={m_res['drc_vs_orig'].get('newly_introduced_drc_errors')} "
+                    f"vias={m_ev['metrics']['total_vias']} "
+                    f"backend={rm.get('backend_used')} arm={rm.get('winning_arm')} "
+                    f"metal_batches={rm.get('metal_batches')} wo={rm.get('window_opt_windows_tried')}/{rm.get('window_opt_accepted')} "
+                    f"pitch={rm.get('grid_pitch_nm')} cells={rm.get('grid_cells')}",
+                    flush=True,
+                )
+            else:
+                print(
+                    f"    {m_res['status'].upper()} e2e={m_res.get('e2e_wall_s')}s "
+                    f"{m_res.get('error_tail', '')[:200]}",
+                    flush=True,
+                )
+        except Exception as exc:
+            m_res = {"status": "error", "timed_out": False, "failed": True, "error_tail": str(exc)[:300]}
+            print(f"    ERROR metal_pcb_v4: {exc}", flush=True)
+
+        decisions: dict[str, Any] = {}
+        if m_res["status"] == "ok" and fr_res["status"] == "ok":
+            decisions["metal_v4_vs_freerouting"] = rda.decide_comparison(fr_res["eval"], m_res["eval"])
+        if m_res["status"] == "ok" and "scoring" in orig_ev:
+            decisions["metal_v4_vs_orig_human"] = rda.decide_comparison(orig_ev, m_res["eval"])
+        if fr_res["status"] == "ok" and "scoring" in orig_ev:
+            decisions["freerouting_vs_orig_human"] = rda.decide_comparison(orig_ev, fr_res["eval"])
+
+        boards_out[name] = {
+            "spec": spec,
+            "summary": entry["summary"],
+            "dsn_export_s": entry["dsn_export_s"],
+            "orig_drc_types": orig_drc_info,
+            "orig_human": orig_ev,
+            "freerouting_v2_6": {k: v for k, v in fr_res.items() if k != "pcb_path"},
+            "metal_pcb_v4": {k: v for k, v in m_res.items() if k != "pcb_path"},
+            "decisions": decisions,
+        }
+        _flush_out(
+            args.out_json,
+            _build_out_doc(boards_out, substitutions, args.fr_max_passes, fr_timeout_s, metal_timeout_s),
+        )
+
+    _flush_out(
+        args.out_json,
+        _build_out_doc(boards_out, substitutions, args.fr_max_passes, fr_timeout_s, metal_timeout_s),
+    )
+    print(f"\n[done] Wrote {args.out_json}", flush=True)
     return 0
 
 
