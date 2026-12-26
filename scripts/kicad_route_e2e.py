@@ -26,12 +26,21 @@ from pathlib import Path
 from typing import Any
 
 # Ensure sibling/installed `kicad_board_io.py` is importable regardless of cwd or symlink location.
+# Repo `scripts/` wins; `~/.local/lib/kicad-router` is fallback only if no sibling copy exists.
 _HERE = Path(__file__).resolve().parent
-for _cand in (_HERE, Path.home() / ".local" / "lib" / "kicad-router"):
-    if (_cand / "kicad_board_io.py").exists() and str(_cand) not in sys.path:
-        sys.path.insert(0, str(_cand))
+_FALLBACK_IO_DIR = Path.home() / ".local" / "lib" / "kicad-router"
+if (_HERE / "kicad_board_io.py").exists():
+    if str(_HERE) in sys.path:
+        sys.path.remove(str(_HERE))
+    sys.path.insert(0, str(_HERE))
+elif (_FALLBACK_IO_DIR / "kicad_board_io.py").exists() and str(_FALLBACK_IO_DIR) not in sys.path:
+    sys.path.insert(0, str(_FALLBACK_IO_DIR))
 
 import kicad_board_io  # noqa: E402
+
+
+def resolve_board_io_path() -> str:
+    return str(Path(kicad_board_io.__file__).resolve())
 
 KICAD_CLI = Path("/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli")
 KICAD_PYTHON = Path(
@@ -393,7 +402,7 @@ def main() -> int:
                 return 1
 
     router_bin = find_router_bin(args.router_bin)
-    io_dir = str(Path(kicad_board_io.__file__).resolve().parent)
+    io_dir = str(Path(resolve_board_io_path()).parent)
     strip_mode = kicad_board_io.resolve_strip_mode(
         incremental=args.incremental,
         keep_locked=args.keep_locked,
@@ -694,6 +703,7 @@ def main() -> int:
         {k: v for k, v in drc_res.items() if not k.startswith("_")} if drc_res is not None else None
     )
     summary = {
+        "board_io_path": resolve_board_io_path(),
         "input_pcb": str(in_pcb),
         "output_pcb": str(published_path),
         "blocked_in_place": blocked_in_place,

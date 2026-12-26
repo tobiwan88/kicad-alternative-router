@@ -58,7 +58,7 @@ class BenchRunsTest(unittest.TestCase):
         self._td.cleanup()
 
     def _open(self, run_id="run1", router_args=(), resume=False, hashes=None, bin_path=None,
-              require_router_bin=False):
+              require_router_bin=False, python_scripts_sha256=None):
         return bench_runs.open_run(
             run_id,
             bin_path if bin_path is not None else self.fake_bin,
@@ -67,6 +67,7 @@ class BenchRunsTest(unittest.TestCase):
             runs_root=self.runs_root,
             input_hashes=hashes,
             require_router_bin=require_router_bin,
+            python_scripts_sha256=python_scripts_sha256,
         )
 
     def test_existing_run_refused_without_resume(self):
@@ -74,7 +75,8 @@ class BenchRunsTest(unittest.TestCase):
         self.assertEqual(ctx.board_dir("b"), ctx.root / "boards" / "b")
         manifest = json.loads((ctx.root / "manifest.json").read_text())
         for key in ("run_id", "git_sha", "git_dirty", "router_bin",
-                    "router_bin_sha256", "router_args", "prepared_input_sha256"):
+                    "router_bin_sha256", "router_args", "prepared_input_sha256",
+                    "python_scripts_sha256"):
             self.assertIn(key, manifest)
         with self.assertRaises(ValueError):
             self._open()
@@ -268,6 +270,54 @@ class BenchRunsTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertIn("not found", proc.stderr.lower())
 
+    def test_python_scripts_sha256_blocks_resume_on_mismatch(self):
+        py_hashes = bench_runs.compute_python_scripts_sha256()
+        self.assertEqual(set(py_hashes), {"kicad_route_e2e.py", "kicad_board_io.py"})
+        self.assertEqual(py_hashes["kicad_board_io.py"], _sha(ROOT / "scripts" / "kicad_board_io.py"))
+        self.assertEqual(py_hashes["kicad_route_e2e.py"], _sha(ROOT / "scripts" / "kicad_route_e2e.py"))
+        ctx = self._open(python_scripts_sha256=py_hashes)
+        manifest = json.loads((ctx.root / "manifest.json").read_text())
+        self.assertEqual(manifest["python_scripts_sha256"], py_hashes)
+        for name in sorted(py_hashes):
+            bad = dict(py_hashes)
+            bad[name] = "0" * 64
+            with self.subTest(changed=name):
+                with self.assertRaises(ValueError):
+                    self._open(resume=True, python_scripts_sha256=bad)
+        ctx2 = self._open(resume=True, python_scripts_sha256=dict(py_hashes))
+        self.assertEqual(ctx2.run_id, "run1")
+
+    def test_decoy_installed_board_io_ignored(self):
+        fake_home = self.td / "fake_home"
+        decoy_dir = fake_home / ".local" / "lib" / "kicad-router"
+        decoy_dir.mkdir(parents=True)
+        (decoy_dir / "kicad_board_io.py").write_text(
+            "raise RuntimeError('DECOY board_io loaded')\n", encoding="utf-8"
+        )
+        env = dict(os.environ)
+        env["HOME"] = str(fake_home)
+        env.pop("PYTHONPATH", None)
+        help_proc = subprocess.run(
+            [sys.executable, str(E2E_SCRIPT), "--help"],
+            capture_output=True, text=True, timeout=60, env=env, cwd=str(self.td),
+        )
+        self.assertEqual(help_proc.returncode, 0, help_proc.stdout + help_proc.stderr)
+        code = (
+            "import importlib.util, sys\n"
+            "spec = importlib.util.spec_from_file_location('e2e_under_test', sys.argv[1])\n"
+            "mod = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(mod)\n"
+            "print(mod.resolve_board_io_path())\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code, str(E2E_SCRIPT)],
+            capture_output=True, text=True, timeout=60, env=env, cwd=str(self.td),
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        loaded = proc.stdout.strip()
+        self.assertEqual(loaded, str((ROOT / "scripts" / "kicad_board_io.py").resolve()))
+        self.assertNotEqual(loaded, str(decoy_dir / "kicad_board_io.py"))
+
     def test_mock_cli_run_leaves_corpus_untouched(self):
         spec = next(s for s in reb.BOARD_SPECS if s["name"] == "olimex_esp32_poe_m2")
         corpus_board = self.td / "external_corpus" / spec["name"]
@@ -343,7 +393,7 @@ class BenchRunsTest(unittest.TestCase):
                 "total_ms": 100.0, "total_tasks": 3, "unrouted_tasks": 1,
                 "window_opt_rejects": {"no_path": 2}, "window_opt_attempted": 3,
                 "open_components_final": 4, "phase6": {"access_pads": 9},
-            }, "drc": {}}), encoding="utf-8")
+            }, "drc": {}, "board_io_path": "/repo/scripts/kicad_board_io.py"}), encoding="utf-8")
             return (0, False, "")
 
         argv = ["run_external_benchmark.py", "--only", spec["name"],
@@ -375,6 +425,7 @@ class BenchRunsTest(unittest.TestCase):
         self.assertEqual(metal["router_meta"]["window_opt_attempted"], 3)
         self.assertEqual(metal["router_meta"]["window_opt_rejects"], {"no_path": 2})
         self.assertEqual(metal["router_meta"]["open_components_final"], 4)
+        self.assertEqual(metal["router_meta"]["board_io_path"], "/repo/scripts/kicad_board_io.py")
 
         self.assertEqual(len(captured), 1)
         cmd = captured[0]

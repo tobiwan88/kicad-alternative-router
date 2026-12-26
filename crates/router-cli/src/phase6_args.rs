@@ -30,6 +30,22 @@ pub struct Phase6Args {
     pub roi_stamp: bool,
     #[arg(long = "p6-fixed-rounds")]
     pub fixed_rounds: Option<usize>,
+    #[arg(long = "p6-rows", default_value_t = false)]
+    pub rows: bool,
+    #[arg(long = "p6-grid-snap", default_value_t = false)]
+    pub grid_snap: bool,
+    #[arg(long = "p6-soft-probe", default_value_t = false)]
+    pub soft_probe: bool,
+    #[arg(long = "p6-spur-prune", default_value_t = false)]
+    pub spur_prune: bool,
+    #[arg(long = "p6-depart-layers", default_value_t = 0)]
+    pub depart_layers: usize,
+    #[arg(long = "p6-lanes", default_value_t = false)]
+    pub lanes: bool,
+    #[arg(long = "p6-site-shield", default_value_t = 0)]
+    pub site_shield: u32,
+    #[arg(long = "dru-hs", default_value_t = false)]
+    pub dru_hs: bool,
 }
 
 impl From<&Phase6Args> for Phase6Config {
@@ -40,6 +56,14 @@ impl From<&Phase6Args> for Phase6Config {
             access_evict: args.evict,
             roi_stamp: args.roi_stamp,
             fixed_rounds: args.fixed_rounds,
+            rows: args.rows,
+            grid_snap: args.grid_snap,
+            soft_probe: args.soft_probe,
+            spur_prune: args.spur_prune,
+            depart_layers: args.depart_layers,
+            lanes: args.lanes,
+            site_shield: args.site_shield,
+            dru_hs: args.dru_hs,
         }
     }
 }
@@ -68,6 +92,14 @@ mod tests {
         assert!(!cfg.access_evict);
         assert!(!cfg.roi_stamp);
         assert_eq!(cfg.fixed_rounds, None);
+        assert!(!cfg.rows);
+        assert!(!cfg.grid_snap);
+        assert!(!cfg.soft_probe);
+        assert!(!cfg.spur_prune);
+        assert_eq!(cfg.depart_layers, 0);
+        assert!(!cfg.lanes);
+        assert_eq!(cfg.site_shield, 0);
+        assert!(!cfg.dru_hs);
     }
 
     #[test]
@@ -85,6 +117,29 @@ mod tests {
         assert!(cfg.access_evict);
         assert!(cfg.roi_stamp);
         assert_eq!(cfg.fixed_rounds, Some(6));
+    }
+
+    #[test]
+    fn wave6b_flags_parse() {
+        let cfg = config(&[
+            "prog",
+            "--p6-rows",
+            "--p6-grid-snap",
+            "--p6-soft-probe",
+            "--p6-spur-prune",
+            "--p6-depart-layers=3",
+            "--p6-lanes",
+            "--p6-site-shield=250",
+            "--dru-hs",
+        ]);
+        assert!(cfg.rows);
+        assert!(cfg.grid_snap);
+        assert!(cfg.soft_probe);
+        assert!(cfg.spur_prune);
+        assert_eq!(cfg.depart_layers, 3);
+        assert!(cfg.lanes);
+        assert_eq!(cfg.site_shield, 250);
+        assert!(cfg.dru_hs);
     }
 
     #[test]

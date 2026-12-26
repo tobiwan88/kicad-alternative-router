@@ -157,8 +157,10 @@ class FakePolySet:
 
 class FakeShape:
     def __init__(self, *, layer, shape=4, outlines=None, holes=None, filled=True,
-                 center=None, radius=0, width=10_000, bbox=None):
+                 center=None, radius=0, width=10_000, bbox=None, uuid=None):
         self._layer, self._shape, self._filled = layer, shape, filled
+        self._uuid = uuid
+        self.m_Uuid = uuid
         self._poly = FakePolySet(outlines or [], holes) if outlines else FakePolySet([])
         self._center, self._radius, self._width, self._bbox = center, radius, width, bbox
 
@@ -167,6 +169,9 @@ class FakeShape:
 
     def GetLayer(self):
         return self._layer
+
+    def GetUUID(self):
+        return self._uuid
 
     def GetShape(self):
         return self._shape
@@ -345,6 +350,36 @@ class MaskKeepoutTests(unittest.TestCase):
         circle = FakeShape(layer=1, shape=3, center=(50 * MM, 50 * MM), radius=2_700_000, filled=False)
         board = FakeBoard(drawings=[circle])
         self.assertEqual(keepouts(meta(board)), [])
+
+
+class GraphicDedupTests(unittest.TestCase):
+    def test_filled_fmask_circle_over_netless_npth_emits_one_fcu_keepout(self):
+        circle = FakeShape(layer=1, shape=3, center=(50 * MM, 50 * MM), radius=2_700_000, width=150_000)
+        npth = FakePad(pos=(50 * MM, 50 * MM), shape_pos=(50 * MM, 50 * MM), net="",
+                       attribute=2, drill=(MM, MM), layers=(0,), shape=0)
+        board = FakeBoard([FakeFootprint("FID1", [npth])], drawings=[circle])
+        self.assertEqual(len(keepouts(meta(board), "F.Cu")), 1)
+
+    def test_duplicate_identical_copper_graphics_emit_one_keepout(self):
+        outline = [[10 * MM, 10 * MM], [20 * MM, 10 * MM], [20 * MM, 20 * MM], [10 * MM, 20 * MM]]
+        hole = [[14 * MM, 14 * MM], [16 * MM, 14 * MM], [16 * MM, 16 * MM], [14 * MM, 16 * MM]]
+
+        def make(uuid=None):
+            return FakeShape(layer=0, shape=4, outlines=[outline], holes=[[hole]], uuid=uuid)
+
+        same = make(uuid="uuid-same")
+        cases = {
+            "same_item_listed_twice": [same, same],
+            "identical_distinct_items": [make(), make()],
+            "same_uuid_distinct_items": [make(uuid="uuid-dup"), make(uuid="uuid-dup")],
+        }
+        for label, drawings in cases.items():
+            with self.subTest(label=label):
+                board = FakeBoard(drawings=drawings)
+                zones = keepouts(meta(board), "F.Cu")
+                self.assertEqual(len(zones), 1)
+                self.assertEqual(zones[0]["outline_nm"], outline)
+                self.assertEqual(zones[0]["holes_nm"], [hole])
 
 
 L_SHAPE = [[0, 0], [10 * MM, 0], [10 * MM, 4 * MM], [4 * MM, 4 * MM], [4 * MM, 10 * MM], [0, 10 * MM]]

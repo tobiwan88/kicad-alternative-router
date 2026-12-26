@@ -18,6 +18,14 @@ pub struct Phase6Config {
     pub access_evict: bool,
     pub roi_stamp: bool,
     pub fixed_rounds: Option<usize>,
+    pub rows: bool,
+    pub grid_snap: bool,
+    pub soft_probe: bool,
+    pub spur_prune: bool,
+    pub depart_layers: usize,
+    pub lanes: bool,
+    pub site_shield: u32,
+    pub dru_hs: bool,
 }
 
 impl Phase6Config {
@@ -43,4 +51,10 @@ pub struct Phase6Stats {
     pub p2_budget_skipped: usize,
     pub evict_tried: usize,
     pub evict_ok: usize,
+    #[serde(default)]
+    pub spurs_pruned: usize,
+    #[serde(default)]
+    pub grid_snapped: bool,
+    #[serde(default)]
+    pub lane_ports: usize,
 }

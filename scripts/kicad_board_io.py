@@ -631,6 +631,37 @@ def shape_graphic_candidates(pcbnew: Any, item: Any, inflate_nm: int, exact_only
     return candidates
 
 
+def _graphic_item_id(item: Any) -> str | None:
+    val = getattr(item, "m_Uuid", None)
+    if val is not None:
+        fn = getattr(val, "AsString", None)
+        if callable(fn):
+            try:
+                return str(fn())
+            except Exception:
+                pass
+        try:
+            return str(val)
+        except Exception:
+            pass
+    for name in ("GetUUID", "GetUuid", "GetId"):
+        fn = getattr(item, name, None)
+        if callable(fn):
+            try:
+                got = fn()
+            except Exception:
+                continue
+            if got is not None:
+                inner = getattr(got, "AsString", None)
+                if callable(inner):
+                    try:
+                        return str(inner())
+                    except Exception:
+                        pass
+                return str(got)
+    return None
+
+
 def _item_is_netted(item: Any) -> bool:
     fn = getattr(item, "GetNetCode", None)
     if callable(fn):
@@ -924,7 +955,14 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
                 continue
             if hasattr(fp, "GraphicalItems"):
                 graphic_items.extend(fp.GraphicalItems())
+        seen_item_ids: set[str] = set()
+        seen_keepouts: set[tuple[Any, ...]] = set()
         for item in graphic_items:
+            item_id = _graphic_item_id(item)
+            if item_id is not None:
+                if item_id in seen_item_ids:
+                    continue
+                seen_item_ids.add(item_id)
             try:
                 if item.Type() != shape_t:
                     continue
@@ -951,6 +989,15 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
                 # carries clearance_nm for downstream DRC expansion.
                 if _any_pad_overlaps_graphic(pads_out, pad_polys, layer_name, outline_nm, holes_nm, 0):
                     continue
+                keepout_key = (
+                    layer_name,
+                    tuple(tuple(pt) for pt in outline_nm),
+                    tuple(tuple(tuple(pt) for pt in h) for h in holes_nm),
+                    int(clearance_nm),
+                )
+                if keepout_key in seen_keepouts:
+                    continue
+                seen_keepouts.add(keepout_key)
                 zones_out.append(
                     {
                         "net_name": "",

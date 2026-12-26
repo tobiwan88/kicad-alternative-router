@@ -42,6 +42,18 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+PYTHON_SCRIPT_NAMES = ("kicad_route_e2e.py", "kicad_board_io.py")
+
+
+def compute_python_scripts_sha256(scripts_dir: Path | None = None) -> dict[str, str]:
+    directory = Path(scripts_dir) if scripts_dir is not None else REPO_ROOT / "scripts"
+    out: dict[str, str] = {}
+    for name in PYTHON_SCRIPT_NAMES:
+        path = directory / name
+        out[name] = _sha256_file(path) if path.is_file() else ""
+    return out
+
+
 def _git_state() -> tuple[str, bool]:
     try:
         sha = subprocess.run(
@@ -211,6 +223,7 @@ def open_run(
     runs_root: Path = DEFAULT_RUNS_ROOT,
     input_hashes: dict[str, dict[str, str]] | None = None,
     require_router_bin: bool = False,
+    python_scripts_sha256: dict[str, str] | None = None,
 ) -> RunContext:
     """Open (or, with ``resume``, reopen) an isolated run directory."""
     if run_id is None:
@@ -234,6 +247,11 @@ def open_run(
     new_hashes: dict[str, dict[str, str]] = {
         str(k): dict(v) for k, v in (input_hashes or {}).items()
     }
+    py_hashes: dict[str, str] = (
+        dict(python_scripts_sha256)
+        if python_scripts_sha256 is not None
+        else compute_python_scripts_sha256()
+    )
 
     if root.exists():
         if not resume:
@@ -255,6 +273,11 @@ def open_run(
             )
         if manifest.get("router_bin_sha256", "") != bin_sha:
             mismatches.append("router_bin_sha256 mismatch")
+        if manifest.get("python_scripts_sha256") != py_hashes:
+            mismatches.append(
+                f"python_scripts_sha256 mismatch manifest={manifest.get('python_scripts_sha256')!r} "
+                f"current={py_hashes!r}"
+            )
         if list(manifest.get("router_args") or []) != list(router_args):
             mismatches.append(
                 f"router_args manifest={manifest.get('router_args')!r} "
@@ -297,6 +320,7 @@ def open_run(
         "router_bin_sha256": bin_sha,
         "router_args": list(router_args),
         "prepared_input_sha256": new_hashes,
+        "python_scripts_sha256": py_hashes,
     }
     _write_manifest(root, manifest)
     return RunContext(

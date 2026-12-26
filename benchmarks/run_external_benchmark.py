@@ -666,6 +666,7 @@ def run_metal_v4(
         e2e_wall_clock_s=e2e_wall_s,
     )
     meta = {
+        "board_io_path": report.get("board_io_path"),
         "winning_arm": rm.get("winning_arm"),
         "backend_used": rm.get("backend_used"),
         "portfolio_arms_run": rm.get("portfolio_arms_run"),
