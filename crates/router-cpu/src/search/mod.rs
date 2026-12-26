@@ -258,6 +258,9 @@ pub(crate) fn smd_pen_for_round(allow_via_in_pad: bool, round: usize) -> u32 {
 
 pub(crate) mod astar_drc;
 pub(crate) mod astar_pf;
+pub(crate) mod seeding;
+#[cfg(test)]
+mod tests_access;
 pub(crate) use astar_drc::astar_hard_blocked;
 pub(crate) use astar_drc::HardBlockedOpts;
 pub(crate) use astar_pf::astar_pathfinder;

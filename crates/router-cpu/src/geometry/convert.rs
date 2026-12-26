@@ -1,3 +1,5 @@
+use crate::escape::access_at;
+use crate::escape::AccessPort;
 use crate::types::RouteTask;
 use crate::types::TapPort;
 use crate::types::TaskGoal;
@@ -43,9 +45,25 @@ pub(crate) fn path_to_geometry_ex(
     let mut segs = Vec::new();
     let mut vias = Vec::new();
 
+    let src_access = tap_ports
+        .get(task.src_pad_id)
+        .and_then(|ports| access_at(src_pad, ports, gpath));
+    let gpath = &gpath[src_access.map_or(0, |(_, skip)| skip)..];
+    let goal_access = match task.goal {
+        TaskGoal::Pad(dst) => tap_ports.get(dst).and_then(|ports| {
+            let rev_tail: Vec<_> = gpath.iter().rev().take(2).copied().collect();
+            access_at(&board.pads[dst], ports, &rev_tail)
+        }),
+        TaskGoal::PlaneDrop { .. } => None,
+    };
+    let gpath = &gpath[..gpath.len() - goal_access.map_or(0, |(_, skip)| skip)];
+
     let (fx, fy, fl) = gpath[0];
     let (fnx, fny) = grid.cell_to_nm(fx, fy);
-    if fnx != src_pad.x_nm || fny != src_pad.y_nm {
+    if let Some((access, _)) = src_access {
+        segs.extend(access_segs(access).cloned());
+        vias.push(access.geom.via.clone());
+    } else if fnx != src_pad.x_nm || fny != src_pad.y_nm {
         segs.push(SegmentIR {
             net_id: task.net_id,
             layer_idx: fl,
@@ -87,7 +105,10 @@ pub(crate) fn path_to_geometry_ex(
         }
     }
 
-    if let TaskGoal::Pad(dst_id) = task.goal {
+    if let Some((access, _)) = goal_access {
+        segs.extend(access_segs(access).rev().map(reversed));
+        vias.push(access.geom.via.clone());
+    } else if let TaskGoal::Pad(dst_id) = task.goal {
         let dst_pad = &board.pads[dst_id];
         let (lx, ly, ll) = *gpath.last().unwrap();
         let (lnx, lny) = grid.cell_to_nm(lx, ly);
@@ -104,9 +125,10 @@ pub(crate) fn path_to_geometry_ex(
         // Bare-pad tap: if the termination cell is a tap port of ANY goal
         // pad, connect straight to that pad (not just the dst pad).
         let tap_hit_pad = goal_pads_slice.iter().copied().find(|&pid| {
-            tap_ports
-                .get(pid)
-                .is_some_and(|ps| ps.iter().any(|p| p.gx == lx && p.gy == ly && p.layer == ll))
+            tap_ports.get(pid).is_some_and(|ps| {
+                ps.iter()
+                    .any(|p| p.access.is_none() && (p.gx, p.gy, p.layer) == (lx, ly, ll))
+            })
         });
         let mut target = (dst_pad.x_nm, dst_pad.y_nm);
         if let Some(pb_hit) = tap_hit_pad {
@@ -214,6 +236,21 @@ pub(crate) fn path_to_geometry_ex(
     }
 
     Some((merge_collinear_segments(segs), vias))
+}
+
+/// Dogbone and stub of an access, ordered from the pad outwards.
+fn access_segs(access: &AccessPort) -> impl DoubleEndedIterator<Item = &SegmentIR> {
+    access.geom.segs.iter().chain(&access.stub)
+}
+
+fn reversed(s: &SegmentIR) -> SegmentIR {
+    SegmentIR {
+        ax_nm: s.bx_nm,
+        ay_nm: s.by_nm,
+        bx_nm: s.ax_nm,
+        by_nm: s.ay_nm,
+        ..s.clone()
+    }
 }
 
 pub(crate) fn merge_collinear_segments(segs: Vec<SegmentIR>) -> Vec<SegmentIR> {

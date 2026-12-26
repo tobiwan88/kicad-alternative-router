@@ -2,6 +2,8 @@ use crate::post::is_dogbone_ok;
 use crate::search::net_crosstalk_weight;
 use crate::search::octile_heuristic;
 use crate::search::reconstruct_path;
+use crate::search::seeding;
+use crate::search::seeding::Seeder;
 use crate::search::DIRS_8;
 use crate::search::TURN_PENALTY;
 use crate::types::AStarScratch;
@@ -30,6 +32,7 @@ pub(crate) fn astar_pathfinder(
     smd_via_pen: u32,
     enable_crosstalk_halo: bool,
 ) -> Option<Vec<(usize, usize, usize)>> {
+    scratch.goal_extra.clear();
     let starts = &tap_ports[task.src_pad_id];
     if starts.is_empty() {
         return None;
@@ -44,23 +47,31 @@ pub(crate) fn astar_pathfinder(
     let has_inner_planes =
         grid.layers >= 4 && board.dominant_inner_plane_net.iter().any(|o| o.is_some());
     let xtalk_weight = net_crosstalk_weight(board, task, constraints);
-    let (target_x, target_y) = match task.goal {
-        TaskGoal::Pad(dst_id) => {
-            let goals = &tap_ports[dst_id];
-            if goals.is_empty() {
-                return None;
-            }
-            for gp in goals {
-                scratch.goal_stamp[grid.cell_idx(gp.gx, gp.gy, gp.layer)] = ggen;
-            }
-            let p = &board.pads[dst_id];
-            grid.nm_to_cell_clamped(p.x_nm, p.y_nm)
-        }
-        TaskGoal::PlaneDrop { .. } => {
-            let p = &board.pads[task.src_pad_id];
-            grid.nm_to_cell_clamped(p.x_nm, p.y_nm)
-        }
+    let net_c = if constraints.active {
+        constraints.for_net(task.net_id)
+    } else {
+        None
     };
+    let vias_allowed = net_c.and_then(|nc| nc.max_vias) != Some(0);
+    let seeder = Seeder {
+        board,
+        grid,
+        task,
+        ports: tap_ports,
+        constraints,
+        pres_fac,
+        force_layer: None,
+        vias_allowed,
+    };
+    if matches!(task.goal, TaskGoal::Pad(dst) if tap_ports[dst].is_empty()) {
+        return None;
+    }
+    let free = |p: &TapPort| seeding::column_is_unoccupied(grid, p);
+    if let Some(path) = seeder.plane_drop(scratch, free) {
+        return Some(seeder.splice(path));
+    }
+    seeder.stamp_port_goals(scratch, ggen);
+    let (target_x, target_y) = seeder.target();
 
     let gx0 = (((task.bbox_nm.0.saturating_sub(bbox_slack_nm) - grid.origin_x_nm) / grid.pitch_nm)
         .max(0)) as usize;
@@ -78,18 +89,12 @@ pub(crate) fn astar_pathfinder(
     let pad_owner = &grid.profile_pad_owner[pi];
     let via_owner = &grid.profile_via_owner[pi];
 
-    let net_c = if constraints.active {
-        constraints.for_net(task.net_id)
-    } else {
-        None
-    };
     let eff_via_cost = net_c
         .map(|nc| {
             nc.via_cost_override
                 .unwrap_or_else(|| via_cost.saturating_mul(nc.via_cost_mult))
         })
         .unwrap_or(via_cost);
-    let max_vias_zero = net_c.and_then(|nc| nc.max_vias) == Some(0);
     let src_pad_ref = &board.pads[task.src_pad_id];
     let dst_pad_opt = match task.goal {
         TaskGoal::Pad(pid) => Some(&board.pads[pid]),
@@ -108,36 +113,7 @@ pub(crate) fn astar_pathfinder(
         };
         check_pad(src_pad_ref) || dst_pad_opt.is_some_and(check_pad)
     };
-    let any_allowed_start = starts
-        .iter()
-        .any(|sp| !constraints.active || constraints.is_layer_allowed(task.net_id, sp.layer));
-
-    for sp in starts {
-        if any_allowed_start
-            && constraints.active
-            && !constraints.is_layer_allowed(task.net_id, sp.layer)
-        {
-            continue;
-        }
-        let idx = grid.cell_idx(sp.gx, sp.gy, sp.layer);
-        let init_g = (sp.tap_dist_nm / (grid.pitch_nm / 10).max(1)) as u32;
-        if scratch.seen_gen[idx] != gen || init_g < scratch.g_score[idx] {
-            scratch.seen_gen[idx] = gen;
-            scratch.g_score[idx] = init_g;
-            scratch.parent[idx] = u32::MAX;
-            let h = if is_plane_drop {
-                0
-            } else {
-                octile_heuristic(sp.gx, sp.gy, target_x, target_y)
-            };
-            scratch.heap.push(HeapEntry {
-                f: init_g.saturating_add(h),
-                g: init_g,
-                idx,
-                dir: 255,
-            });
-        }
-    }
+    seeder.seed_ports(scratch, gen, None);
 
     let w = grid.width;
     let h_grid = grid.height;
@@ -179,10 +155,10 @@ pub(crate) fn astar_pathfinder(
                 && !grid.is_via_blocked(x, y)
                 && (via_owner[col] == 0 || via_owner[col] == task.net_id)
             {
-                return Some(reconstruct_path(cur.idx, w, h_grid, &scratch.parent));
+                return Some(seeder.splice(reconstruct_path(cur.idx, w, h_grid, &scratch.parent)));
             }
         } else if scratch.goal_stamp[cur.idx] == ggen {
-            return Some(reconstruct_path(cur.idx, w, h_grid, &scratch.parent));
+            return Some(seeder.splice(reconstruct_path(cur.idx, w, h_grid, &scratch.parent)));
         }
 
         for (dir_i, &(dx, dy, base_step)) in DIRS_8.iter().enumerate() {
@@ -274,7 +250,12 @@ pub(crate) fn astar_pathfinder(
                     _ => {}
                 }
             }
-            let ng = cur.g.saturating_add(step.max(1));
+            let extra = if is_goal_cell {
+                seeding::goal_extra(scratch, nidx)
+            } else {
+                0
+            };
+            let ng = cur.g.saturating_add(step.max(1)).saturating_add(extra);
             if scratch.seen_gen[nidx] != gen || ng < scratch.g_score[nidx] {
                 scratch.seen_gen[nidx] = gen;
                 scratch.g_score[nidx] = ng;
@@ -293,7 +274,7 @@ pub(crate) fn astar_pathfinder(
             }
         }
 
-        if !max_vias_zero
+        if vias_allowed
             && !grid.is_via_blocked(x, y)
             && (via_owner[col] == 0 || via_owner[col] == task.net_id)
         {
@@ -346,7 +327,12 @@ pub(crate) fn astar_pathfinder(
                 if !is_goal_cell && (grid.is_blocked(x, y, nl) || (po != 0 && po != task.net_id)) {
                     continue;
                 }
-                let ng = cur.g.saturating_add(v_step.max(1));
+                let extra = if is_goal_cell {
+                    seeding::goal_extra(scratch, nidx)
+                } else {
+                    0
+                };
+                let ng = cur.g.saturating_add(v_step.max(1)).saturating_add(extra);
                 if scratch.seen_gen[nidx] != gen || ng < scratch.g_score[nidx] {
                     scratch.seen_gen[nidx] = gen;
                     scratch.g_score[nidx] = ng;
