@@ -128,3 +128,32 @@ In `w72m` (frozen release binary SHA-256 `22cdeff2713ff3203ac561c336462045c13c5e
 All five runs had `crossing_zero_blockers = 0`, `deadline = 0` and zero DRC errors or drill overlaps. On `split_m1_fast`, `check_net_copper.py` reported `changes: {}` versus `split-ctrl1` (`missing_reference_copper: ["DQS_P", "TDQS_N"]`, exit 2 because `split_m1_fast` leaves both unrouted; second-refill DRC differed only in 3 pad-vs-track representative labels at identical coordinates). On `metal_assisted_dogbone`, `dogbone-soft1` matched all 10 second-refill open endpoints (`+0 -0`), passed `check_net_copper.py` on `CLK_P`, `CLK_N`, `DQS_P`, `DQS_N`, `TDQS_P` and `TDQS_N` with `protected_changes: []` and `missing_reference_copper: []`, and changed only `CA3` (`-0.18587 mm`), `CA5` (`+0.942133 mm`) and `RESET_N` (`-0.103099 mm`, back to `9.358721 mm`). `auto-soft1` ran 4 portfolio arms, selected `metal_assisted_dogbone`, matched `dogbone-soft1` metrics and copper multiset (`changes: {}`, exit 0; second-refill DRC differed in 1 GND label at `(151.923, 98.699)` / `(153.173, 98.699)` due to segment ordering).
 
 Keep `--p6-window-soft-cross` opt-in. It cut `crossing_over_budget` sharply on both arms (`11 -> 5` / `102 -> 37` segs on `split_m1_fast`, `5 -> 3` / `38 -> 17` segs on `metal_assisted_dogbone`) and unlocked crossing attempts (`0 -> 5` and `4 -> 7`), but every crossing attempt still failed inside `reroute_blocker` (`ripup_failed = 5` and `7`, with `drc_conflict` rising `3 -> 14` and `19 -> 36`). The next step instruments `reroute_blocker` to isolate why those displaced-segment reroutes fail.
+
+## Wave 7.2 — rip-up diagnostics and opt-in same-net chain coalescing
+
+In `w72n` (binary SHA-256 `4c704363c267d3067495cf78315342311b3230836799825870188bf25e2f1d69`), zero-behavior-change diagnostics (`ripup_multi_seg_same_net`, `ripup_shared_vertex`, `ripup_endpoint_blocked`, `ripup_snap_blocked`, `ripup_metal_drc`, `ripup_metal_no_path`, `ripup_cpu_drc`, `ripup_cpu_no_path`) matched `w72m` identically on both arms and isolated the failure mechanism:
+
+| Run | `crossing_attempted` | `multi_seg_same_net` | `shared_vertex` | `endpoint_blocked` | `snap_blocked` | `metal_drc` / `no_path` | `cpu_drc` / `no_path` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| split-soft1 | 5 | 5 | 5 | 5 | 0 | 12 / 2 | 0 / 5 |
+| dogbone-soft1 | 7 | 7 | 12 | 7 | 0 | 28 / 0 | 5 / 2 |
+
+On all 12 crossing attempts across both arms, `ripup_multi_seg_same_net` and `ripup_endpoint_blocked` matched `crossing_attempted` (`5/5` and `7/7`). Note that `ripup_metal_drc` counts per rejected Metal batch candidate (up to 4 per span), whereas `ripup_cpu_drc` and `ripup_*_no_path` count at most once per `reroute_blocker` call, and a Metal `Err` also leaves `metal_had_path = false`. `ripup_shared_vertex` counts same-net segment pairs sharing `(x, y)` within `1_000` nm.
+
+The opt-in `--p6-window-merge-chains` switch (`window_opt/chain.rs`) coalesces removed same-net segments across pure degree-2 interior vertices (matching net, layer and width; no surviving segment, via or pad attached within `1_000` nm) into outer-endpoint spans before rerouting. All diagnostics above remain always-on.
+
+In `w72o` (frozen release binary SHA-256 `38457894915bbc526c66439095a91b8a5a0c93cbfdbb3fec2f0dc4e109487b1a`), all runs kept `--p6-window-pin-vias --p6-window-guard-pairs --p6-window-soft-cross`, `--allow-drc-fail` and a second KiCad refill DRC:
+
+| Run | Arm | Opens | Errors / Overlaps | Vias | Wire mm | `wo` accepted / attempted | `wo` ms | `chains_merged` | `endpoint_blocked` | `metal_drc` / `cpu_drc` | `metal_no_path` / `cpu_no_path` | `accepted_nets` |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| split-ctrl1..3 | split_m1_fast | 12 | 0 / 0 | 280 | 899.523 | 0 / 11 | 919.03 / 944.49 / 948.55 | 0 | 5 | 12 / 0 | 2 / 5 | 0 |
+| split-merge1..3 | split_m1_fast | 11 | 0 / 0 | 283 | 912.882 | 1 / 11 | 925.91 / 933.40 / 957.49 | 6 | 0 | 0 / 0 | 4 / 4 | 3 |
+| dogbone-ctrl1 | metal_assisted_dogbone | 10 | 0 / 0 | 284 | 964.788 | 3 / 11 | 831.71 | 0 | 7 | 28 / 5 | 0 / 2 | 0 |
+| dogbone-merge1 | metal_assisted_dogbone | 10 | 0 / 0 | 283 | 963.366 | 3 / 11 | 916.64 | 11 | 0 | 0 / 0 | 5 / 5 | 1 |
+| auto-merge1 | metal_assisted_dogbone | 10 | 0 / 0 | 283 | 963.366 | 3 / 11 | 913.02 | 11 | 0 | 0 / 0 | 5 / 5 | 1 |
+
+`split-merge1..3` reported `912.882` mm in `stats.total_wirelength_mm` (`912.881` mm in `router_metrics.total_wirelength_mm`, `0.001` mm rounding). On `split_m1_fast`, three alternating serial pairs (`ctrl1/merge1`, `merge2/ctrl2`, `ctrl3/merge3`) reproduced `12 -> 11` opens and identical copper multisets (`changes: {}` across repeats) with `deadline = 0`, closing `DQ1` (`Pad 192 [DQ1] of J1` <-> `Pad C9 [DQ1] of U1`, `12.968009 mm`, `3` vias). Dropping `ripup_endpoint_blocked` to `0` once chains merged confirms the blocked endpoints in `w72n` were the shared interior vertices. `drc_conflict` dropped `14 -> 2` and `ripup_failed` dropped `5 -> 4`. Second-refill DRC showed zero newly open signal nets (only same-coordinate GND track-vs-pad representative labels at `(143.423, 98.699)` / `(145.173, 98.699)` and `(151.923, 98.699)` / `(153.173, 98.699)`). `check_net_copper.py` showed changes confined to `DQ1`, `CA3` (`+0.094689 mm`, `4` vias), `CA5` (`+0.200866 mm`, `3` vias) and `CA7` (`+0.094689 mm`, `3` vias), with `protected_changes: []` (`missing_reference_copper: ["DQS_P", "TDQS_N"]`, exit 2).
+
+On `metal_assisted_dogbone`, `ripup_endpoint_blocked`, `ripup_metal_drc` and `ripup_cpu_drc` all dropped to `0` (`drc_conflict: 36 -> 3`, `ripup_failed: 7 -> 5`), but net opens stayed at `10` (`-1` via, `-1.422 mm` wire). `check_net_copper.py` (`protected_changes: []`, `missing_reference_copper: []`, exit 0) and second-refill DRC revealed a same-arm swap: closing `CA8` (`20.740949 mm`, `5` vias, displacing `CA2` by `0.000000 mm`, `4 -> 2` segs) coincided with `CA6` staying open (`22.162512 mm`, `6` vias -> `0`) and `crossing_over_budget` rising `3 -> 8` (`17 -> 46` segs); JSON reports do not log per-window net names to prove window ordering directly. `auto-merge1` matched `dogbone-merge1` metrics, DRC endpoints (`+0 -0`) and copper multiset (`changes: {}`).
+
+Keep `--p6-window-merge-chains` opt-in. Remaining failures inside `reroute_blocker` are purely `ripup_metal_no_path` / `ripup_cpu_no_path` (`4` on `split_m1_fast`, `5` on `metal_assisted_dogbone`). The next step investigates those remaining unreachable outer-endpoint reroutes and the `CA6 <-> CA8` window ordering interaction.

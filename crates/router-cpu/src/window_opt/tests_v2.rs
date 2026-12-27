@@ -51,6 +51,7 @@ fn context<'a>(
         alternate_bend: false,
         window_pin_vias: false,
         window_soft_cross: false,
+        window_merge_chains: false,
         window_v2: Some(cache),
         allow_via_in_pad: false,
         t0: Instant::now(),

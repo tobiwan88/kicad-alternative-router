@@ -112,6 +112,7 @@ pub(super) fn reroute_blocker(
     }
     let (gx_a, gy_a) = grid.nm_to_cell_clamped(orig.ax_nm, orig.ay_nm);
     let (gx_b, gy_b) = grid.nm_to_cell_clamped(orig.bx_nm, orig.by_nm);
+    super::chain::record_ripup_diag(txn.query(), grid, orig, (gx_a, gy_a), (gx_b, gy_b), stats);
     let start = (gx_a, gy_a, orig.layer_idx);
     let goal = (gx_b, gy_b, orig.layer_idx);
     let (xlo, xhi) = (orig.ax_nm.min(orig.bx_nm), orig.ax_nm.max(orig.bx_nm));
@@ -161,6 +162,7 @@ pub(super) fn reroute_blocker(
         let tm = Instant::now();
         let res = metal.solve_local_window_batch(board, grid, &batch, 48);
         stats.metal_ms += tm.elapsed().as_secs_f64() * 1_000.0;
+        let mut metal_had_path = false;
         if let Ok(results) = res {
             for result in &results {
                 if deadline_passed(t0, max_elapsed_ms) {
@@ -168,6 +170,7 @@ pub(super) fn reroute_blocker(
                     return false;
                 }
                 let Some(path) = &result.path else { continue };
+                metal_had_path = true;
                 let Some((r_segs, r_vias)) = bridge_geometry(board, grid, orig, path) else {
                     stats.rejects.conversion_failed += 1;
                     continue;
@@ -175,7 +178,17 @@ pub(super) fn reroute_blocker(
                 if commit_reroute(&ctx, txn, orig, stats, &r_segs, &r_vias) {
                     return true;
                 }
+                *stats
+                    .shove_diagnostics
+                    .entry("ripup_metal_drc".into())
+                    .or_default() += 1;
             }
+        }
+        if !metal_had_path {
+            *stats
+                .shove_diagnostics
+                .entry("ripup_metal_no_path".into())
+                .or_default() += 1;
         }
     }
     if deadline_passed(t0, max_elapsed_ms) {
@@ -193,8 +206,22 @@ pub(super) fn reroute_blocker(
         allow_via_in_pad,
     );
     match cpu {
-        Some((s, v)) => commit_reroute(&ctx, txn, orig, stats, &s, &v),
+        Some((s, v)) => {
+            if commit_reroute(&ctx, txn, orig, stats, &s, &v) {
+                true
+            } else {
+                *stats
+                    .shove_diagnostics
+                    .entry("ripup_cpu_drc".into())
+                    .or_default() += 1;
+                false
+            }
+        }
         None => {
+            *stats
+                .shove_diagnostics
+                .entry("ripup_cpu_no_path".into())
+                .or_default() += 1;
             stats.rejects.no_path += 1;
             false
         }

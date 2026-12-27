@@ -195,8 +195,22 @@ impl Crossing<'_> {
                 txn.add_via(v.clone());
             }
         }
+        super::chain::record_shared_vertex_diag(&removed, stats);
+        let spans = if ctx.window_merge_chains {
+            let (merged_spans, merged_count) =
+                super::chain::coalesce_removed_chains(board, txn.query(), &removed);
+            if merged_count > 0 {
+                *stats
+                    .shove_diagnostics
+                    .entry("ripup_chains_merged".into())
+                    .or_default() += merged_count;
+            }
+            merged_spans
+        } else {
+            removed
+        };
         let mut ok = true;
-        for (i, orig) in removed.iter().enumerate() {
+        for (i, orig) in spans.iter().enumerate() {
             if deadline_passed(t0, max_elapsed_ms) {
                 stats.rejects.deadline += 1;
                 ok = false;

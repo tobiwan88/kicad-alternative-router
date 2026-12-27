@@ -85,6 +85,7 @@ fn crossing_diagnostics_separate_zero_blockers_from_over_budget() {
         alternate_bend: false,
         window_pin_vias: false,
         window_soft_cross: false,
+        window_merge_chains: false,
         window_v2: Some(&cache),
         t0: Instant::now(),
         max_elapsed_ms: 10_000,

@@ -70,6 +70,9 @@ pub struct Phase6Args {
     /// Penalize movable foreign copper in the V2 soft window search instead of ignoring it.
     #[arg(long = "p6-window-soft-cross", conflicts_with = "off")]
     pub window_soft_cross: bool,
+    /// Coalesce removed same-net crossing chains across free interior vertices before rerouting.
+    #[arg(long = "p6-window-merge-chains", conflicts_with = "off")]
+    pub window_merge_chains: bool,
     #[arg(
         long = "p6-grid-snap",
         default_value_t = true,
@@ -192,6 +195,7 @@ impl From<&Phase6Args> for Phase6Config {
             window_pin_vias: args.window_pin_vias,
             window_guard_pairs: args.window_guard_pairs,
             window_soft_cross: args.window_soft_cross,
+            window_merge_chains: args.window_merge_chains,
             row_jogs: args.rows && args.row_jogs,
             grid_snap: args.grid_snap,
             soft_probe: args.soft_probe,
@@ -320,10 +324,16 @@ mod tests {
         let baseline = config(&["prog"]);
         assert!(!baseline.alternate_bend && !baseline.window_pin_vias);
         assert!(!baseline.window_guard_pairs && !baseline.window_soft_cross);
+        assert!(!baseline.window_merge_chains);
         let guard = config(&["prog", "--p6-window-guard-pairs"]);
         assert!(guard.window_guard_pairs && !guard.window_pin_vias && !guard.window_soft_cross);
+        assert!(!guard.window_merge_chains);
         let soft = config(&["prog", "--p6-window-soft-cross"]);
         assert!(soft.window_soft_cross && !soft.window_pin_vias && !soft.window_guard_pairs);
+        assert!(!soft.window_merge_chains);
+        let merge = config(&["prog", "--p6-window-merge-chains"]);
+        assert!(merge.window_merge_chains && !merge.window_soft_cross);
+        assert!(TestCli::try_parse_from(["prog", "--p6-window-merge-chains", "--p6-off"]).is_err());
         assert!(TestCli::try_parse_from(["prog", "--p6-window-soft-cross", "--p6-off"]).is_err());
         let pin = config(&["prog", "--p6-window-pin-vias"]);
         assert!(pin.window_pin_vias && !pin.alternate_bend);

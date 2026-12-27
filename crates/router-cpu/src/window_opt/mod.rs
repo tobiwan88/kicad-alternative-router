@@ -1,5 +1,6 @@
 mod bridge;
 pub(crate) mod candidates;
+mod chain;
 mod crossing;
 #[cfg(test)]
 mod fixtures;
@@ -34,6 +35,7 @@ pub struct WindowOptConfig {
     pub window_pin_vias: bool,
     pub window_guard_pairs: bool,
     pub window_soft_cross: bool,
+    pub window_merge_chains: bool,
     pub window_v2: bool,
 }
 
@@ -47,6 +49,7 @@ impl Default for WindowOptConfig {
             window_pin_vias: false,
             window_guard_pairs: false,
             window_soft_cross: false,
+            window_merge_chains: false,
             window_v2: false,
         }
     }
@@ -139,6 +142,7 @@ pub(crate) struct WindowCtx<'a> {
     pub alternate_bend: bool,
     pub window_pin_vias: bool,
     pub window_soft_cross: bool,
+    pub window_merge_chains: bool,
     pub window_v2: Option<&'a oracle::WindowOracle>,
     pub t0: Instant,
     pub max_elapsed_ms: u64,
@@ -189,6 +193,7 @@ pub(crate) fn run_window_optimizer(
         alternate_bend: config.alternate_bend,
         window_pin_vias: config.window_pin_vias,
         window_soft_cross: config.window_soft_cross,
+        window_merge_chains: config.window_merge_chains,
         window_v2: cache.as_ref(),
         t0: start,
         max_elapsed_ms: config.max_elapsed_ms,
