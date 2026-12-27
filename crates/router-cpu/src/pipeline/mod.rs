@@ -48,6 +48,7 @@ pub(crate) fn route_single_arm(
     let t_arm_start = Instant::now();
     let mut drc = DrcEngine::new(board);
     let mut main_scratch = AStarScratch::new(grid.total_cells(), grid.width * grid.height);
+    main_scratch.exact_stamps = cfg.phase6.exact_stamps;
     let mut halo_sc = HaloStampScratch::new(grid.total_cells(), grid.width * grid.height);
 
     let via_cost = if board.num_layers() == 2 {

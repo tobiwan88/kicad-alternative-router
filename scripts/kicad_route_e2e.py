@@ -69,6 +69,7 @@ def board_stats(board):
 if cmd == "prepare":
     in_pcb, prep_pcb, out_dsn, out_meta, strip_mode = sys.argv[3:8]
     b = pcbnew.LoadBoard(in_pcb)
+    bio.remove_route_teardrops(b, strip_mode)
     meta = bio.extract_board_meta(pcbnew, b, in_pcb, strip_mode)
     with open(out_meta, "w", encoding="utf-8") as f:
         json.dump(meta, f)

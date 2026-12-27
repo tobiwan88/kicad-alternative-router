@@ -290,6 +290,7 @@ fn rejection_telemetry_counts_attempts_and_deadline_skips() {
     fence(&mut drc1);
     let tap_ports = build_tap_ports(&board, &grid, &mut drc1);
     let cfg = WindowOptConfig {
+        exact_stamps: false,
         max_windows: 4,
         max_elapsed_ms: 60_000,
         allow_via_in_pad: false,
@@ -321,6 +322,7 @@ fn rejection_telemetry_counts_attempts_and_deadline_skips() {
     fence(&mut drc2);
     let tap2 = build_tap_ports(&board, &grid, &mut drc2);
     let cfg0 = WindowOptConfig {
+        exact_stamps: false,
         max_windows: 4,
         max_elapsed_ms: 0,
         allow_via_in_pad: false,

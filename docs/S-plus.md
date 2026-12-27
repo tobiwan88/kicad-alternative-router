@@ -62,3 +62,7 @@ HAN RS485 returned 0 opens / 11 errors for Wave 6D and 1 / 10 for Freerouting on
 - Every change runs Rust format, Clippy, workspace tests and both Python suites in CI.
 - Weekly on the local M4, use the [two paired commands](wave6d-research.md#paired-controls) with unique run IDs. Run `python3 benchmarks/check_controls.py benchmarks/runs/<run-id>` on each. Exit 2 means incomplete evidence, 1 means a per-run regression, 0 means no detected count regression. Review runtime and via/wire costs separately. Keep the existing failing thermal control visible.
 - Before a routing promotion, compare to the last accepted binary as well as flags off. Require a second reviewer, three repetitions, original rule sidecars, and the complete 13+3 stress report. Before release, evaluate the frozen blind set once and retain every failure. A used holdout becomes a regression case for the next cycle.
+
+## Clearance and import follow-up
+
+[Wave 7.3](../benchmarks/reports/wave73.md) isolated a stale generated zone causing an SES via net change. Rebuild stale prepared boards and DSNs together before measuring either router. The exact-stamp option reduces total opens on three controls but adds opens on other nets. Keep it experimental. Next compare a single fixed strategy, preserve connected pads on CA4 and the power board, then repeat the portfolio gate. No speed claim on these incomplete routes.

@@ -127,6 +127,18 @@ fn flags_off_parity_dense() {
     );
 }
 
+#[test]
+fn exact_stamps_parity_dense() {
+    check_parity(
+        dense_parity_board(),
+        Phase6Config {
+            exact_stamps: true,
+            ..Phase6Config::off()
+        },
+        (83, 19, 0x9792_de52_021f_4c8d, 0x0192_bcc1_e728_dcb8),
+    );
+}
+
 fn check_parity(board: BoardIR, phase6: Phase6Config, expected: (usize, usize, u64, u64)) {
     let cfg = RouterConfig {
         threads: 1,

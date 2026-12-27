@@ -466,6 +466,15 @@ class BenchRunsTest(unittest.TestCase):
         self.assertEqual(loaded, str((ROOT / "scripts" / "kicad_board_io.py").resolve()))
         self.assertNotEqual(loaded, str(decoy_dir / "kicad_board_io.py"))
 
+    def test_stale_prepared_input_cannot_be_substituted(self):
+        argv = ["run_external_benchmark.py", "--only", "olimex_esp32_poe_m2",
+                "--run-id", "stale", "--router-bin", str(self.fake_bin), "--reuse-prepared"]
+        with mock.patch.object(reb, "RUNS_ROOT", self.td / "runs"), \
+             mock.patch.object(reb, "fetch_and_prepare", side_effect=reb.PreparedInputError("stale")), \
+             mock.patch.object(sys, "argv", argv):
+            with self.assertRaisesRegex(reb.PreparedInputError, "stale"):
+                reb.main()
+
     def test_mock_cli_run_leaves_corpus_untouched(self):
         spec = next(s for s in reb.BOARD_SPECS if s["name"] == "olimex_esp32_poe_m2")
         corpus_board = self.td / "external_corpus" / spec["name"]

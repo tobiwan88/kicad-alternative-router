@@ -173,6 +173,18 @@ def parse_stackup_sexpr(pcb_path: str | Path | None) -> list[dict[str, Any]]:
     return layers
 
 
+def remove_route_teardrops(board: Any, strip_mode: str) -> int:
+    """Discard generated copper from a replaced route before DSN export or SES import."""
+    if strip_mode != "all":
+        return 0
+    # A stale teardrop can reassign an imported via to the zone's net.
+    obsolete = [zone for zone in board.Zones()
+                if zone.IsTeardropArea() and not zone.GetIsRuleArea() and not zone.IsLocked()]
+    for zone in obsolete:
+        board.Delete(zone)
+    return len(obsolete)
+
+
 def resolve_strip_mode(
     incremental: bool = False,
     keep_locked: bool = False,

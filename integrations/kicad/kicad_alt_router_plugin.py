@@ -297,6 +297,7 @@ def route_pcbnew_board(board: Any, options: dict[str, Any] | None = None) -> dic
         # Save live board snapshot to temp file so live `board` is NEVER mutated on failure.
         pcbnew.SaveBoard(str(snapshot_pcb), board)
         work_board = pcbnew.LoadBoard(str(snapshot_pcb))
+        _bio.remove_route_teardrops(work_board, strip_mode)
         meta = _bio_extract_board_meta(work_board, board_file or snapshot_pcb, strip_mode)
         meta_path.write_text(json.dumps(meta), encoding="utf-8")
 
@@ -356,6 +357,7 @@ def route_pcbnew_board(board: Any, options: dict[str, Any] | None = None) -> dic
                 t.SetLocked(False)
 
         # Router + staging import succeeded: now apply to live `board`!
+        _bio.remove_route_teardrops(board, strip_mode)
         if strip_mode != "keep":
             for t in list(board.GetTracks()):
                 if strip_mode == "unlocked" and t.IsLocked():

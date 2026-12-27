@@ -32,6 +32,7 @@ def main():
         for filename in ("unrouted.kicad_pcb", "unrouted.dsn"):
             if not (folder / filename).is_file():
                 parser.error(f"Missing {folder / filename}")
+        bench.validate_prepared(folder / "unrouted.kicad_pcb", bench.KICAD_PYTHON)
     hashes = {name: bench_runs.hash_unrouted_files(p) for name, p in sources.items()}
     ctx = bench_runs.open_run(args.run_id, args.router_bin, (), False,
                               input_hashes=hashes, require_router_bin=True)

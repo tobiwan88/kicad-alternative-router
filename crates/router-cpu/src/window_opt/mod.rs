@@ -28,6 +28,7 @@ use std::time::Instant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowOptConfig {
+    pub exact_stamps: bool,
     pub max_windows: usize,
     pub max_elapsed_ms: u64,
     pub allow_via_in_pad: bool,
@@ -42,6 +43,7 @@ pub struct WindowOptConfig {
 impl Default for WindowOptConfig {
     fn default() -> Self {
         Self {
+            exact_stamps: false,
             max_windows: 12,
             max_elapsed_ms: 1800,
             allow_via_in_pad: false,
@@ -180,6 +182,7 @@ pub(crate) fn run_window_optimizer(
     let hot = discover_hot_windows(board, grid, drc, focus_windows, ranker);
     let mut best = before;
     let mut scratch = AStarScratch::new(grid.total_cells(), grid.width * grid.height);
+    scratch.exact_stamps = config.exact_stamps;
     let mut metal_backend = metal_backend;
     let cache = config
         .window_v2

@@ -368,7 +368,11 @@ pub(super) fn run_pass2(
     mut schedule: Option<&mut Schedule>,
     params: &Pass2Params,
 ) -> (Vec<usize>, bool) {
-    let shrink_nm = ctx.grid.pitch_nm / 3;
+    let shrink_nm = if ctx.cfg.phase6.exact_stamps {
+        0
+    } else {
+        ctx.grid.pitch_nm / 3
+    };
     let probe = ProbeParams {
         plane_mult: params.plane_mult,
         slack_nm: if params.round >= 6 {

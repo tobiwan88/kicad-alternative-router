@@ -46,6 +46,7 @@ _BENCH_DIR = Path(__file__).resolve().parent
 if str(_BENCH_DIR) not in sys.path:
     sys.path.insert(0, str(_BENCH_DIR))
 
+from prepared import PreparedInputError, validate_prepared  # noqa: E402
 import bench_runs  # noqa: E402
 from bench_runs import (  # noqa: E402
     compute_new_error_instances_by_type,
@@ -265,6 +266,8 @@ FALLBACK_SPECS: list[dict[str, Any]] = [
 PCBNEW_HELPER = r'''
 import json, sys
 import pcbnew
+sys.path.insert(0, sys.argv.pop())
+from kicad_board_io import remove_route_teardrops
 
 cmd = sys.argv[1]
 
@@ -304,6 +307,7 @@ elif cmd == "prepare":
     orig_pcb, unrouted_pcb, unrouted_dsn = sys.argv[2:5]
     b = pcbnew.LoadBoard(orig_pcb)
     summary = extract_summary(b)
+    remove_route_teardrops(b, "all")
     for t in list(b.GetTracks()):
         b.Delete(t)
     pcbnew.SaveBoard(unrouted_pcb, b)
@@ -314,6 +318,7 @@ elif cmd == "prepare":
 elif cmd == "import_ses":
     unrouted_pcb, ses_path, out_pcb = sys.argv[2:5]
     b = pcbnew.LoadBoard(unrouted_pcb)
+    remove_route_teardrops(b, "all")
     ok = pcbnew.ImportSpecctraSES(b, ses_path)
     if not ok:
         raise RuntimeError(f"ImportSpecctraSES failed for {ses_path}")
@@ -347,7 +352,7 @@ def run_pcbnew(args: list[str]) -> dict[str, Any]:
     env = os.environ.copy()
     env["WXSUPPRESS_SIZER_FLAGS_CHECK"] = "1"
     proc = subprocess.run(
-        [str(KICAD_PYTHON), "-c", PCBNEW_HELPER, *args],
+        [str(KICAD_PYTHON), "-c", PCBNEW_HELPER, *args, str(ROOT / "scripts")],
         capture_output=True,
         text=True,
         env=env,
@@ -432,6 +437,7 @@ def fetch_and_prepare(spec: dict[str, Any], reuse_prepared: bool = False) -> dic
     unrouted_dsn = bdir / "unrouted.dsn"
 
     if (local or reuse_prepared) and unrouted_pcb.exists() and unrouted_dsn.exists():
+        validate_prepared(unrouted_pcb, KICAD_PYTHON)
         summary: dict[str, Any] = {
             "layers": 0, "width_mm": 0, "height_mm": 0, "pads": 0,
             "routable_nets": 0, "airwires": 0, "zones": 0,
@@ -1122,6 +1128,8 @@ def main() -> int:
         print(f"[prepare] {spec['name']} ({spec['repo']}@{spec['sha']}, {spec['license']})...", flush=True)
         try:
             entry = fetch_and_prepare(spec, reuse_prepared=args.reuse_prepared)
+        except PreparedInputError:
+            raise
         except Exception as exc:
             print(f"  FAIL {spec['name']}: {exc}", flush=True)
             substitutions.append({"failed": spec["name"], "reason": str(exc)[:300]})
@@ -1152,6 +1160,8 @@ def main() -> int:
             print(f"[fallback prepare] {fb['name']}...", flush=True)
             try:
                 entry = fetch_and_prepare(fb, reuse_prepared=args.reuse_prepared)
+            except PreparedInputError:
+                raise
             except Exception as exc:
                 print(f"  FAIL fallback {fb['name']}: {exc}", flush=True)
                 continue

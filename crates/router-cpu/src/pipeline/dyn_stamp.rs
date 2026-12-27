@@ -4,8 +4,72 @@ use crate::types::RouteTask;
 use crate::types::TaskGoal;
 use drc_check::DrcEngine;
 use grid_core::geom::dist_pt_seg;
-use grid_core::BoardIR;
-use grid_core::RoutingGrid;
+use grid_core::{BoardIR, RoutingGrid, SegmentIR, ViaIR};
+
+pub(crate) fn seg_clearance_radii(
+    board: &BoardIR,
+    task: &RouteTask,
+    seg: &SegmentIR,
+    shrink_nm: i64,
+    exact: bool,
+) -> (i64, i64) {
+    let hw = task.width_nm / 2;
+    let vr = task.via_dia_nm / 2;
+    let dr = task.via_drill_nm / 2;
+    let seg_hw = seg.width_nm / 2;
+    let clr = board.pair_clearance_nm(task.net_id, seg.net_id);
+    let rw = (seg_hw + hw + clr - shrink_nm).max(0);
+    if !exact {
+        return (
+            rw,
+            (seg_hw + vr + clr.max(board.rules.min_hole_clearance_nm) - shrink_nm).max(0),
+        );
+    }
+    let hclr = board
+        .hole_clearance_for_net(task.net_id)
+        .max(board.hole_clearance_for_net(seg.net_id));
+    let rv_hole = if dr > 0 { seg_hw + dr + hclr } else { 0 };
+    let rv = ((seg_hw + vr + clr).max(rv_hole) - shrink_nm).max(0);
+    (rw, rv)
+}
+
+pub(crate) fn via_clearance_radii(
+    board: &BoardIR,
+    task: &RouteTask,
+    v: &ViaIR,
+    shrink_nm: i64,
+    exact: bool,
+) -> (i64, i64) {
+    let hw = task.width_nm / 2;
+    let vr = task.via_dia_nm / 2;
+    let dr = task.via_drill_nm / 2;
+    let o_vr = v.diameter_nm / 2;
+    let o_dr = v.drill_nm / 2;
+    let clr = board.pair_clearance_nm(task.net_id, v.net_id);
+    if !exact {
+        let hole = board.rules.min_hole_clearance_nm;
+        let rw = (o_vr + hw + clr.max(hole) - shrink_nm).max(0);
+        let rv = ((o_vr + vr + clr)
+            .max(o_dr + dr + board.rules.min_hole_to_hole_nm)
+            .max(o_dr + vr + hole)
+            - shrink_nm)
+            .max(0);
+        return (rw, rv);
+    }
+    let hclr = board
+        .hole_clearance_for_net(task.net_id)
+        .max(board.hole_clearance_for_net(v.net_id));
+    let rw_hole = if o_dr > 0 { hw + o_dr + hclr } else { 0 };
+    let rw = ((hw + o_vr + clr).max(rw_hole) - shrink_nm).max(0);
+    let rv_h2h = if dr > 0 && o_dr > 0 {
+        dr + o_dr + board.rules.min_hole_to_hole_nm
+    } else {
+        0
+    };
+    let rv_hole = dr.max(o_dr) + vr.max(o_vr) + hclr;
+    let rv = ((vr + o_vr + clr).max(rv_h2h).max(rv_hole) - shrink_nm).max(0);
+    (rw, rv)
+}
 
 /// Same slack schedule as `ripup::route_task_drc_clean_seeded`.
 pub(crate) fn slack_for(task: &RouteTask, round: usize) -> i64 {
@@ -81,9 +145,6 @@ pub(crate) fn stamp_committed_into_dyn_roi(
 ) {
     let dgen = scratch.next_dyn_gen();
     let (wx0, wy0, wx1, wy1) = roi_window(grid, task, round, extra_cells);
-    let hw = task.width_nm / 2;
-    let vr = task.via_dia_nm / 2;
-    let dr = task.via_drill_nm / 2;
     let stamp = |(ax, ay, bx, by, layer, rw, rv): (i64, i64, i64, i64, Option<usize>, i64, i64),
                  sc: &mut AStarScratch| {
         let r_max = rw.max(rv);
@@ -119,10 +180,7 @@ pub(crate) fn stamp_committed_into_dyn_roi(
         if seg.net_id == task.net_id {
             continue;
         }
-        let clr = board.pair_clearance_nm(task.net_id, seg.net_id);
-        let rw = (seg.width_nm / 2 + hw + clr - shrink_nm).max(0);
-        let rv =
-            (seg.width_nm / 2 + vr + clr.max(board.rules.min_hole_clearance_nm) - shrink_nm).max(0);
+        let (rw, rv) = seg_clearance_radii(board, task, seg, shrink_nm, scratch.exact_stamps);
         stamp(
             (
                 seg.ax_nm,
@@ -140,14 +198,7 @@ pub(crate) fn stamp_committed_into_dyn_roi(
         if v.net_id == task.net_id {
             continue;
         }
-        let clr = board.pair_clearance_nm(task.net_id, v.net_id);
-        let rw = (v.diameter_nm / 2 + hw + clr.max(board.rules.min_hole_clearance_nm) - shrink_nm)
-            .max(0);
-        let rv = ((v.diameter_nm / 2 + vr + clr)
-            .max(v.drill_nm / 2 + dr + board.rules.min_hole_to_hole_nm)
-            .max(v.drill_nm / 2 + vr + board.rules.min_hole_clearance_nm)
-            - shrink_nm)
-            .max(0);
+        let (rw, rv) = via_clearance_radii(board, task, v, shrink_nm, scratch.exact_stamps);
         stamp((v.x_nm, v.y_nm, v.x_nm, v.y_nm, None, rw, rv), scratch);
     }
 }
@@ -274,5 +325,134 @@ mod tests {
         assert_eq!(roi_path, full, "ROI stamp yields identical A* path");
         assert!(full_out, "outside copper stamped by full stamping");
         assert!(!roi_out, "outside copper skipped by ROI stamping");
+    }
+
+    #[test]
+    fn clearance_radii_match_drc_without_hole_copper_bloat() {
+        let dsn = r#"
+        (pcb p0_clr
+          (resolution um 10)
+          (structure
+            (layer F.Cu (type signal))
+            (layer B.Cu (type signal))
+            (boundary (path pcb 0 0 0 100000 0 100000 -100000 0 -100000 0 0))
+            (rule (width 120) (clearance 100))
+          )
+          (library
+            (image P (pin P1 1 0 0))
+            (padstack P1 (shape (circle F.Cu 400)))
+            (padstack V1 (shape (circle F.Cu 450)) (shape (circle B.Cu 450)) (hole 150))
+          )
+          (placement
+            (component P (place A1 10000 -50000 front 0))
+            (component P (place A2 90000 -50000 front 0))
+          )
+          (network
+            (net SIG_A (pins A1-1 A2-1))
+            (net SIG_B (pins))
+          )
+        )
+        "#;
+        let parsed = dsn_ses_io::parse_dsn(dsn).expect("valid DSN");
+        let mut board = BoardIR::from_dsn_with_wiring(&parsed, None, None, true);
+        board.rules.min_clearance_nm = 100_000;
+        board.rules.min_hole_clearance_nm = 200_000;
+        board.rules.min_hole_to_hole_nm = 200_000;
+        let grid = RoutingGrid::build(&board, 100_000);
+        let task = RouteTask {
+            id: 0,
+            net_id: 1,
+            class_id: 0,
+            width_nm: 120_000,
+            via_dia_nm: 450_000,
+            via_drill_nm: 150_000,
+            via_def_idx: 0,
+            src_pad_id: 0,
+            goal: TaskGoal::Pad(1),
+            est_dist_nm: 8_000_000,
+            bbox_nm: (0, 0, 10_000_000, 10_000_000),
+        };
+        let fseg = SegmentIR {
+            net_id: 2,
+            layer_idx: 0,
+            width_nm: 120_000,
+            ax_nm: 5_000_000,
+            ay_nm: 5_000_000,
+            bx_nm: 5_000_000,
+            by_nm: 5_500_000,
+        };
+        let fvia = ViaIR {
+            net_id: 2,
+            x_nm: 5_000_000,
+            y_nm: 5_000_000,
+            diameter_nm: 450_000,
+            drill_nm: 150_000,
+            top_layer: 0,
+            bottom_layer: 1,
+            via_def_idx: 0,
+        };
+        assert_eq!(
+            seg_clearance_radii(&board, &task, &fseg, 0, true),
+            (220_000, 385_000)
+        );
+        assert_eq!(
+            via_clearance_radii(&board, &task, &fvia, 0, true),
+            (385_000, 550_000)
+        );
+
+        let mut asym_task = task.clone();
+        asym_task.via_dia_nm = 600_000;
+        asym_task.via_drill_nm = 500_000;
+        let small_fvia = ViaIR {
+            diameter_nm: 400_000,
+            drill_nm: 150_000,
+            ..fvia.clone()
+        };
+        // Matches `drc-check` `find_via_conflict` (`dr.max(o_dr) + vr.max(o_vr) + hclr`).
+        assert_eq!(
+            via_clearance_radii(&board, &asym_task, &small_fvia, 0, true),
+            (360_000, 750_000)
+        );
+
+        let mut drc = DrcEngine::new(&board);
+        drc.add_via(fvia.clone());
+        let probe_seg = SegmentIR {
+            net_id: 1,
+            layer_idx: 0,
+            width_nm: 120_000,
+            ax_nm: 5_400_000,
+            ay_nm: 5_000_000,
+            bx_nm: 5_400_000,
+            by_nm: 5_000_000,
+        };
+        assert!(drc.is_segment_legal(&probe_seg, None));
+        let mut sc = AStarScratch::new(grid.total_cells(), grid.width * grid.height);
+        let (gx, gy) = grid.nm_to_cell_clamped(5_400_000, 5_000_000);
+        assert_eq!(grid.cell_to_nm(gx, gy), (5_400_000, 5_000_000));
+        for exact in [false, true] {
+            sc.exact_stamps = exact;
+            stamp_committed_into_dyn(&grid, &board, &drc, &task, &mut sc, 0);
+            assert_eq!(sc.dyn_stamp[grid.cell_idx(gx, gy, 0)] == sc.dyn_gen, !exact);
+            stamp_committed_into_dyn_roi(&grid, &board, &drc, &task, &mut sc, 0, 0, &[]);
+            assert_eq!(sc.dyn_stamp[grid.cell_idx(gx, gy, 0)] == sc.dyn_gen, !exact);
+        }
+        let legal_via = ViaIR {
+            net_id: 1,
+            x_nm: 5_750_000,
+            y_nm: 5_000_000,
+            diameter_nm: 600_000,
+            drill_nm: 500_000,
+            top_layer: 0,
+            bottom_layer: 1,
+            via_def_idx: 0,
+        };
+        let mut asym_drc = DrcEngine::new(&board);
+        asym_drc.add_via(small_fvia);
+        assert!(asym_drc.is_via_legal(&legal_via, None));
+        let illegal_via = ViaIR {
+            x_nm: 5_700_000,
+            ..legal_via
+        };
+        assert!(!asym_drc.is_via_legal(&illegal_via, None));
     }
 }

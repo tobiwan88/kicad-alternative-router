@@ -1,5 +1,6 @@
 type RoutedGeometry = (Vec<SegmentIR>, Vec<ViaIR>, crate::types::GridPath);
 
+use super::dyn_stamp::{seg_clearance_radii, via_clearance_radii};
 use crate::escape::SiteShield;
 use crate::geometry::path_to_geometry_ex;
 use crate::search::{astar_shielded, HardBlockedOpts};
@@ -20,9 +21,6 @@ pub(crate) fn stamp_committed_into_dyn(
     shrink_nm: i64,
 ) {
     let dgen = scratch.next_dyn_gen();
-    let hw = task.width_nm / 2;
-    let vr = task.via_dia_nm / 2;
-    let dr = task.via_drill_nm / 2;
     let pitch = grid.pitch_nm;
     let w = grid.width;
     let h = grid.height;
@@ -31,10 +29,8 @@ pub(crate) fn stamp_committed_into_dyn(
         if seg.net_id == task.net_id {
             continue;
         }
-        let clr = board.pair_clearance_nm(task.net_id, seg.net_id);
-        let r_wire = (seg.width_nm / 2 + hw + clr - shrink_nm).max(0);
-        let r_via =
-            (seg.width_nm / 2 + vr + clr.max(board.rules.min_hole_clearance_nm) - shrink_nm).max(0);
+        let (r_wire, r_via) =
+            seg_clearance_radii(board, task, seg, shrink_nm, scratch.exact_stamps);
         let r_max = r_wire.max(r_via);
         let gx0 = (((seg.ax_nm.min(seg.bx_nm) - r_max - grid.origin_x_nm) / pitch).max(0)) as usize;
         let gy0 = (((seg.ay_nm.min(seg.by_nm) - r_max - grid.origin_y_nm) / pitch).max(0)) as usize;
@@ -66,15 +62,7 @@ pub(crate) fn stamp_committed_into_dyn(
         if v.net_id == task.net_id {
             continue;
         }
-        let clr = board.pair_clearance_nm(task.net_id, v.net_id);
-        let r_wire = (v.diameter_nm / 2 + hw + clr.max(board.rules.min_hole_clearance_nm)
-            - shrink_nm)
-            .max(0);
-        let r_via = ((v.diameter_nm / 2 + vr + clr)
-            .max(v.drill_nm / 2 + dr + board.rules.min_hole_to_hole_nm)
-            .max(v.drill_nm / 2 + vr + board.rules.min_hole_clearance_nm)
-            - shrink_nm)
-            .max(0);
+        let (r_wire, r_via) = via_clearance_radii(board, task, v, shrink_nm, scratch.exact_stamps);
         let r_max = r_wire.max(r_via);
         let gx0 = (((v.x_nm - r_max - grid.origin_x_nm) / pitch).max(0)) as usize;
         let gy0 = (((v.y_nm - r_max - grid.origin_y_nm) / pitch).max(0)) as usize;

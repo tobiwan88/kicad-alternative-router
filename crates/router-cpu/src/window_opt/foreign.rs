@@ -258,6 +258,9 @@ pub(crate) fn local_endpoint_reroute(
     let bgen = scratch.next_ban_gen();
     let (gx_a, gy_a) = grid.nm_to_cell_clamped(orig.ax_nm, orig.ay_nm);
     let (gx_b, gy_b) = grid.nm_to_cell_clamped(orig.bx_nm, orig.by_nm);
+    if scratch.exact_stamps {
+        scratch.dyn_stamp[grid.cell_idx(gx_a, gy_a, orig.layer_idx)] = 0;
+    }
     let saved_goals = std::mem::take(&mut scratch.steiner_goals);
     scratch.steiner_goals = vec![grid.cell_idx(gx_b, gy_b, orig.layer_idx)];
     let extra = TapPort::plain(gx_a, gy_a, orig.layer_idx, 0);

@@ -122,3 +122,35 @@ fn merge_chains_closes_corner_crossing_and_preserves_partition() {
         );
     }
 }
+
+#[test]
+fn local_endpoint_reroute_unblocks_snapped_start_cell() {
+    let (board, grid, mut constraints) = corner_board();
+    constraints.net_constraints[0].allowed_layer_mask = 0b11;
+    let mut drc = DrcEngine::new(&board);
+    let blocker = seg(2, (1_000_000, 5_400_000), (3_000_000, 5_400_000));
+    drc.add_segment(blocker);
+    let orig = seg(1, (2_000_000, 4_900_000), (6_000_000, 5_000_000));
+    assert!(drc.is_segment_legal(&orig, None));
+    let mut scratch = AStarScratch::new(grid.total_cells(), grid.width * grid.height);
+    scratch.exact_stamps = true;
+    let empty_ports: Vec<Vec<crate::types::TapPort>> = vec![Vec::new(); board.pads.len()];
+    let res = foreign::local_endpoint_reroute(
+        &board,
+        &grid,
+        &drc,
+        &orig,
+        &empty_ports,
+        &constraints,
+        &mut scratch,
+        false,
+    );
+    let (segs, vias) = res.expect("snapped start cell must be unblocked for local reroute");
+    assert!(!segs.is_empty());
+    for s in &segs {
+        assert!(drc.is_segment_legal(s, None), "illegal segment: {s:?}");
+    }
+    for v in &vias {
+        assert!(drc.is_via_legal(v, None), "illegal via: {v:?}");
+    }
+}

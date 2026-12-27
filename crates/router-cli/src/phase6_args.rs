@@ -45,6 +45,9 @@ pub struct Phase6Args {
         default_missing_value = "true"
     )]
     pub roi_stamp: bool,
+    /// Use separate copper/drill radii, full repair margins and endpoint start release.
+    #[arg(long = "p6-exact-stamps", conflicts_with = "off")]
+    pub exact_stamps: bool,
     #[arg(long = "p6-fixed-rounds")]
     pub fixed_rounds: Option<usize>,
     #[arg(
@@ -189,6 +192,7 @@ impl From<&Phase6Args> for Phase6Config {
             reserve_cost: args.reserve_cost,
             access_evict: args.evict,
             roi_stamp: args.roi_stamp,
+            exact_stamps: args.exact_stamps,
             fixed_rounds: args.fixed_rounds,
             rows: args.rows,
             alternate_bend: args.alternate_bend,
@@ -317,6 +321,14 @@ mod tests {
             Some(13)
         );
         assert!(TestCli::try_parse_from(["prog", "--no-island-stitching", "--p6-off"]).is_err());
+    }
+
+    #[test]
+    fn exact_stamps_are_opt_in() {
+        assert!(!config(&["prog"]).exact_stamps);
+        assert!(!config(&["prog", "--p6-off"]).exact_stamps);
+        assert!(config(&["prog", "--p6-exact-stamps"]).exact_stamps);
+        assert!(TestCli::try_parse_from(["prog", "--p6-off", "--p6-exact-stamps"]).is_err());
     }
 
     #[test]

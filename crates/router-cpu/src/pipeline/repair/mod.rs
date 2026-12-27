@@ -183,7 +183,11 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
             2
         };
         let cur_smd_pen = smd_pen_for_round(cfg.allow_via_in_pad, round);
-        let margin_shrink_nm = if round >= 4 { ctx.grid.pitch_nm / 3 } else { 0 };
+        let margin_shrink_nm = if round >= 4 && !cfg.phase6.exact_stamps {
+            ctx.grid.pitch_nm / 3
+        } else {
+            0
+        };
         let attempted = if fair || cfg.phase6.access_evict {
             current_pending.clone()
         } else {

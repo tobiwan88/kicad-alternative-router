@@ -23,6 +23,11 @@ import time
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .prepared import validate_prepared
+else:
+    from prepared import validate_prepared
+
 ROOT = Path(__file__).resolve().parent.parent
 KICAD_CLI = Path("/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli")
 KICAD_PYTHON = Path(
@@ -70,6 +75,8 @@ BOARD_SOURCES: dict[str, dict[str, Any]] = {
 PCBNEW_HELPER = r'''
 import json, math, os, sys
 import pcbnew
+sys.path.insert(0, sys.argv.pop())
+from kicad_board_io import remove_route_teardrops
 
 cmd = sys.argv[1]
 
@@ -367,11 +374,12 @@ elif cmd == "prepare_board":
     orig_pcb, unrouted_pcb, unrouted_dsn, meta_json = sys.argv[2:6]
     b = pcbnew.LoadBoard(orig_pcb)
     orig_stats = extract_stats(b)
+    remove_route_teardrops(b, "all")
     meta = extract_meta(b)
     meta["orig_stats"] = orig_stats
     with open(meta_json, "w") as f:
         json.dump(meta, f, indent=2)
-    # Remove ONLY tracks and vias; keep footprints, pads, outline, keepouts, zones.
+    # Preserve footprints, pads, outlines, keepouts and user zones.
     for t in list(b.GetTracks()):
         b.Delete(t)
     pcbnew.SaveBoard(unrouted_pcb, b)
@@ -383,6 +391,7 @@ elif cmd == "prepare_board":
 elif cmd == "import_ses":
     unrouted_pcb, ses_path, out_pcb, stats_json = sys.argv[2:6]
     b = pcbnew.LoadBoard(unrouted_pcb)
+    remove_route_teardrops(b, "all")
     ok = pcbnew.ImportSpecctraSES(b, ses_path)
     if not ok:
         raise RuntimeError(f"ImportSpecctraSES failed for {ses_path}")
@@ -401,7 +410,7 @@ def run_pcbnew(args: list[str]) -> str:
     env = os.environ.copy()
     env["WXSUPPRESS_SIZER_FLAGS_CHECK"] = "1"
     proc = subprocess.run(
-        [str(KICAD_PYTHON), "-c", PCBNEW_HELPER, *args],
+        [str(KICAD_PYTHON), "-c", PCBNEW_HELPER, *args, str(ROOT / "scripts")],
         capture_output=True,
         text=True,
         env=env,
@@ -618,6 +627,8 @@ def cmd_eval(args: argparse.Namespace) -> None:
 
     for name in boards:
         bdir = BOARD_SOURCES[name]["dir"]
+        prepared = bdir / "unrouted.kicad_pcb"
+        validate_prepared(prepared, KICAD_PYTHON)
         run_dir = RUNS_DIR / args.router / name
         if run_dir.exists():
             shutil.rmtree(run_dir)
