@@ -86,3 +86,7 @@ The [DDR5 bridge probe](../benchmarks/reports/wave74.md#wave-74c--ddr5-j1195-gro
 ### Wave 7.4d follow-up
 
 The [bridge retry](../benchmarks/reports/wave74.md#wave-74d--transactional-bridge-retry) now closes J1.195 in the wrapper. Keep this explicit and opt-in. For J1.184, first search nearby feasible drop locations with clearance checks across all layers. Account for DQ5 and CA13 simultaneously. Compare against the accepted J1.195 board and preserve all previous pad groups and protected signal geometry.
+
+### Wave 7.4e follow-up
+
+The [same-side via shift](../benchmarks/reports/wave74.md#wave-74e--close-the-remaining-ground-connection) connected all DDR5 GND pads under explicit selectors. Next isolate one remaining signal path on the eight-open result. Preserve all prior pad groups, measure changes on both members of any affected pair, and validate on other strategies before promoting any default. Automatic target selection and timing validation remain open.

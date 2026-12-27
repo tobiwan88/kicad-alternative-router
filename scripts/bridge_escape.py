@@ -31,7 +31,7 @@ def xy(v):
     return v.x, v.y
 
 
-def bridge(api, board, signal, layer):
+def bridge(api, board, signal, layer, via_count=2):
     tracks = [t for t in board.GetTracks() if t.GetNetCode() == signal.GetNetCode()]
     current = xy(signal.GetPosition())
     chain, vias = [], []
@@ -44,7 +44,7 @@ def bridge(api, board, signal, layer):
             via = at[0]
             if not (via.IsOnLayer(api.F_Cu) and via.IsOnLayer(api.B_Cu)):
                 raise ValueError("Expected through via")
-            if len(vias) == 2:
+            if len(vias) == via_count:
                 return chain, vias, current
             if via.IsLocked() or len(adjacent) != 2:
                 raise ValueError("Locked or branched bridge")
@@ -68,15 +68,29 @@ def bridge(api, board, signal, layer):
     raise ValueError("Bridge too long")
 
 
+def connect(api, board, width, pad, side, points):
+    for a, b in zip(points, points[1:]):
+        track = api.PCB_TRACK(board)
+        track.SetLayer(side)
+        track.SetWidth(width)
+        track.SetStart(api.VECTOR2I(*a))
+        track.SetEnd(api.VECTOR2I(*b))
+        track.SetNet(pad.GetNet())
+        board.Add(track)
+
+
 def apply_bypass(api, board, target, signal):
     if any(p.GetAttribute() != api.PAD_ATTRIB_SMD for p in (target, signal)):
         raise ValueError("Expected SMD pads")
-    front, back = api.F_Cu, api.B_Cu
-    sides = [list(p.GetLayerSet().CuStack()) for p in (target, signal)]
-    if sides not in ([[front], [back]], [[back], [front]]):
-        raise ValueError("Expected opposite SMD pads")
     if min(target.GetNetCode(), signal.GetNetCode()) <= 0 or target.GetNetCode() == signal.GetNetCode():
         raise ValueError("Expected distinct assigned nets")
+    front, back = api.F_Cu, api.B_Cu
+    sides = [list(p.GetLayerSet().CuStack()) for p in (target, signal)]
+    if sides[0] == sides[1] and sides[0] in ([front], [back]):
+        from via_shift import shift_escape
+        return shift_escape(api, board, target, signal, sides[0][0])
+    if sides not in ([[front], [back]], [[back], [front]]):
+        raise ValueError("Expected opposite SMD pads")
     chain, vias, anchor = bridge(api, board, signal, sides[1][0])
     width = chain[0].GetWidth()
     radius = vias[0].GetWidth(sides[1][0]) // 2
@@ -90,15 +104,5 @@ def apply_bypass(api, board, target, signal):
     vias[0].SetPosition(api.VECTOR2I(*drop))
     vias[0].SetNet(target.GetNet())
 
-    def connect(pad, side, points):
-        for a, b in zip(points, points[1:]):
-            track = api.PCB_TRACK(board)
-            track.SetLayer(side)
-            track.SetWidth(width)
-            track.SetStart(api.VECTOR2I(*a))
-            track.SetEnd(api.VECTOR2I(*b))
-            track.SetNet(pad.GetNet())
-            board.Add(track)
-
-    connect(target, sides[0][0], [xy(target.GetPosition()), drop])
-    connect(signal, sides[1][0], path)
+    connect(api, board, width, target, sides[0][0], [xy(target.GetPosition()), drop])
+    connect(api, board, width, signal, sides[1][0], path)

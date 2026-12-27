@@ -284,10 +284,10 @@ def _accept_bridge(before, after, data):
                 and _accept_feedback(before, after))
 
 
-def _local_retry(source, target, before, signal=None):
+def _local_retry(source, target, before, signal=None, index=0):
     mode = "bridge" if signal else "center"
-    candidate = source.with_name("local_retry.kicad_pcb")
-    info = source.with_name("local_retry.json")
+    candidate = source.with_name(f"local_retry_{index}.kicad_pcb")
+    info = source.with_name(f"local_retry_{index}.json")
     report = dict(mode=mode, target=target, accepted=False)
     if signal:
         report["signal"] = signal
@@ -325,6 +325,23 @@ def _local_retry(source, target, before, signal=None):
     report["reason"] = ("Edited net still open" if not signal and report["remaining_net_opens"]
                         else "Target clearance or regression check failed")
     return report, None
+
+
+def _repair_sequence(source, stats, drc, requests):
+    records = []
+    for index, (target, signal) in enumerate(requests):
+        report, selected = _local_retry(source, target, drc, signal, index)
+        records.append(report)
+        if selected:
+            source, stats, drc = selected
+        if drc["clean_pass"]:
+            break
+    if len(records) == 1:
+        return records[0], source, stats, drc
+    summary = dict(mode="bridge", steps=records, accepted=any(r["accepted"] for r in records))
+    if summary["accepted"]:
+        summary.update(router_metrics_scope="before_bridge", constraint_report_scope="before_bridge")
+    return summary, source, stats, drc
 
 
 def _focus_from_drc(drc_res: dict[str, Any]) -> list[dict[str, Any]]:
@@ -462,8 +479,8 @@ def main() -> int:
     ap.add_argument("--no-window-opt", action="store_true", help="Disable exact-oracle Metal window optimization")
     ap.add_argument("--focus-windows", type=Path, default=None, help="JSON focus windows for window optimization")
     retry = ap.add_mutually_exclusive_group()
-    retry.add_argument("--bridge-retry", nargs=2, metavar=("TARGET", "SIGNAL"),
-                       help="Try a local plane drop around a signal bridge (two REF.PAD selectors)")
+    retry.add_argument("--bridge-retry", action="append", nargs=2, metavar=("TARGET", "SIGNAL"),
+                       help="Try a local plane drop around a signal bridge (two REF.PAD selectors, repeatable)")
     retry.add_argument("--thermal-center-retry", metavar="REF.PAD",
                        help="Try a centered SMD escape on one starved pad after full routing")
     retry.add_argument("--thermal-access-retry", action="store_true",
@@ -476,9 +493,11 @@ def main() -> int:
         help="Export compiled constraints.v1 rules as KiCad 10 .kicad_dru",
     )
     args = ap.parse_args()
-    selectors = args.bridge_retry or ([] if args.thermal_center_retry is None else [args.thermal_center_retry])
+    selectors = [pad for pair in args.bridge_retry or [] for pad in pair]
+    if args.thermal_center_retry is not None:
+        selectors.append(args.thermal_center_retry)
     if selectors and (
-        any(not re.fullmatch(r".+\..+", pad) for pad in selectors) or len(set(selectors)) != len(selectors)
+        any(not re.fullmatch(r".+\..+", pad) for pad in selectors) or any(a == b for a, b in args.bridge_retry or [])
         or args.no_drc or args.no_refill_zones
         or args.incremental or args.keep_locked or args.constraints or args.auto_diff_pairs
         or args.diff_pair or args.length_match or args.impedance or args.export_trace
@@ -729,10 +748,8 @@ def main() -> int:
                 if (rrep.get("constraint_report") or {}).get("active") is not False or strip_mode != "all":
                     retry_report = dict(mode="bridge" if args.bridge_retry else "center", accepted=False, reason="Active or unknown constraints or preserved copper")
                 else:
-                    retry_report, selected = _local_retry(tmp_out_pcb, selectors[0], drc_res,
-                                                          selectors[1] if args.bridge_retry else None)
-                    if selected:
-                        tmp_out_pcb, stats, drc_res = selected
+                    retry_report, tmp_out_pcb, stats, drc_res = _repair_sequence(
+                        tmp_out_pcb, stats, drc_res, args.bridge_retry or [(args.thermal_center_retry, None)])
             disable_access = args.thermal_access_retry and thermal
             focus = []
             if args.drc_feedback_pass and (thermal or drc_res["unconnected_count"] > 0):

@@ -61,3 +61,16 @@ W74d used the W73e DDR5 input with `--portfolio 1 --router-arg=--policy-arm=spli
 Every saved output had zero KiCad violations and overlapping drills. No clean pass. On every accepted run only GND merged pad groups across 224 nets. Locked tracks and vias and foreign-net track/via inventory are guarded. The check does not compare filled zone polygons or validate DDR timing. No speed claim, as local checks add latency and tests overlapped part of the series.
 
 The negative control rejected the CA13 transition to In2.Cu. Its proposed ground via also conflicts with DQ5 on B.Cu, about 0.299 mm from the trace centerline against a minimum 0.385 mm. Supporting another layer transition alone cannot resolve this case.
+
+## Wave 7.4e — close the remaining ground connection
+
+On the W74d J1.195 output, a 25 µm grid scan from J1.184 found no reachable free via location in the sampled rear-side corridor. The scan used track capsules and pad bounding boxes and is not a continuous infeasibility proof. Removing DQ5 from the scan exposed a candidate site. The same-side retry now moves the first DQ5 through via 0.700 mm inward and uses its former position for GND. It computes a short octilinear approach relative to the pad row and neighboring via. It currently handles horizontal rows only. KiCad checks the saved board after each attempt.
+
+Repeat the W74d fixed-strategy command with `--bridge-retry J1.195 J1.196 --bridge-retry J1.184 J1.180`. Three fresh serial runs produced identical counts. The selectors are explicit and this is not an automatic choice of repair targets. Each comparison against W74d repair1 preserved the previous pad groups on 224 nets. The new GND group contains all 113 pads. Only DQ5 and GND tracks/vias changed. CA13 and DQ2 stayed unchanged.
+
+| Selected output | Opens | Vias | Planar mm | DQ5 mm |
+|---|---:|---:|---:|---:|
+| J1.195 only | 9 | 283 | 930.506 | 13.670684 |
+| Both ground pads | 8 | 284 | 933.290 | 14.080734 |
+
+A negative control using J1.185 as the second signal rejected the unsupported CA13 transition and kept the J1.195 result unchanged. A fifth run then retried J1.184 with J1.180 after that rejection and produced the same eight-open result. Independent refills found zero violations and no drill overlaps. The remaining opens are CA6, DQ1, DQ3, DQ4, DQ7, DQS_P, OTD_CA_A and TDQS_N. DQ5 timing is unknown. All runs still fail clean pass.
