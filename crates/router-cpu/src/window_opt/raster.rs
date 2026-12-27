@@ -130,7 +130,7 @@ pub(super) fn raster(
         let p = (v.x_nm, v.y_nm);
         paint(
             v.net_id,
-            id < drc.fixed_via_count,
+            ctx.window_pin_vias || id < drc.fixed_via_count,
             p,
             p,
             v.top_layer.min(v.bottom_layer)

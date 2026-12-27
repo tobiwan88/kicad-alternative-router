@@ -150,6 +150,8 @@ fn t49_crossing_falls_back_to_segment_reroute() {
         &ripup_constraints(&board, true),
         metal.as_mut(),
         &WindowOptConfig {
+            alternate_bend: false,
+            window_pin_vias: false,
             window_v2: true,
             ..Default::default()
         },

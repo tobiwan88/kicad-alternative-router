@@ -68,3 +68,11 @@ The w72d replay counted actual conflicting via sites within the winning arm's cr
 | Rows disabled | 23 | 54 | 5 |
 
 Each replay reproduced the corresponding initial counts with zero DRC errors and overlaps. Before moving a via, isolate candidates with one movable blocker and no fixed conflicts. Verify every attached segment and the prior pad partition on both nets.
+
+## Wave 7.2 follow-up — what a blocked candidate means
+
+Window V2 already attempts a transactional shove before passing a blocked path to the crossing repair. A failed shove rolls back. The new `window_opt_shove_diagnostics` separates two views. The `failed_*` entries give the final reason returned by the shove attempt. The via categories classify remaining direct conflicts at the later crossing step. Never sum across these views. A single unprotected via in the raster can still have fixed attached traces. The external harness retains these diagnostics and the distinct-site count.
+
+In w72e on the assigned DDR5 testbed, 45 of 52 via-blocked paths encountered multiple vias. Seven encountered one unprotected foreign via and additional traces. None encountered only one via. The default reported 44 displacement failures, five budget failures and three fixed failures. With `--p6-alternate-bend` the respective counts were 37, five and ten. Both runs ended at 12 opens, zero errors and overlaps, 280 vias and 899.523 mm. The alternative tries the axial leg first only after all original via sites fail locally. It shares the query budget and does not backtrack a later cascade failure. It passed a synthetic repair and rollback test but showed no board-level benefit here.
+
+In w72f, `--p6-window-pin-vias` retained foreign via obstacles during the soft CPU and Metal raster search. Same-net drill bans can still be released and subsequent shoves can move vias. The exact crossing check still reported 33 paths with multiple via conflicts and ten with one via plus tracks. The paired control repeated the 45/7 split. A second KiCad refill on all four layouts confirmed the same twelve opens by net as the assigned reference. Neither change is promoted. The next diagnostic should distinguish a conflict on a grid path from a conflict added during endpoint splicing or path conversion. Compare each path before and after those operations with the same live DRC snapshot.

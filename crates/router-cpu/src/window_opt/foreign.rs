@@ -344,6 +344,8 @@ pub(crate) fn try_foreign_reroute(
         allow_via_in_pad,
         t0,
         max_elapsed_ms,
+        alternate_bend: false,
+        window_pin_vias: false,
         window_v2: None,
     };
     try_foreign_reroute_stats(ctx, drc, hot, scratch, best_score, &mut stats)

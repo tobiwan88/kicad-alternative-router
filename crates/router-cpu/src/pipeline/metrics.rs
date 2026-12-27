@@ -60,6 +60,7 @@ pub(crate) struct WindowOptOut {
     pub(crate) windows_tried: usize,
     pub(crate) window_opt_attempted: usize,
     pub(crate) accepted: usize,
+    pub(crate) shove_diagnostics: BTreeMap<String, usize>,
     pub(crate) unique_blocking_vias: usize,
     pub(crate) rejects: BTreeMap<String, usize>,
     pub(crate) ms: f64,
@@ -104,6 +105,7 @@ pub(crate) fn run_window_opt(args: WindowOptArgs<'_, '_>) -> WindowOptOut {
             windows_tried: 0,
             window_opt_attempted: 0,
             accepted: 0,
+            shove_diagnostics: BTreeMap::new(),
             unique_blocking_vias: 0,
             rejects: BTreeMap::new(),
             ms: 0.0,
@@ -113,6 +115,8 @@ pub(crate) fn run_window_opt(args: WindowOptArgs<'_, '_>) -> WindowOptOut {
     }
     let t_wo = Instant::now();
     let wo_config = crate::window_opt::WindowOptConfig {
+        alternate_bend: cfg.phase6.alternate_bend,
+        window_pin_vias: cfg.phase6.window_pin_vias,
         window_v2: cfg.phase6.window_v2,
         max_windows: if task_count >= 400 { 24 } else { 12 },
         max_elapsed_ms: if task_count >= 400 { 5000 } else { 1800 },
@@ -135,6 +139,7 @@ pub(crate) fn run_window_opt(args: WindowOptArgs<'_, '_>) -> WindowOptOut {
         accepted: wo_stats.windows_accepted,
         unique_blocking_vias: wo_stats.unique_blocking_vias(),
         rejects: wo_stats.rejects.to_map(),
+        shove_diagnostics: wo_stats.shove_diagnostics,
         ms: t_wo.elapsed().as_secs_f64() * 1000.0,
         metal_batches: wo_stats.metal_batches,
         metal_ms: wo_stats.metal_ms,

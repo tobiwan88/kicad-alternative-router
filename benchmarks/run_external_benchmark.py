@@ -736,6 +736,8 @@ def run_metal_v4(
         "via_in_smd_pad_relocated": rm.get("via_in_smd_pad_relocated"),
         "stitch_vias_added": rm.get("stitch_vias_added"),
         "window_opt_rejects": rm.get("window_opt_rejects"),
+        "window_opt_unique_blocking_vias": rm.get("window_opt_unique_blocking_vias"),
+        "window_opt_shove_diagnostics": rm.get("window_opt_shove_diagnostics"),
         "window_opt_attempted": rm.get("window_opt_attempted"),
         "open_components_final": rm.get("open_components_final"),
         "phase6": rm.get("phase6"),

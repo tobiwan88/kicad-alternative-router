@@ -64,6 +64,7 @@ impl Crossing<'_> {
         }
         let (mut drc_conflict, mut via_conflict) = (false, false);
         let mut sids: Vec<usize> = Vec::new();
+        let mut via_ids = HashSet::new();
         let mut probe = |bs: Option<usize>,
                          bv: Option<usize>,
                          dc: &mut bool,
@@ -74,6 +75,7 @@ impl Crossing<'_> {
                 (None, None) => *dc = true,
                 (_, Some(id)) => {
                     *vc = true;
+                    via_ids.insert(id);
                     if let Some(Some(via)) = drc.vias.get(id) {
                         stats.blocking_sites.insert(via.into());
                     }
@@ -102,6 +104,24 @@ impl Crossing<'_> {
         }
         if via_conflict {
             stats.rejects.via_blocker += 1;
+            let key = if via_ids.len() > 1 {
+                "multiple_vias"
+            } else if via_ids.iter().any(|&id| {
+                id >= drc.fixed_via_count
+                    && drc.vias.get(id).and_then(Option::as_ref).is_some_and(|v| {
+                        v.net_id != 0 && v.net_id != hot.net_id && !protected.contains(&v.net_id)
+                    })
+            }) && !drc_conflict
+            {
+                if sids.is_empty() {
+                    "single_via_only"
+                } else {
+                    "single_via_and_tracks"
+                }
+            } else {
+                "single_via_excluded"
+            };
+            *stats.shove_diagnostics.entry(key.into()).or_default() += 1;
         }
         if drc_conflict || via_conflict {
             return false;

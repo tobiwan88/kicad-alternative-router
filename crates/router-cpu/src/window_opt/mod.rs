@@ -28,6 +28,8 @@ pub struct WindowOptConfig {
     pub max_windows: usize,
     pub max_elapsed_ms: u64,
     pub allow_via_in_pad: bool,
+    pub alternate_bend: bool,
+    pub window_pin_vias: bool,
     pub window_v2: bool,
 }
 
@@ -37,6 +39,8 @@ impl Default for WindowOptConfig {
             max_windows: 12,
             max_elapsed_ms: 1800,
             allow_via_in_pad: false,
+            alternate_bend: false,
+            window_pin_vias: false,
             window_v2: false,
         }
     }
@@ -101,6 +105,7 @@ impl From<&grid_core::ViaIR> for ViaSite {
 #[derive(Debug, Clone, Default)]
 pub struct WindowOptStats {
     blocking_sites: std::collections::BTreeSet<ViaSite>,
+    pub(crate) shove_diagnostics: std::collections::BTreeMap<String, usize>,
     pub windows_scanned: usize,
     pub windows_attempted: usize,
     pub windows_accepted: usize,
@@ -124,6 +129,8 @@ pub(crate) struct WindowCtx<'a> {
     pub tap_ports: &'a [Vec<TapPort>],
     pub constraints: &'a CompiledConstraints,
     pub allow_via_in_pad: bool,
+    pub alternate_bend: bool,
+    pub window_pin_vias: bool,
     pub window_v2: Option<&'a oracle::WindowOracle>,
     pub t0: Instant,
     pub max_elapsed_ms: u64,
@@ -168,6 +175,8 @@ pub(crate) fn run_window_optimizer(
         tap_ports,
         constraints,
         allow_via_in_pad: config.allow_via_in_pad,
+        alternate_bend: config.alternate_bend,
+        window_pin_vias: config.window_pin_vias,
         window_v2: cache.as_ref(),
         t0: start,
         max_elapsed_ms: config.max_elapsed_ms,

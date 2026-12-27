@@ -539,6 +539,8 @@ class BenchRunsTest(unittest.TestCase):
             out_pcb.write_text("routed", encoding="utf-8")
             rep.write_text(json.dumps({"route_wall_ms": 125.0, "router_metrics": {
                 "total_ms": 100.0, "total_tasks": 3, "unrouted_tasks": 1,
+                "window_opt_unique_blocking_vias": 3,
+                "window_opt_shove_diagnostics": {"multiple_vias": 1},
                 "window_opt_rejects": {"no_path": 2}, "window_opt_attempted": 3,
                 "open_components_final": 4, "phase6": {"access_pads": 9},
             }, "drc": {}, "board_io_path": "/repo/scripts/kicad_board_io.py"}), encoding="utf-8")
@@ -573,6 +575,8 @@ class BenchRunsTest(unittest.TestCase):
         self.assertEqual(metal["router_meta"]["phase6"], {"access_pads": 9})
         self.assertEqual(metal["router_meta"]["window_opt_attempted"], 3)
         self.assertEqual(metal["router_meta"]["window_opt_rejects"], {"no_path": 2})
+        self.assertEqual(metal["router_meta"]["window_opt_unique_blocking_vias"], 3)
+        self.assertEqual(metal["router_meta"]["window_opt_shove_diagnostics"], {"multiple_vias": 1})
         self.assertEqual(metal["router_meta"]["open_components_final"], 4)
         self.assertEqual(metal["router_meta"]["board_io_path"], "/repo/scripts/kicad_board_io.py")
 

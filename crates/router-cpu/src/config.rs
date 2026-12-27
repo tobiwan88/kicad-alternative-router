@@ -138,6 +138,8 @@ pub struct RouteMetrics {
     #[serde(default)]
     pub window_opt_rejects: std::collections::BTreeMap<String, usize>,
     #[serde(default)]
+    pub window_opt_shove_diagnostics: std::collections::BTreeMap<String, usize>,
+    #[serde(default)]
     pub window_opt_unique_blocking_vias: usize,
     pub window_opt_ms: f64,
     pub grid_ms: f64,

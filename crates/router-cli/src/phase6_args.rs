@@ -57,6 +57,13 @@ pub struct Phase6Args {
     pub rows: bool,
     #[arg(long = "p6-row-jogs", conflicts_with = "off")]
     pub row_jogs: bool,
+    /// Retry V2 via attachments with axial-first bends after local failure.
+    #[arg(long = "p6-alternate-bend", conflicts_with = "off")]
+    pub alternate_bend: bool,
+    /// Keep foreign vias blocked in the V2 soft raster. Same-net drill bans can
+    /// still be released and later shove operations can still move vias.
+    #[arg(long = "p6-window-pin-vias", conflicts_with = "off")]
+    pub window_pin_vias: bool,
     #[arg(
         long = "p6-grid-snap",
         default_value_t = true,
@@ -175,6 +182,8 @@ impl From<&Phase6Args> for Phase6Config {
             roi_stamp: args.roi_stamp,
             fixed_rounds: args.fixed_rounds,
             rows: args.rows,
+            alternate_bend: args.alternate_bend,
+            window_pin_vias: args.window_pin_vias,
             row_jogs: args.rows && args.row_jogs,
             grid_snap: args.grid_snap,
             soft_probe: args.soft_probe,
@@ -296,6 +305,16 @@ mod tests {
             Some(13)
         );
         assert!(TestCli::try_parse_from(["prog", "--no-island-stitching", "--p6-off"]).is_err());
+    }
+
+    #[test]
+    fn window_experiments_are_independent_and_opt_in() {
+        let baseline = config(&["prog"]);
+        assert!(!baseline.alternate_bend && !baseline.window_pin_vias);
+        let pin = config(&["prog", "--p6-window-pin-vias"]);
+        assert!(pin.window_pin_vias && !pin.alternate_bend);
+        let bend = config(&["prog", "--p6-alternate-bend"]);
+        assert!(!bend.window_pin_vias && bend.alternate_bend);
     }
 
     #[test]

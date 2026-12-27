@@ -355,9 +355,19 @@ impl super::v2::Window<'_> {
                 .map(Copper::Segment)
                 .chain(vias.iter().cloned().map(Copper::Via))
                 .collect();
-            if self.hot.kind != "open"
-                || try_shove(&mut txn, &env, &intruder, &ShoveLimits::default()).is_err()
-            {
+            if self.hot.kind != "open" {
+                return Candidate::Blocked;
+            }
+            let limits = ShoveLimits {
+                alternate_bend: ctx.alternate_bend,
+                ..Default::default()
+            };
+            if let Err(reason) = try_shove(&mut txn, &env, &intruder, &limits) {
+                *self
+                    .stats
+                    .shove_diagnostics
+                    .entry(format!("failed_{reason:?}"))
+                    .or_default() += 1;
                 return Candidate::Blocked;
             }
         }

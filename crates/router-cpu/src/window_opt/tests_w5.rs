@@ -287,6 +287,8 @@ fn rejection_telemetry_counts_attempts_and_deadline_skips() {
         max_windows: 4,
         max_elapsed_ms: 60_000,
         allow_via_in_pad: false,
+        alternate_bend: false,
+        window_pin_vias: false,
         window_v2: false,
     };
     let stats = run_window_optimizer(
@@ -313,6 +315,8 @@ fn rejection_telemetry_counts_attempts_and_deadline_skips() {
         max_windows: 4,
         max_elapsed_ms: 0,
         allow_via_in_pad: false,
+        alternate_bend: false,
+        window_pin_vias: false,
         window_v2: false,
     };
     let stats0 = run_window_optimizer(

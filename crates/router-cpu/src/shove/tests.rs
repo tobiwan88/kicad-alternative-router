@@ -325,3 +325,72 @@ fn zero_net_obstacle_is_fixed_not_panic() {
     );
     assert_eq!(before, format!("{:?}", t.query().segs));
 }
+
+#[test]
+fn alternate_bend_clears_parallel_intruder_without_losing_via_contacts() {
+    let b = fixture(true);
+    let c = CompiledConstraints::empty(&b);
+    let env = ShoveEnv {
+        board: &b,
+        constraints: &c,
+        protected_nets: &HashSet::new(),
+        allow_via_in_pad: false,
+    };
+    let mut d = DrcEngine::new(&b);
+    d.add_segment(seg(1, 0, 2, 5, 7, 5));
+    d.add_segment(seg(1, 1, 7, 5, 12, 5));
+    d.add_via(shared_via());
+    let before = NetPartition::of(&b, &d, 1, ContactMode::Exact);
+    let initial = format!("{:?} {:?}", d.segs, d.vias);
+    let intruder = [Copper::Segment(horizontal(2, 5_250_000))];
+    for (alternate_bend, max_queries) in [(false, 2000), (true, 2), (true, 2000)] {
+        let limits = ShoveLimits {
+            alternate_bend,
+            max_queries,
+            ..Default::default()
+        };
+        let mut t = DrcTxn::begin(&mut d);
+        let result = try_shove(&mut t, &env, &intruder, &limits);
+        if !alternate_bend || max_queries == 2 {
+            if alternate_bend {
+                assert_eq!(result.unwrap_err(), ShoveFail::Budget);
+            } else {
+                assert!(result.is_err());
+            }
+            let state = t.query();
+            assert_eq!(initial, format!("{:?} {:?}", state.segs, state.vias));
+        } else {
+            assert_eq!(result.unwrap().moved_vias, 1);
+            t.add_segment(horizontal(2, 5_250_000));
+            assert!(t.query().check_all().is_empty());
+            assert_eq!(
+                before,
+                NetPartition::of(&b, t.query(), 1, ContactMode::Exact)
+            );
+        }
+    }
+}
+
+#[test]
+fn axial_first_uses_only_nonempty_orthogonal_and_diagonal_legs() {
+    let b = board(1);
+    let v = shared_via();
+    for (x, y, n) in [(7, 8, 1), (4, 2, 1), (5, 9, 2), (12, 4, 2)] {
+        let s = seg(1, 0, 7, 5, x, y);
+        let path = via::follow(&b, &s, true, &v, true);
+        assert_eq!(path.len(), n);
+        let mut start = (v.x_nm, v.y_nm);
+        for (i, p) in path.iter().enumerate() {
+            assert_eq!(start, (p.ax_nm, p.ay_nm));
+            let (dx, dy) = ((p.bx_nm - p.ax_nm).abs(), (p.by_nm - p.ay_nm).abs());
+            assert!(dx + dy > 0);
+            if n == 2 && i == 0 {
+                assert_eq!(dx.min(dy), 0);
+            } else {
+                assert!(dx == dy || dx.min(dy) == 0);
+            }
+            start = (p.bx_nm, p.by_nm);
+        }
+        assert_eq!(start, (s.bx_nm, s.by_nm));
+    }
+}

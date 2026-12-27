@@ -12,6 +12,7 @@ use grid_core::{BoardIR, CompiledConstraints, NetId, SegmentIR, ViaIR};
 use std::collections::HashSet;
 
 pub(crate) struct ShoveLimits {
+    pub alternate_bend: bool,
     pub depth: u8,
     pub max_moved: u16,
     pub max_disp_nm: i64,
@@ -21,6 +22,7 @@ pub(crate) struct ShoveLimits {
 impl Default for ShoveLimits {
     fn default() -> Self {
         Self {
+            alternate_bend: false,
             depth: 3,
             max_moved: 12,
             max_disp_nm: 600_000,

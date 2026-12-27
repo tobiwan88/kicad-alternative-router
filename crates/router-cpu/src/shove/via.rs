@@ -74,7 +74,13 @@ pub(super) fn attached(
     Ok(ends)
 }
 
-pub(super) fn follow(b: &BoardIR, s: &SegmentIR, a: bool, v: &ViaIR) -> Vec<SegmentIR> {
+pub(super) fn follow(
+    b: &BoardIR,
+    s: &SegmentIR,
+    a: bool,
+    v: &ViaIR,
+    axial_first: bool,
+) -> Vec<SegmentIR> {
     let (mut x, mut y, ex, ey) = if a {
         (s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm)
     } else {
@@ -100,8 +106,13 @@ pub(super) fn follow(b: &BoardIR, s: &SegmentIR, a: bool, v: &ViaIR) -> Vec<Segm
     }
     let (dx, dy) = (x - v.x_nm, y - v.y_nm);
     let d = dx.abs().min(dy.abs());
-    let (mx, my) = (v.x_nm + d * dx.signum(), v.y_nm + d * dy.signum());
-    if d > 0 {
+    let (sx, sy) = (d * dx.signum(), d * dy.signum());
+    let (mx, my) = if axial_first {
+        (x - sx, y - sy)
+    } else {
+        (v.x_nm + sx, v.y_nm + sy)
+    };
+    if (mx, my) != (v.x_nm, v.y_nm) {
         out.push(SegmentIR {
             ax_nm: v.x_nm,
             ay_nm: v.y_nm,

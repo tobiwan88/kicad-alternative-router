@@ -48,6 +48,8 @@ fn context<'a>(
         grid,
         constraints,
         tap_ports,
+        alternate_bend: false,
+        window_pin_vias: false,
         window_v2: Some(cache),
         allow_via_in_pad: false,
         t0: Instant::now(),
@@ -95,6 +97,17 @@ fn t49_raster_agrees_with_drc() {
                 !d.is_segment_legal(&seg(1, 0, p, p, 200_000), None)
             );
         }
+        let mut pinned_ctx = context(&b, &g, &c, &[], &cache);
+        pinned_ctx.window_pin_vias = true;
+        let pinned = raster::raster(pinned_ctx, &d, roi, 1, &HashSet::new());
+        let (active, empty) = if is_via {
+            (&pinned.fixed, &pinned.movable)
+        } else {
+            (&pinned.movable, &pinned.fixed)
+        };
+        assert_eq!(active.cells, r.movable.cells);
+        assert_eq!(active.vias, r.movable.vias);
+        assert!(empty.cells.is_empty() && empty.vias.is_empty());
         let protected = raster::raster(
             context(&b, &g, &c, &[], &cache),
             &d,
@@ -325,6 +338,7 @@ fn repeated_crossings_count_the_same_foreign_via_once() {
         assert!(!crossing.reroute(&mut drc, None, &[candidate], &[]));
     }
     assert_eq!(stats.rejects.via_blocker, 2);
+    assert_eq!(stats.shove_diagnostics["single_via_only"], 2);
     assert_eq!(stats.unique_blocking_vias(), 1);
     assert!(stats.blocking_sites.contains(&ViaSite::from(&blocker)));
 }

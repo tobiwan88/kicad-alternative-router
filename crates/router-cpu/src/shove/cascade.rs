@@ -147,12 +147,16 @@ impl Search<'_> {
         let old = self.moved.clone();
         let n = self.stats.moved_segs;
         let mut failure = Displacement;
-        for next in via::candidates(v, causes, self.env.board, self.limits.max_disp_nm) {
+        let sites = via::candidates(v, causes, self.env.board, self.limits.max_disp_nm);
+        let fallback = self.limits.alternate_bend && !ends.is_empty();
+        let bends = std::iter::once(false).chain(fallback.then_some(true));
+        for (next, axial_first) in bends.flat_map(|bend| sites.iter().map(move |next| (next, bend)))
+        {
             t.remove_via(id);
             let new = t.add_via(next.clone());
             self.moved.insert(Via(new), depth);
             for (i, s, a) in &ends {
-                let pieces = via::follow(self.env.board, s, *a, &next);
+                let pieces = via::follow(self.env.board, s, *a, next, axial_first);
                 self.replace(t, *i, s.clone(), pieces, depth);
             }
             match self.scan(t.query()) {
