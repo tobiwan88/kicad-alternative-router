@@ -24,6 +24,19 @@ def V(x, y):
     return SimpleNamespace(x=x, y=y)
 
 
+class FixedVia(unittest.TestCase):
+    def test_diameter_uses_via_top_layer(self):
+        via = SimpleNamespace(
+            IsLocked=lambda: True, Type=lambda: 11, GetPosition=lambda: V(0, 0),
+            TopLayer=lambda: 4, BottomLayer=lambda: 6, GetNetname=lambda: "VCC",
+            GetWidth=lambda layer: {4: 450000}[layer], GetDrillValue=lambda: 200000,
+        )
+        board = SimpleNamespace(GetTracks=lambda: [via], GetLayerName=str)
+        api = SimpleNamespace(PCB_TRACE_T=10, PCB_VIA_T=11)
+        _, vias = bio.extract_fixed_copper(api, board, "keep")
+        self.assertEqual(vias[0]["diameter_nm"], 450000)
+
+
 class FakeBBox:
     def __init__(self, x0, y0, x1, y1):
         self._x0, self._y0, self._x1, self._y1 = x0, y0, x1, y1

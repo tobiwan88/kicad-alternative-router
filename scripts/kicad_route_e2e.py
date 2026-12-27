@@ -201,12 +201,28 @@ def _open_nets(drc: dict[str, Any]) -> collections.Counter:
     return nets
 
 
+def _thermal_sites(drc: dict[str, Any]) -> collections.Counter:
+    sites = collections.Counter()
+    for entry in drc.get("_violations", []):
+        if entry.get("type") != "starved_thermal":
+            continue
+        # A through pad can lose spokes on different layers of the same zone.
+        layer = re.search(r"\blayer ([^;)]+)", entry.get("description", ""))
+        ids = [item.get("uuid") for item in entry.get("items", [])]
+        if layer and len(ids) == 2 and all(isinstance(uid, str) and uid.strip() for uid in ids):
+            sites[(layer.group(1), *sorted(ids))] += 1
+    return sites
+
+
 def _accept_feedback(current: dict[str, Any], retry: dict[str, Any]) -> bool:
     # A thermal fix cannot pay for a new open, drill overlap or other error type.
     keys = ("overlapping_drills", "unconnected_count", "error_count")
     if any(retry[k] > current[k] for k in keys):
         return False
     if any(count > current["by_type"].get(kind, 0) for kind, count in retry["by_type"].items()):
+        return False
+    sites = _thermal_sites(retry)
+    if sum(sites.values()) != retry["by_type"].get("starved_thermal", 0) or sites - _thermal_sites(current):
         return False
     before, after = _open_nets(current), _open_nets(retry)
     if sum(after.values()) != retry["unconnected_count"] or after - before:
@@ -667,6 +683,7 @@ def main() -> int:
                 ) if requested and not path.is_file()]
                 retry_report = {
                     "missing_exports": missing,
+                    "new_thermal_sites": list((_thermal_sites(drc2) - _thermal_sites(drc_res)).elements()),
                     "increased_opens": dict(_open_nets(drc2) - _open_nets(drc_res)),
                     "mode": "access_off" if disable_access else "focus",
                     "route_wall_ms": retry_ms,

@@ -70,3 +70,7 @@ HAN RS485 returned 0 opens / 11 errors for Wave 6D and 1 / 10 for Freerouting on
 ### Wave 7.3 follow-up
 
 The [fixed-strategy trials](../benchmarks/reports/wave73.md#w73e--final-scheduled-pass-only) support testing late local repairs. Keep global mask changes and final masks opt-in. The latter helped one DDR5 strategy in three pairs, left the second at 12 opens and did not fix the thermal regression. Next isolate the open GND endpoints and U5 pad 10 on the power board. Compare a bounded local change against the same strategy with unchanged neighbors, then recheck the full portfolio. Record final_mask_pending and actual round counts to distinguish inactive experiments from failed repairs.
+
+### Wave 7.4a follow-up
+
+The [U5 experiment](../benchmarks/reports/wave74.md) identified a local correction on both power-board strategies. Test integration on fresh runs, including /LX connectivity after refill. On DDR5, inspect the DQ2 via pair next to J1.195 and test a transactional reroute without displacing other signals. Neither observation closes a release gate.

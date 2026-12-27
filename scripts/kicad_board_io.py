@@ -784,7 +784,7 @@ def extract_fixed_copper(pcbnew: Any, board: Any, strip_mode: str) -> tuple[list
                     "net_name": t.GetNetname(),
                     "x_nm": int(p.x),
                     "y_nm": int(p.y),
-                    "diameter_nm": int(t.GetWidth()),
+                    "diameter_nm": int(t.GetWidth(t.TopLayer())),
                     "drill_nm": int(t.GetDrillValue()),
                     "top_layer": top_l,
                     "bottom_layer": bot_l,

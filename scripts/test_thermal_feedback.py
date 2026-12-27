@@ -8,6 +8,11 @@ import kicad_route_e2e as e2e
 from kicad_route_e2e import _accept_feedback, _focus_from_drc
 
 
+def thermals(count):
+    return [dict(type="starved_thermal", description="Thermal (layer F.Cu; actual 1)",
+                 items=[dict(uuid="zone"), dict(uuid=f"pad-{i}")]) for i in range(count)]
+
+
 class ThermalFeedback(unittest.TestCase):
     def test_zone_label_and_bus_indices(self):
         item = dict(description="Zone 'rail [top]' [/A[1]] on F.Cu", pos=dict(x=1, y=2))
@@ -30,10 +35,31 @@ class ThermalFeedback(unittest.TestCase):
             pos = pad["pos"] if pad in items else zone["pos"]
             self.assertEqual((w["x_mm"], w["y_mm"]), (pos["x"], pos["y"]))
 
+    def test_thermal_retry_preserves_pad_zone_and_layer(self):
+        def result(items):
+            return dict(_violations=items, unconnected_count=0, overlapping_drills=0,
+                        error_count=len(items), by_type={"starved_thermal": len(items)})
+
+        initial = result(thermals(2))
+        remaining = thermals(1)
+        remaining[0]["items"].reverse()
+        self.assertTrue(_accept_feedback(initial, result(remaining)))
+        for key, value in [
+            ("description", "Thermal (layer B.Cu; actual 1)"),
+            ("description", "unknown"),
+            ("items", [dict(uuid="zone"), dict(uuid="pad-2")]),
+            ("items", [dict(uuid="other"), dict(uuid="pad-0")]),
+            ("items", [dict(uuid="zone"), {}]),
+        ]:
+            with self.subTest(value=value):
+                moved = thermals(1)
+                moved[0][key] = value
+                self.assertFalse(_accept_feedback(initial, result(moved)))
+
     def test_retry_must_improve_without_trading_failures(self):
         def result(opens, starved, drills=0, **other):
             types = dict(starved_thermal=starved, **other)
-            return dict(_unconnected_items=[dict(items=[dict(description="Pad [/A]")])] * opens,
+            return dict(_violations=thermals(starved), _unconnected_items=[dict(items=[dict(description="Pad [/A]")])] * opens,
                         unconnected_count=opens, overlapping_drills=drills,
                         error_count=sum(types.values()), by_type=types)
 
@@ -89,7 +115,7 @@ class ThermalAccessRetry(unittest.TestCase):
                 if attempt == "1" or missing != "--export-dru":
                     self.assertEqual(path.with_suffix(".kicad_dru").read_text(), attempt)
                 n = errors[int(attempt) - 1]
-                return dict(_unconnected_items=[dict(items=[dict(description="Pad [/A]")])],
+                return dict(_violations=thermals(n), _unconnected_items=[dict(items=[dict(description="Pad [/A]")])],
                             unconnected_count=1, overlapping_drills=0, error_count=n,
                             starved_thermal_count=n, by_type={"starved_thermal": n}, clean_pass=False)
 
