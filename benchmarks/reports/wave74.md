@@ -45,3 +45,19 @@ The first DQ2 through via blocked the opposite pad's direct plane drop. Reuse it
 | GND planar length (mm) | 137.232918 | 138.832918 |
 
 After refill, every existing pad group on all 224 assigned nets remained connected. The isolated J1.195 pad joined the largest GND group. Only DQ2 and GND track/via inventory changed. No KiCad errors, hole warnings or drill overlaps occurred. J1.184 is still isolated. Shorter DQ2 does not establish timing compliance. No clean pass or speed claim.
+
+## Wave 7.4d — transactional bridge retry
+
+The KiCad wrapper now accepts `--bridge-retry J1.195 J1.196` for one explicit attempt on a full route without active compiled constraints. The first selector identifies an isolated pad, the second the opposite-side signal. This remains opt-in because connectivity and DRC do not establish signal timing. The report's Rust metrics and constraint report describe the original route when the retry succeeds. Final stats, DRC and end-to-end time include the selected output and retry work as applicable.
+
+W74d used the W73e DDR5 input with `--portfolio 1 --router-arg=--policy-arm=split_m1_fast --router-arg=--p6-fixed-rounds=13 --router-arg=--p6-final-masks`. Run three serial pairs, alternating which option goes first. A seventh run supplied the negative control. Independently reload each output, refill zones, audit drills, compare all assigned pad components and inventory tracks and vias.
+
+| Selected output | Runs | Opens | Vias | Planar mm | Changed nets |
+|---|---:|---:|---:|---:|---|
+| Baseline | 3 | 10 | 284 | 929.164 | — |
+| J1.195 with J1.196 | 3 | 9 | 283 | 930.506 | GND, DQ2 |
+| J1.184 with J1.185 | 1 | 10 | 284 | 929.164 | none |
+
+Every saved output had zero KiCad violations and overlapping drills. No clean pass. On every accepted run only GND merged pad groups across 224 nets. Locked tracks and vias and foreign-net track/via inventory are guarded. The check does not compare filled zone polygons or validate DDR timing. No speed claim, as local checks add latency and tests overlapped part of the series.
+
+The negative control rejected the CA13 transition to In2.Cu. Its proposed ground via also conflicts with DQ5 on B.Cu, about 0.299 mm from the trace centerline against a minimum 0.385 mm. Supporting another layer transition alone cannot resolve this case.

@@ -84,6 +84,19 @@ if cmd == "prepare":
     pcbnew.SaveBoard(prep_pcb, b)
     if not pcbnew.ExportSpecctraDSN(b, out_dsn):
         raise RuntimeError(f"ExportSpecctraDSN failed for {prep_pcb}")
+elif cmd == "bridge":
+    import bridge_guard
+    source, output, target, signal, info = sys.argv[3:8]
+    b = pcbnew.LoadBoard(source)
+    try:
+        state = bridge_guard.prepare(pcbnew, b, target, signal)
+        pcbnew.SaveBoard(output, b)
+        saved = pcbnew.LoadBoard(output)
+        result = bridge_guard.verify(pcbnew, saved, state)
+        result.update(stats=board_stats(saved), overlaps=bio.audit_overlapping_drills(pcbnew, saved))
+    except ValueError as exc:
+        result = {"reason": str(exc)}
+    Path(info).write_text(json.dumps(result))
 elif cmd == "center":
     from thermal_escape_geometry import center_escape
     source, output, target, info = sys.argv[3:7]
@@ -260,10 +273,24 @@ def _accept_center(before, after, uid, net):
                 and _accept_feedback(before, after))
 
 
-def _center_retry(source, target, before):
-    candidate = source.with_name("centered.kicad_pcb")
-    info = source.with_name("centered.json")
-    report = dict(mode="center", target=target, accepted=False)
+def _accept_bridge(before, after, data):
+    net, signal = data["net"], data["signal_net"]
+    remaining = _open_nets(after)
+    return bool(net and signal and net != signal and data["target_joined"]
+                and data["checked_nets"] >= 2 and not remaining[signal]
+                and not after["error_count"] and not after["overlapping_drills"]
+                and remaining[net] < _open_nets(before)[net]
+                and after["unconnected_count"] < before["unconnected_count"]
+                and _accept_feedback(before, after))
+
+
+def _local_retry(source, target, before, signal=None):
+    mode = "bridge" if signal else "center"
+    candidate = source.with_name("local_retry.kicad_pcb")
+    info = source.with_name("local_retry.json")
+    report = dict(mode=mode, target=target, accepted=False)
+    if signal:
+        report["signal"] = signal
 
     def sync_rules():
         for suffix in (".kicad_pro", ".kicad_dru"):
@@ -273,8 +300,8 @@ def _center_retry(source, target, before):
 
     sync_rules()
     subprocess.run([str(KICAD_PYTHON), "-c", PCBNEW_E2E_SCRIPT,
-                    str(Path(resolve_board_io_path()).parent), "center",
-                    str(source), str(candidate), target, str(info)], check=True)
+                    str(Path(resolve_board_io_path()).parent), mode,
+                    str(source), str(candidate), target, *([signal] if signal else []), str(info)], check=True)
     data = json.loads(info.read_text())
     if "reason" in data:
         report["reason"] = data["reason"]
@@ -286,12 +313,16 @@ def _center_retry(source, target, before):
     report["edited_net"] = data["net"]
     report["remaining_net_opens"] = _open_nets(after)[data["net"]]
     report["increased_opens"] = dict(_open_nets(after) - _open_nets(before))
-    report["accepted"] = _accept_center(before, after, data["uid"], data["net"])
+    if signal:
+        report.update({k: data[k] for k in ("signal_net", "checked_nets", "target_joined")})
+        report["accepted"] = _accept_bridge(before, after, data)
+    else:
+        report["accepted"] = _accept_center(before, after, data["uid"], data["net"])
     if report["accepted"]:
-        report["router_metrics_scope"] = "before_center"
-        report["constraint_report_scope"] = "before_center"
+        report["router_metrics_scope"] = f"before_{mode}"
+        report["constraint_report_scope"] = f"before_{mode}"
         return report, (candidate, data["stats"], after)
-    report["reason"] = ("Edited net still open" if report["remaining_net_opens"]
+    report["reason"] = ("Edited net still open" if not signal and report["remaining_net_opens"]
                         else "Target clearance or regression check failed")
     return report, None
 
@@ -431,6 +462,8 @@ def main() -> int:
     ap.add_argument("--no-window-opt", action="store_true", help="Disable exact-oracle Metal window optimization")
     ap.add_argument("--focus-windows", type=Path, default=None, help="JSON focus windows for window optimization")
     retry = ap.add_mutually_exclusive_group()
+    retry.add_argument("--bridge-retry", nargs=2, metavar=("TARGET", "SIGNAL"),
+                       help="Try a local plane drop around a signal bridge (two REF.PAD selectors)")
     retry.add_argument("--thermal-center-retry", metavar="REF.PAD",
                        help="Try a centered SMD escape on one starved pad after full routing")
     retry.add_argument("--thermal-access-retry", action="store_true",
@@ -443,12 +476,18 @@ def main() -> int:
         help="Export compiled constraints.v1 rules as KiCad 10 .kicad_dru",
     )
     args = ap.parse_args()
-    if args.thermal_center_retry is not None and (
-        not re.fullmatch(r".+\..+", args.thermal_center_retry) or args.no_drc or args.no_refill_zones
+    selectors = args.bridge_retry or ([] if args.thermal_center_retry is None else [args.thermal_center_retry])
+    if selectors and (
+        any(not re.fullmatch(r".+\..+", pad) for pad in selectors) or len(set(selectors)) != len(selectors)
+        or args.no_drc or args.no_refill_zones
         or args.incremental or args.keep_locked or args.constraints or args.auto_diff_pairs
         or args.diff_pair or args.length_match or args.impedance or args.export_trace
+        or any(flag.split("=", 1)[0] in {
+            "--export-trace", "--constraints", "--incremental", "--keep-locked",
+            "--auto-diff-pairs", "--diff-pair", "--length-match", "--impedance",
+        } for flag in args.router_arg)
     ):
-        ap.error("--thermal-center-retry requires REF.PAD, full routing, refill, DRC and no trace or pair/length constraints")
+        ap.error("Local repair requires distinct REF.PAD selectors, full routing, refill, DRC and no trace or pair/length constraints")
     if args.thermal_access_retry and (args.no_drc or any(
         flag.split("=")[0] in ("--p6-off", "--p6-access") for flag in args.router_arg
     )):
@@ -686,11 +725,12 @@ def main() -> int:
         retry_report = None
         if drc_res is not None:
             thermal = drc_res.get("starved_thermal_count", 0) > 0
-            if args.thermal_center_retry and thermal:
+            if (args.thermal_center_retry and thermal) or (args.bridge_retry and drc_res["unconnected_count"]):
                 if (rrep.get("constraint_report") or {}).get("active") is not False or strip_mode != "all":
-                    retry_report = dict(mode="center", accepted=False, reason="Active or unknown constraints or preserved copper")
+                    retry_report = dict(mode="bridge" if args.bridge_retry else "center", accepted=False, reason="Active or unknown constraints or preserved copper")
                 else:
-                    retry_report, selected = _center_retry(tmp_out_pcb, args.thermal_center_retry, drc_res)
+                    retry_report, selected = _local_retry(tmp_out_pcb, selectors[0], drc_res,
+                                                          selectors[1] if args.bridge_retry else None)
                     if selected:
                         tmp_out_pcb, stats, drc_res = selected
             disable_access = args.thermal_access_retry and thermal

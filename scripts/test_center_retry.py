@@ -49,7 +49,7 @@ class CenterRetry(unittest.TestCase):
 
             for after, accepted in [(findings([]), True), (findings(["A"]), False)]:
                 with patch.object(route.subprocess, "run", center), patch.object(route, "run_drc", verify):
-                    report, result = route._center_retry(source, "U5.10", findings(["A"]))
+                    report, result = route._local_retry(source, "U5.10", findings(["A"]))
                 self.assertEqual(report["accepted"], accepted)
                 self.assertEqual(source.read_text(), "original")
                 if accepted:

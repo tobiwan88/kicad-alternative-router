@@ -7,10 +7,10 @@ import sys
 import tempfile
 
 from check_net_copper import compare, load_copper
-from pad_connectivity import pad_components, preserves_components
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from bridge_escape import apply_bypass
+from pad_connectivity import joined_main, pad_components, preserves_components
 from kicad_board_io import audit_overlapping_drills
 from kicad_route_e2e import _accept_feedback, _open_nets, run_drc
 
@@ -32,15 +32,6 @@ def inspect(api, source, path):
     drills = audit_overlapping_drills(api, board)
     drc = run_drc(path, path.with_suffix(".json"), True, drills)
     return components, drc
-
-
-def joined_main(old, new, uid):
-    if frozenset([uid]) not in old:
-        return False
-    largest = max(map(len, old))
-    main = [group for group in old if len(group) == largest]
-    return (largest > 1 and len(main) == 1
-            and any(uid in group and main[0] <= group for group in new))
 
 
 def probe(source, target, signal):

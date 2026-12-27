@@ -82,3 +82,7 @@ The [wrapper retry](../benchmarks/reports/wave74.md#wave-74b--integration-in-the
 ### Wave 7.4c follow-up
 
 The [DDR5 bridge probe](../benchmarks/reports/wave74.md#wave-74c--ddr5-j1195-ground-connection) connected J1.195 without splitting prior pad groups. Integrate the guarded bypass on fresh runs and test a negative control at J1.184. Keep timing-sensitive geometry opt-in and verify complete pad partitions after refill.
+
+### Wave 7.4d follow-up
+
+The [bridge retry](../benchmarks/reports/wave74.md#wave-74d--transactional-bridge-retry) now closes J1.195 in the wrapper. Keep this explicit and opt-in. For J1.184, first search nearby feasible drop locations with clearance checks across all layers. Account for DQ5 and CA13 simultaneously. Compare against the accepted J1.195 board and preserve all previous pad groups and protected signal geometry.

@@ -4,6 +4,15 @@ from collections.abc import Iterable
 Components = dict[str, set[frozenset[str]]]
 
 
+def refill(api, board):
+    board.BuildConnectivity()
+    if len(board.Zones()):
+        filler = api.ZONE_FILLER(board)
+        if not filler.Fill(board.Zones()):
+            raise ValueError("KiCad zone refill failed")
+        board.BuildConnectivity()
+
+
 def pad_components(board, nets: Iterable[str]) -> Components:
     """Refill a disposable board in memory and return pad UUID partitions by net."""
     import pcbnew
@@ -18,12 +27,7 @@ def pad_components(board, nets: Iterable[str]) -> Components:
                     raise ValueError(f"Invalid or duplicate pad UUID on {net}")
                 pads[net][uid] = pad
 
-    board.BuildConnectivity()
-    if len(board.Zones()):
-        filler = pcbnew.ZONE_FILLER(board)
-        if not filler.Fill(board.Zones()):
-            raise ValueError("KiCad zone refill failed")
-        board.BuildConnectivity()
+    refill(api=pcbnew, board=board)
     connectivity = board.GetConnectivity()
     result = {}
     for net, members in pads.items():
@@ -62,3 +66,12 @@ def preserves_components(before: Components, after: Components) -> bool:
         if not all(any(group <= candidate for candidate in updated) for group in original):
             return False
     return True
+
+
+def joined_main(old, new, uid):
+    if frozenset([uid]) not in old:
+        return False
+    largest = max(map(len, old))
+    main = [group for group in old if len(group) == largest]
+    return (largest > 1 and len(main) == 1
+            and any(uid in group and main[0] <= group for group in new))
