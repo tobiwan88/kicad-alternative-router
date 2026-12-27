@@ -273,11 +273,11 @@ fn foreign_candidates_skip_diff_pair_and_length_match_nets() {
     let victim = seg(2, (3_000_000, 5_000_000), (4_000_000, 5_000_000));
     drc.add_segment(victim.clone());
     let hot = hot_window();
+    let candidates = |rules: &CompiledConstraints| {
+        foreign::candidates(&board, &grid, &drc, &hot, &foreign::protected_nets(rules))
+    };
     let mut constraints = CompiledConstraints::empty(&board);
-    assert_eq!(
-        foreign::candidates(&board, &grid, &drc, &hot, &constraints).len(),
-        1
-    );
+    assert_eq!(candidates(&constraints).len(), 1);
     constraints.diff_pairs = vec![CompiledDiffPair {
         name: "DP".to_string(),
         pos_net: 2,
@@ -290,7 +290,7 @@ fn foreign_candidates_skip_diff_pair_and_length_match_nets() {
         preferred_layer_mask: 0b11,
     }];
     assert!(
-        foreign::candidates(&board, &grid, &drc, &hot, &constraints).is_empty(),
+        candidates(&constraints).is_empty(),
         "diff-pair net must be protected"
     );
     constraints.diff_pairs.clear();
@@ -301,7 +301,7 @@ fn foreign_candidates_skip_diff_pair_and_length_match_nets() {
         max_skew_nm: 250_000,
     }];
     assert!(
-        foreign::candidates(&board, &grid, &drc, &hot, &constraints).is_empty(),
+        candidates(&constraints).is_empty(),
         "length-matched net must be protected"
     );
     let mut best = evaluate_board_oracle(&board, &mut drc, &constraints);

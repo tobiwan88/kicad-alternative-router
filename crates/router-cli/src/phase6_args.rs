@@ -64,6 +64,9 @@ pub struct Phase6Args {
     /// still be released and later shove operations can still move vias.
     #[arg(long = "p6-window-pin-vias", conflicts_with = "off")]
     pub window_pin_vias: bool,
+    /// Protect inferred pair and clock neighbors during V2 window repairs.
+    #[arg(long = "p6-window-guard-pairs", conflicts_with = "off")]
+    pub window_guard_pairs: bool,
     #[arg(
         long = "p6-grid-snap",
         default_value_t = true,
@@ -184,6 +187,7 @@ impl From<&Phase6Args> for Phase6Config {
             rows: args.rows,
             alternate_bend: args.alternate_bend,
             window_pin_vias: args.window_pin_vias,
+            window_guard_pairs: args.window_guard_pairs,
             row_jogs: args.rows && args.row_jogs,
             grid_snap: args.grid_snap,
             soft_probe: args.soft_probe,
@@ -311,6 +315,9 @@ mod tests {
     fn window_experiments_are_independent_and_opt_in() {
         let baseline = config(&["prog"]);
         assert!(!baseline.alternate_bend && !baseline.window_pin_vias);
+        assert!(!baseline.window_guard_pairs);
+        let guard = config(&["prog", "--p6-window-guard-pairs"]);
+        assert!(guard.window_guard_pairs && !guard.window_pin_vias);
         let pin = config(&["prog", "--p6-window-pin-vias"]);
         assert!(pin.window_pin_vias && !pin.alternate_bend);
         let bend = config(&["prog", "--p6-alternate-bend"]);

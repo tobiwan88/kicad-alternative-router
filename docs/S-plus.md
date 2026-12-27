@@ -22,7 +22,7 @@ For the next wave, start with the assigned layout. Extract one blocked endpoint 
 
 ### Follow-up on local repairs
 
-The [fixed-arm test](../benchmarks/reports/wave71.md#wave-72--distinguishing-raster-conflicts-from-pad-connections) closed three J1 connections in three paired trials. The selected portfolio still introduces five new opens relative to the default. Keep 7.2 open. Inspect the compiled pair constraints for CLK and TDQS before permitting more displaced segments. Separate zero blockers from over-budget paths and count distinct displaced nets. Repeat both same-arm and portfolio comparisons with KiCad refill, endpoint identities and per-net copper changes.
+The [fixed-arm test](../benchmarks/reports/wave71.md#wave-72--distinguishing-raster-conflicts-from-pad-connections) closed three J1 connections in three paired trials. The selected portfolio still introduces five new opens relative to the default. Keep 7.2 open. The [neighbor guard](../benchmarks/reports/wave71.md#ddr5-neighbor-protection-in-v2) preserved CLK, DQS and TDQS track and via geometry across three fixed-arm trials. The testbed supplies no compiled pair groups. Retain the guard as opt-in and check RESET_N changes before allowing more displacement. Separate zero blockers from over-budget paths and count distinct displaced nets. Repeat both same-arm and portfolio comparisons with KiCad refill, endpoint identities and per-net copper changes.
 
 ## Work order
 

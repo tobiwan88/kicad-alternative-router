@@ -67,7 +67,7 @@ impl Window<'_> {
             self.stats.rejects.oracle_rejected += 1;
             return false;
         }
-        let protected = protected_nets(ctx.constraints);
+        let protected = self.stats.protected_neighbors(ctx.constraints);
         let blocks = raster(ctx, drc, hot.roi_cells, hot.net_id, &protected);
         let mut starts = self.terminals(&hot.src_pad_ids);
         let mut goals = self.terminals(&hot.dst_pad_ids);

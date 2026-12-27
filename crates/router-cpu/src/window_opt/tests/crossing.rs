@@ -136,7 +136,17 @@ fn open_ripup_rejects_displaced_interior_branch_disconnect() {
 
 #[test]
 fn t49_crossing_falls_back_to_segment_reroute() {
-    let board = ripup_board(4_000_000, 6_000_000);
+    check_clock_crossing(false);
+}
+
+#[test]
+fn guarded_window_keeps_original_clock_barrier() {
+    check_clock_crossing(true);
+}
+
+fn check_clock_crossing(window_guard_pairs: bool) {
+    let mut board = ripup_board(4_000_000, 6_000_000);
+    board.nets[1].name = "MCLK".into();
     let grid = RoutingGrid::build(&board, 250_000);
     let mut drc = DrcEngine::new(&board);
     drc.add_segment(ripup_barrier());
@@ -150,14 +160,22 @@ fn t49_crossing_falls_back_to_segment_reroute() {
         &ripup_constraints(&board, true),
         metal.as_mut(),
         &WindowOptConfig {
-            alternate_bend: false,
-            window_pin_vias: false,
+            window_guard_pairs,
             window_v2: true,
             ..Default::default()
         },
         &[],
         &policy_api::HeuristicWindowRanker,
     );
-    assert_eq!(stats.after_score.unwrap().open_components, 0, "{stats:?}");
+    if window_guard_pairs {
+        assert_eq!(seg_count(&drc, &ripup_barrier()), 1);
+        assert_eq!(
+            drc.segs.iter().flatten().filter(|s| s.net_id == 2).count(),
+            1
+        );
+        assert!(!drc.vias.iter().flatten().any(|v| v.net_id == 2));
+    } else {
+        assert_eq!(stats.after_score.unwrap().open_components, 0, "{stats:?}");
+    }
     assert!(drc.check_all().is_empty());
 }

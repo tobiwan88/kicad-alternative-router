@@ -10,6 +10,7 @@ pub(crate) mod open_ripup;
 pub(crate) mod oracle;
 mod path_audit;
 mod raster;
+mod sensitive;
 mod v2;
 
 use candidates::discover_hot_windows;
@@ -31,6 +32,7 @@ pub struct WindowOptConfig {
     pub allow_via_in_pad: bool,
     pub alternate_bend: bool,
     pub window_pin_vias: bool,
+    pub window_guard_pairs: bool,
     pub window_v2: bool,
 }
 
@@ -42,6 +44,7 @@ impl Default for WindowOptConfig {
             allow_via_in_pad: false,
             alternate_bend: false,
             window_pin_vias: false,
+            window_guard_pairs: false,
             window_v2: false,
         }
     }
@@ -105,6 +108,7 @@ impl From<&grid_core::ViaIR> for ViaSite {
 
 #[derive(Debug, Clone, Default)]
 pub struct WindowOptStats {
+    sensitive: std::collections::HashSet<grid_core::NetId>,
     blocking_sites: std::collections::BTreeSet<ViaSite>,
     pub(crate) shove_diagnostics: std::collections::BTreeMap<String, usize>,
     pub windows_scanned: usize,
@@ -162,6 +166,9 @@ pub(crate) fn run_window_optimizer(
     {
         stats.after_score = Some(before);
         return stats;
+    }
+    if config.window_v2 && config.window_guard_pairs {
+        stats.sensitive = sensitive::inferred_sensitive(board);
     }
     let hot = discover_hot_windows(board, grid, drc, focus_windows, ranker);
     let mut best = before;

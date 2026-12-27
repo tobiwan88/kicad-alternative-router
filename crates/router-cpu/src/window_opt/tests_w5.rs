@@ -168,7 +168,13 @@ fn plane_cut_window_selects_offending_net_and_reroutes() {
         .into_iter()
         .find(|w| w.kind == "plane_cut" && w.net_id == 1)
         .expect("plane_cut window for offender net 1");
-    let cands = super::foreign::candidates(&board, &grid, &drc, &hot, &constraints);
+    let cands = super::foreign::candidates(
+        &board,
+        &grid,
+        &drc,
+        &hot,
+        &super::foreign::protected_nets(&constraints),
+    );
     assert!(
         cands.iter().any(|s| s.net_id == 1 && s.layer_idx == 1),
         "offending segment must be selected, got {cands:?}"
@@ -289,6 +295,7 @@ fn rejection_telemetry_counts_attempts_and_deadline_skips() {
         allow_via_in_pad: false,
         alternate_bend: false,
         window_pin_vias: false,
+        window_guard_pairs: false,
         window_v2: false,
     };
     let stats = run_window_optimizer(
@@ -317,6 +324,7 @@ fn rejection_telemetry_counts_attempts_and_deadline_skips() {
         allow_via_in_pad: false,
         alternate_bend: false,
         window_pin_vias: false,
+        window_guard_pairs: false,
         window_v2: false,
     };
     let stats0 = run_window_optimizer(

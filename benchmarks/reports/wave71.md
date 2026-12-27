@@ -90,3 +90,21 @@ For w72i, run the wrapper with `--portfolio 1 --router-arg=--p6-window-pin-vias 
 Two more serial pairs (w72j, order reversed for the second pair) reproduced the dogbone result. All three screened runs had ten opens, three accepted windows, zero errors and no drill overlaps. All three controls had thirteen opens, zero accepted windows, zero errors and no overlaps. Comparing the second KiCad refill by item description and position showed no new open in any **same-arm** pair. The prepared input had no tracks or vias, so this is not a locked-copper test.
 
 Each same-arm comparison changed eight nets. The KiCad track/via multiset gained 147 objects and lost eight. Besides the three repaired nets, CA3, CLK_P, DQ5, TDQS_N and TDQS_P changed. In the last pair CLK_P increased from 15.474 mm and five vias to 18.596 mm and seven vias while CLK_N stayed at 20.158 mm and two vias. Both TDQS nets gained two vias. Planar lengths omit barrel delay. Check explicit pair definitions and protect sensitive neighbors before expanding rip-up. The comparison with the default portfolio still fails connectivity preservation.
+
+## DDR5 neighbor protection in V2
+
+The prepared testbed's router report contains no active compiled differential pairs or length groups. KiCad project defaults alone did not populate those lists. The opt-in `--p6-window-guard-pairs` adds both members of inferred pairs and clock-tagged nets to the protected neighbors once per V2 optimizer pass. It never imports guessed skew or impedance rules. Open targets may still route themselves. Explicit compiled pair restrictions remain in force. The same neighbor set applies to rasterization, shove cascades, crossing repair, thermal and plane-cut candidate selection. Later polishing is outside this guard.
+
+Use KiCad Python to audit the exported board against the same-arm reference before the local repairs. The check compares a multiset of track endpoints, widths, layers, lock states and via centers, spans, diameters and drills. Segment direction is ignored. Arcs are tessellated by the existing board reader. The check covers track and via geometry only. It does not measure pair coupling, impedance, electrical delay or zone connectivity.
+
+```sh
+/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3 \
+  benchmarks/check_net_copper.py reference.kicad_pcb candidate.kicad_pcb \
+  --protect CLK_P CLK_N DQS_P DQS_N TDQS_P TDQS_N
+```
+
+Exit 2 indicates missing reference copper for a requested net or invalid arguments. Exit 1 indicates changed protected geometry or an execution error. Inspect stderr on failure. A passing geometry check alone cannot certify connectivity.
+
+In w72l, three alternating pairs used the same binary and pinned dogbone arm with terminal screening. Compare all six exports with the w72i audit-only dogbone reference. Each retained the same ten open endpoints by item description and position after refill, closed CA6, CA11 and CA5, and had zero errors and overlaps. With protection disabled, CLK_P, TDQS_N and TDQS_P changed in all three trials. With protection enabled, the six requested nets passed the geometric check in all three trials. Changes were confined to CA6, CA11, CA5, CA3 and RESET_N. Guarded runs used 284 vias and 964.134 mm versus 290 vias and 967.923 mm unguarded. RESET_N grew from 9.359 to 9.462 mm in the initial guarded trial. No electrical compliance claim follows.
+
+The extra auto-selection run chose dogbone and still introduced CA12, CA10, CA8, CA4 and CA0 opens relative to the old default. Its cross-strategy geometry check failed closed with exit 2 because the old default had no DQS_P or TDQS_N copper. This guard protects neighbors during local repairs and does not freeze geometry across independent routing strategies. Keep both switches opt-in.

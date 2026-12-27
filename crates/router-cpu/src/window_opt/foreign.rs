@@ -110,25 +110,14 @@ fn on_inner_plane(board: &BoardIR, seg: &SegmentIR) -> bool {
             && point_in_polygon(mx, my, &p.polygon_nm)
     })
 }
-pub(crate) fn protected_nets(constraints: &CompiledConstraints) -> HashSet<NetId> {
-    let mut out: HashSet<NetId> = HashSet::new();
-    for dp in &constraints.diff_pairs {
-        out.insert(dp.pos_net);
-        out.insert(dp.neg_net);
-    }
-    for group in &constraints.length_groups {
-        out.extend(group.net_ids.iter().copied());
-    }
-    out
-}
+pub(crate) use super::sensitive::protected_nets;
 pub(crate) fn candidates(
     board: &BoardIR,
     grid: &RoutingGrid,
     drc: &DrcEngine,
     hot: &HotWindow,
-    constraints: &CompiledConstraints,
+    protected: &HashSet<NetId>,
 ) -> Vec<SegmentIR> {
-    let protected = protected_nets(constraints);
     let roi = roi_bounds(grid, hot);
     let pad_xy = hot
         .src_pad_ids
@@ -368,7 +357,13 @@ pub(crate) fn try_foreign_reroute_stats(
         max_elapsed_ms,
         ..
     } = ctx;
-    let cands = candidates(board, grid, drc, hot, constraints);
+    let cands = candidates(
+        board,
+        grid,
+        drc,
+        hot,
+        &stats.protected_neighbors(constraints),
+    );
     if cands.is_empty() {
         stats.rejects.no_path += 1;
         return false;
