@@ -27,3 +27,21 @@ Fresh crabby1s reroutes used the W73e input, one fixed strategy, 13 fixed repair
 Only three /GND segments changed on split_plane_6. The split_plane_8 candidate reduced the thermal count to five but retained one pre-existing /GND open. Its selected output preserved all original track and via geometry. Both outputs had zero geometric errors, drill overlaps and hole warnings. Neither passed cleanly. The earlier probe recorded a local improvement on both arms because it allowed pre-existing opens on the edited net.
 
 One further full reroute per strategy reproduced both decisions, the same per-net copper differences and the same KiCad counts. These are diagnostic runs on one board family. No speed claim follows from them.
+
+## Wave 7.4c — DDR5 J1.195 ground connection
+
+Run KiCad Python with `benchmarks/bridge_escape_probe.py <routed.kicad_pcb> J1.195 J1.196`. The inputs are two new serial split_m1_fast runs with one strategy, 13 fixed repair rounds and final masks, plus the W73e final1 output. All three produced identical diagnostic JSON. The probe operates on temporary copies. It does not publish the candidate or select pads automatically.
+
+The first DQ2 through via blocked the opposite pad's direct plane drop. Reuse its depth for the GND via, remove the next DQ2 via and join the retained third via with a four-segment bypass on B.Cu. The generator uses the pad row, via size, trace width and board clearance. It does not import donor geometry. A separate exploratory donor-path check motivated this experiment.
+
+| Measurement | Before | Candidate |
+|---|---:|---:|
+| KiCad open items | 10 | 9 |
+| GND connected pad group sizes | 111, 1, 1 | 112, 1 |
+| DQ2 connected pads | 2 | 2 |
+| DQ2 vias | 5 | 3 |
+| DQ2 planar length (mm) | 17.802693 | 17.544471 |
+| GND vias | 108 | 109 |
+| GND planar length (mm) | 137.232918 | 138.832918 |
+
+After refill, every existing pad group on all 224 assigned nets remained connected. The isolated J1.195 pad joined the largest GND group. Only DQ2 and GND track/via inventory changed. No KiCad errors, hole warnings or drill overlaps occurred. J1.184 is still isolated. Shorter DQ2 does not establish timing compliance. No clean pass or speed claim.

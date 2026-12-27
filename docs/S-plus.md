@@ -78,3 +78,7 @@ The [U5 experiment](../benchmarks/reports/wave74.md) identified a local correcti
 ### Wave 7.4b follow-up
 
 The [wrapper retry](../benchmarks/reports/wave74.md#wave-74b--integration-in-the-kicad-wrapper) now applies the local repair to a named pad with rollback. The remaining /GND open blocks acceptance on split_plane_8. Keep the retry opt-in. Test the DDR5 J1.195 case next, with explicit DQ2 geometry and connectivity checks.
+
+### Wave 7.4c follow-up
+
+The [DDR5 bridge probe](../benchmarks/reports/wave74.md#wave-74c--ddr5-j1195-ground-connection) connected J1.195 without splitting prior pad groups. Integrate the guarded bypass on fresh runs and test a negative control at J1.184. Keep timing-sensitive geometry opt-in and verify complete pad partitions after refill.
