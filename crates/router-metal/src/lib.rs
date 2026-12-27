@@ -150,6 +150,12 @@ pub struct LocalWindowTask {
     pub blocked_cells: Vec<(usize, usize, usize)>,
     /// Extra dynamic blocked global via columns `(x, y)` for this window only.
     pub blocked_vias: Vec<(usize, usize)>,
+    /// Extra dynamic soft-penalized global cells `(x, y, l)` (traversable with `soft_cell_pen`).
+    pub soft_cells: Vec<(usize, usize, usize)>,
+    /// Extra dynamic soft-penalized global via columns `(x, y)` (traversable with `soft_via_pen`).
+    pub soft_vias: Vec<(usize, usize)>,
+    pub soft_cell_pen: u32,
+    pub soft_via_pen: u32,
     pub via_cost: u32,
     pub plane_layer_mult: u32,
     pub smd_via_pen: u32,
@@ -328,6 +334,39 @@ pub fn pack_window_costs(
                 v_tile[ty * tile_w + tx] = ((task.via_cost as f32 * v_hist * (1.0 + 0.6 * v_occ))
                     .max(1.0) as u32)
                     .saturating_add(smd_add);
+            }
+        }
+    }
+
+    if task.soft_cell_pen > 0 && !task.soft_cells.is_empty() {
+        let soft_cells: std::collections::HashSet<(usize, usize, usize)> =
+            task.soft_cells.iter().copied().collect();
+        for (gx, gy, l) in soft_cells {
+            if gx >= gx0 && gy >= gy0 && l < layers {
+                let tx = gx - gx0;
+                let ty = gy - gy0;
+                if tx < rw && ty < rh {
+                    let tidx = (l * tile_h + ty) * tile_w + tx;
+                    if c_tile[tidx] != COST_MAX {
+                        c_tile[tidx] = c_tile[tidx].saturating_add(task.soft_cell_pen);
+                    }
+                }
+            }
+        }
+    }
+    if task.soft_via_pen > 0 && !task.soft_vias.is_empty() {
+        let soft_vias: std::collections::HashSet<(usize, usize)> =
+            task.soft_vias.iter().copied().collect();
+        for (gx, gy) in soft_vias {
+            if gx >= gx0 && gy >= gy0 {
+                let tx = gx - gx0;
+                let ty = gy - gy0;
+                if tx < rw && ty < rh {
+                    let vidx = ty * tile_w + tx;
+                    if v_tile[vidx] != COST_MAX {
+                        v_tile[vidx] = v_tile[vidx].saturating_add(task.soft_via_pen);
+                    }
+                }
             }
         }
     }
@@ -1919,6 +1958,10 @@ fn local_window_fixture() -> (BoardIR, RoutingGrid, Vec<LocalWindowTask>) {
         layer_bias_mult: Vec::new(),
         blocked_cells,
         blocked_vias,
+        soft_cells: Vec::new(),
+        soft_vias: Vec::new(),
+        soft_cell_pen: 0,
+        soft_via_pen: 0,
         via_cost: 65,
         plane_layer_mult: 3,
         smd_via_pen: 750,
@@ -2159,6 +2202,83 @@ mod validation_tests {
         );
         assert_eq!(c2[idx(5, 5, 0)], COST_MAX, "dynamic blocked cell");
         assert_eq!(v2[vidx(5, 5)], COST_MAX, "dynamic blocked via");
+    }
+
+    #[test]
+    fn pack_window_costs_applies_soft_penalties_without_overriding_hard_blocks() {
+        let (board, grid, tasks) = local_window_fixture();
+        let (tile_w, tile_h, layers) = (10usize, 9usize, 4usize);
+        let plane = tile_w * tile_h;
+        let idx = |gx: usize, gy: usize, l: usize| (l * tile_h + (gy - 2)) * tile_w + (gx - 2);
+        let vidx = |gx: usize, gy: usize| (gy - 2) * tile_w + (gx - 2);
+
+        let mut base_c = vec![0u32; plane * layers];
+        let mut base_d = vec![0u32; plane * layers];
+        let mut base_v = vec![0u32; plane];
+        pack_window_costs(
+            &board,
+            &grid,
+            &tasks[0],
+            tile_w,
+            tile_h,
+            &mut base_c,
+            &mut base_d,
+            &mut base_v,
+        );
+
+        let mut soft_task = tasks[0].clone();
+        soft_task.blocked_cells = vec![(5, 5, 0)];
+        soft_task.blocked_vias = vec![(5, 5)];
+        soft_task.soft_cells = vec![
+            (5, 5, 0),
+            (5, 4, 0),
+            (5, 4, 0),
+            (5, 3, 0),
+            (5, 6, 0),
+            (5, 7, 0),
+        ];
+        soft_task.soft_vias = vec![(5, 5), (6, 5), (6, 5)];
+        soft_task.soft_cell_pen = 120;
+        soft_task.soft_via_pen = 400;
+
+        let mut c = vec![0u32; plane * layers];
+        let mut d = vec![0u32; plane * layers];
+        let mut v = vec![0u32; plane];
+        pack_window_costs(
+            &board, &grid, &soft_task, tile_w, tile_h, &mut c, &mut d, &mut v,
+        );
+        assert_eq!(c[idx(5, 5, 0)], COST_MAX, "hard block stays COST_MAX");
+        assert_eq!(v[vidx(5, 5)], COST_MAX, "hard via block stays COST_MAX");
+        assert_eq!(
+            c[idx(5, 4, 0)],
+            base_c[idx(5, 4, 0)] + 120,
+            "duplicate soft cell penalized once"
+        );
+        assert_eq!(
+            v[vidx(6, 5)],
+            base_v[vidx(6, 5)] + 400,
+            "duplicate soft via penalized once"
+        );
+
+        #[cfg(target_os = "macos")]
+        {
+            if let Ok(mut metal) = MetalBackend::new() {
+                soft_task.soft_vias.clear();
+                soft_task.blocked_cells.clear();
+                soft_task.blocked_vias.clear();
+                soft_task.soft_cells = (3..=7).map(|y| (5, y, 0)).collect();
+                soft_task.via_cost = 5000;
+                let res = metal
+                    .solve_local_window_batch(&board, &grid, &[soft_task], 48)
+                    .expect("metal solve");
+                let path = res[0].path.as_ref().expect("path through gap");
+                assert!(
+                    path.iter()
+                        .all(|&(x, y, l)| !(x == 5 && (3..=7).contains(&y) && l == 0)),
+                    "metal should detour around soft wall: {path:?}"
+                );
+            }
+        }
     }
 
     #[cfg(target_os = "macos")]

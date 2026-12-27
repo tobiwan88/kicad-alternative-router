@@ -67,6 +67,9 @@ pub struct Phase6Args {
     /// Protect inferred pair and clock neighbors during V2 window repairs.
     #[arg(long = "p6-window-guard-pairs", conflicts_with = "off")]
     pub window_guard_pairs: bool,
+    /// Penalize movable foreign copper in the V2 soft window search instead of ignoring it.
+    #[arg(long = "p6-window-soft-cross", conflicts_with = "off")]
+    pub window_soft_cross: bool,
     #[arg(
         long = "p6-grid-snap",
         default_value_t = true,
@@ -188,6 +191,7 @@ impl From<&Phase6Args> for Phase6Config {
             alternate_bend: args.alternate_bend,
             window_pin_vias: args.window_pin_vias,
             window_guard_pairs: args.window_guard_pairs,
+            window_soft_cross: args.window_soft_cross,
             row_jogs: args.rows && args.row_jogs,
             grid_snap: args.grid_snap,
             soft_probe: args.soft_probe,
@@ -315,9 +319,12 @@ mod tests {
     fn window_experiments_are_independent_and_opt_in() {
         let baseline = config(&["prog"]);
         assert!(!baseline.alternate_bend && !baseline.window_pin_vias);
-        assert!(!baseline.window_guard_pairs);
+        assert!(!baseline.window_guard_pairs && !baseline.window_soft_cross);
         let guard = config(&["prog", "--p6-window-guard-pairs"]);
-        assert!(guard.window_guard_pairs && !guard.window_pin_vias);
+        assert!(guard.window_guard_pairs && !guard.window_pin_vias && !guard.window_soft_cross);
+        let soft = config(&["prog", "--p6-window-soft-cross"]);
+        assert!(soft.window_soft_cross && !soft.window_pin_vias && !soft.window_guard_pairs);
+        assert!(TestCli::try_parse_from(["prog", "--p6-window-soft-cross", "--p6-off"]).is_err());
         let pin = config(&["prog", "--p6-window-pin-vias"]);
         assert!(pin.window_pin_vias && !pin.alternate_bend);
         let bend = config(&["prog", "--p6-alternate-bend"]);

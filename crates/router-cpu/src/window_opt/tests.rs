@@ -360,3 +360,5 @@ fn partial_removal_failure_does_not_duplicate_untouched_segment() {
 
 #[cfg(target_os = "macos")]
 mod crossing;
+#[cfg(target_os = "macos")]
+mod soft_cross;

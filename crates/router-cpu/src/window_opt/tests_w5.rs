@@ -296,6 +296,7 @@ fn rejection_telemetry_counts_attempts_and_deadline_skips() {
         alternate_bend: false,
         window_pin_vias: false,
         window_guard_pairs: false,
+        window_soft_cross: false,
         window_v2: false,
     };
     let stats = run_window_optimizer(
@@ -325,6 +326,7 @@ fn rejection_telemetry_counts_attempts_and_deadline_skips() {
         alternate_bend: false,
         window_pin_vias: false,
         window_guard_pairs: false,
+        window_soft_cross: false,
         window_v2: false,
     };
     let stats0 = run_window_optimizer(

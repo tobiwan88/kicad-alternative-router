@@ -170,12 +170,13 @@ impl Seeder<'_> {
     }
 
     /// Seeds free starts on already committed copper. `dgen` is `None` when live
-    /// copper does not block.
+    /// copper does not block; `soft_start` prices live starts instead of skipping.
     pub(crate) fn seed_extra(
         &self,
         sc: &mut AStarScratch,
         gen: u32,
         (dgen, bgen): (Option<u32>, u32),
+        soft_start: Option<(u32, u32)>,
         extra: &[TapPort],
     ) -> usize {
         let mut seeded = 0;
@@ -193,7 +194,11 @@ impl Seeder<'_> {
             {
                 continue;
             }
-            self.push_start(sc, gen, p, 0);
+            let cost = soft_start.map_or(
+                0,
+                |(live, pen)| if sc.dyn_stamp[idx] == live { pen } else { 0 },
+            );
+            self.push_start(sc, gen, p, cost);
             seeded += 1;
         }
         seeded

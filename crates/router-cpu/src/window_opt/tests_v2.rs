@@ -50,6 +50,7 @@ fn context<'a>(
         tap_ports,
         alternate_bend: false,
         window_pin_vias: false,
+        window_soft_cross: false,
         window_v2: Some(cache),
         allow_via_in_pad: false,
         t0: Instant::now(),

@@ -33,6 +33,7 @@ pub struct WindowOptConfig {
     pub alternate_bend: bool,
     pub window_pin_vias: bool,
     pub window_guard_pairs: bool,
+    pub window_soft_cross: bool,
     pub window_v2: bool,
 }
 
@@ -45,6 +46,7 @@ impl Default for WindowOptConfig {
             alternate_bend: false,
             window_pin_vias: false,
             window_guard_pairs: false,
+            window_soft_cross: false,
             window_v2: false,
         }
     }
@@ -136,6 +138,7 @@ pub(crate) struct WindowCtx<'a> {
     pub allow_via_in_pad: bool,
     pub alternate_bend: bool,
     pub window_pin_vias: bool,
+    pub window_soft_cross: bool,
     pub window_v2: Option<&'a oracle::WindowOracle>,
     pub t0: Instant,
     pub max_elapsed_ms: u64,
@@ -185,6 +188,7 @@ pub(crate) fn run_window_optimizer(
         allow_via_in_pad: config.allow_via_in_pad,
         alternate_bend: config.alternate_bend,
         window_pin_vias: config.window_pin_vias,
+        window_soft_cross: config.window_soft_cross,
         window_v2: cache.as_ref(),
         t0: start,
         max_elapsed_ms: config.max_elapsed_ms,

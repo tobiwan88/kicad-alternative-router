@@ -118,6 +118,7 @@ pub(crate) fn run_window_opt(args: WindowOptArgs<'_, '_>) -> WindowOptOut {
         alternate_bend: cfg.phase6.alternate_bend,
         window_pin_vias: cfg.phase6.window_pin_vias,
         window_guard_pairs: cfg.phase6.window_guard_pairs,
+        window_soft_cross: cfg.phase6.window_soft_cross,
         window_v2: cfg.phase6.window_v2,
         max_windows: if task_count >= 400 { 24 } else { 12 },
         max_elapsed_ms: if task_count >= 400 { 5000 } else { 1800 },

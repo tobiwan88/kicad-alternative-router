@@ -97,6 +97,12 @@ blocked_wrapper!(
 );
 blocked_wrapper!(astar_hard_blocked_exact -> Option<GridPath>, Result::ok, hard(false));
 blocked_wrapper!(
+    astar_soft_blocked_exact -> Option<GridPath>,
+    Result::ok,
+    SearchMode { dyn_mode, ..hard(false) },
+    dyn_mode: DynMode
+);
+blocked_wrapper!(
     astar_shielded -> Option<GridPath>,
     Result::ok,
     SearchMode { shield, ..hard(true) },
@@ -225,7 +231,8 @@ fn astar_hard_blocked_inner(
     if seed_tap_ports {
         seeded += seeder.seed_ports(scratch, gen, seed_block);
     }
-    seeded += seeder.seed_extra(scratch, gen, (seed_block, bgen), extra_starts);
+    let soft_start = (soft && enter_pen > 0).then_some((dgen, enter_pen));
+    seeded += seeder.seed_extra(scratch, gen, (seed_block, bgen), soft_start, extra_starts);
     if seeded == 0 {
         return Err(SearchFail::NoPath);
     }

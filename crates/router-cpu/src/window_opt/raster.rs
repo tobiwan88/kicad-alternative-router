@@ -38,6 +38,24 @@ impl Raster {
         }
         (live, ban)
     }
+
+    pub fn stamp_soft(&self, grid: &RoutingGrid, sc: &mut AStarScratch) -> (u32, u32) {
+        let live = sc.next_dyn_gen();
+        let ban = sc.next_ban_gen();
+        for &(x, y, l) in &self.movable.cells {
+            sc.dyn_stamp[grid.cell_idx(x, y, l)] = live;
+        }
+        for &(x, y) in &self.movable.vias {
+            sc.dyn_via_stamp[grid.col_idx(x, y)] = live;
+        }
+        for &(x, y, l) in &self.fixed.cells {
+            sc.ban_stamp[grid.cell_idx(x, y, l)] = ban;
+        }
+        for &(x, y) in &self.fixed.vias {
+            sc.ban_via_stamp[grid.col_idx(x, y)] = ban;
+        }
+        (live, ban)
+    }
 }
 
 pub(super) fn raster(

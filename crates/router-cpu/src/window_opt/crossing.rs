@@ -128,17 +128,46 @@ impl Crossing<'_> {
         }
         sids.sort_unstable();
         sids.dedup();
-        if sids.is_empty() || sids.len() > 4 {
+        if sids.is_empty() {
+            *stats
+                .shove_diagnostics
+                .entry("crossing_zero_blockers".into())
+                .or_default() += 1;
             stats.rejects.blocker_limit += 1;
             return false;
         }
-        let hot_before = NetPartition::of(board, drc, hot.net_id, ContactMode::Exact);
         let mut displaced_nets: Vec<NetId> = sids
             .iter()
             .filter_map(|&sid| drc.segs.get(sid).and_then(|o| o.as_ref()).map(|s| s.net_id))
             .collect();
         displaced_nets.sort_unstable();
         displaced_nets.dedup();
+        let displaced_net_count = displaced_nets.len();
+        if sids.len() > 4 {
+            *stats
+                .shove_diagnostics
+                .entry("crossing_over_budget".into())
+                .or_default() += 1;
+            *stats
+                .shove_diagnostics
+                .entry("crossing_over_budget_segs".into())
+                .or_default() += sids.len();
+            *stats
+                .shove_diagnostics
+                .entry("crossing_over_budget_nets".into())
+                .or_default() += displaced_net_count;
+            stats.rejects.blocker_limit += 1;
+            return false;
+        }
+        *stats
+            .shove_diagnostics
+            .entry("crossing_attempted".into())
+            .or_default() += 1;
+        *stats
+            .shove_diagnostics
+            .entry("crossing_attempted_nets".into())
+            .or_default() += displaced_net_count;
+        let hot_before = NetPartition::of(board, drc, hot.net_id, ContactMode::Exact);
         let displaced_before = snapshot_partitions(board, drc, &displaced_nets);
         let mut removed: Vec<SegmentIR> = Vec::new();
         let mut txn = DrcTxn::begin(drc);
@@ -200,6 +229,10 @@ impl Crossing<'_> {
                     let mut touched: HashSet<_> = displaced_nets.into_iter().collect();
                     touched.insert(hot.net_id);
                     if cache.accept(board, txn.query(), touched, Some(hot.net_id), best_score) {
+                        *stats
+                            .shove_diagnostics
+                            .entry("crossing_accepted_nets".into())
+                            .or_default() += displaced_net_count;
                         txn.commit();
                         return true;
                     }
@@ -207,6 +240,10 @@ impl Crossing<'_> {
                     let cand = evaluate_board_oracle(board, txn.query(), constraints);
                     if cand.is_strictly_better(best_score) {
                         *best_score = cand;
+                        *stats
+                            .shove_diagnostics
+                            .entry("crossing_accepted_nets".into())
+                            .or_default() += displaced_net_count;
                         txn.commit();
                         return true;
                     }
