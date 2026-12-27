@@ -11,55 +11,7 @@ from check_net_copper import compare, load_copper
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from kicad_board_io import audit_overlapping_drills
 from kicad_route_e2e import _accept_feedback, _open_nets, _thermal_sites, run_drc
-
-
-def centered_path(start, via, first):
-    # Preserve the first segment's axial reach, then join the via at 45 degrees.
-    x, y = start
-    dx, dy = via[0] - x, via[1] - y
-    if abs(dy) > abs(dx):
-        result = centered_path(start[::-1], via[::-1], first[::-1])
-        return [point[::-1] for point in result]
-    reach = first[0] - x
-    if not dy or reach * dx <= 0 or abs(reach) >= abs(dx) - abs(dy):
-        return []
-    return [(first[0], y), (via[0] - (1 if dx > 0 else -1) * abs(dy), y)]
-
-
-def xy(point):
-    return point.x, point.y
-
-
-def center_escape(api, board, pad):
-    if pad.IsLocked() or pad.GetParentFootprint().IsLocked():
-        raise ValueError("Locked pad or footprint")
-    layer = pad.GetLayer()
-    start = current = xy(pad.GetPosition())
-    tracks = [t for t in board.GetTracks() if t.GetNetCode() == pad.GetNetCode()]
-    chain = []
-    for _ in range(3):
-        touching = [t for t in tracks if t.GetLayer() == layer
-                    and current in (xy(t.GetStart()), xy(t.GetEnd()))]
-        if len(touching) != 1:
-            raise ValueError("Expected unbranched escape")
-        track = touching[0]
-        if track.Type() == api.PCB_VIA_T and len(chain) == 2:
-            break
-        if track.Type() != api.PCB_TRACE_T or track.IsLocked():
-            raise ValueError("Expected unlocked straight track")
-        tracks.remove(track)
-        flipped = xy(track.GetEnd()) == current
-        current = xy(track.GetStart() if flipped else track.GetEnd())
-        chain.append((track, flipped, current))
-    if not any(t.Type() == api.PCB_VIA_T and xy(t.GetPosition()) == current for t in tracks):
-        raise ValueError("No terminal via")
-    bends = centered_path(start, current, chain[0][2])
-    if not bends:
-        raise ValueError("No centered escape")
-    points = [start, *bends[-(len(chain) - 1):], current]
-    for i, (track, flipped, _) in enumerate(chain):
-        track.SetStart(api.VECTOR2I(*points[i + int(flipped)]))
-        track.SetEnd(api.VECTOR2I(*points[i + int(not flipped)]))
+from thermal_escape_geometry import centered_path, center_escape
 
 
 def probe(source, ref, number):

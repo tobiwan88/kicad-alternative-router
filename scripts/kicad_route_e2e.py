@@ -84,6 +84,27 @@ if cmd == "prepare":
     pcbnew.SaveBoard(prep_pcb, b)
     if not pcbnew.ExportSpecctraDSN(b, out_dsn):
         raise RuntimeError(f"ExportSpecctraDSN failed for {prep_pcb}")
+elif cmd == "center":
+    from thermal_escape_geometry import center_escape
+    source, output, target, info = sys.argv[3:7]
+    b = pcbnew.LoadBoard(source)
+    pads = [pad for fp in b.GetFootprints() for pad in fp.Pads()
+            if fp.GetReference() + "." + pad.GetNumber() == target]
+    try:
+        if len(pads) != 1 or pads[0].GetAttribute() != pcbnew.PAD_ATTRIB_SMD:
+            raise ValueError("Expected one SMD pad")
+        pad = pads[0]
+        center_escape(pcbnew, b, pad)
+    except ValueError as exc:
+        result = {"reason": str(exc)}
+    else:
+        filler = pcbnew.ZONE_FILLER(b)
+        filler.Fill(b.Zones())
+        pcbnew.SaveBoard(output, b)
+        saved = pcbnew.LoadBoard(output)
+        result = dict(uid=pad.m_Uuid.AsString(), net=pad.GetNetname(), stats=board_stats(saved),
+                      overlaps=bio.audit_overlapping_drills(pcbnew, saved))
+    Path(info).write_text(json.dumps(result))
 elif cmd == "import":
     prep_pcb, ses_path, out_pcb, refill_flag, stats_json, preserve_flag, overlap_json = sys.argv[3:10]
     b = pcbnew.LoadBoard(prep_pcb)
@@ -230,6 +251,51 @@ def _accept_feedback(current: dict[str, Any], retry: dict[str, Any]) -> bool:
     return any(retry[k] < current[k] for k in keys)
 
 
+def _accept_center(before, after, uid, net):
+    # KiCad may choose different ratsnest representatives after refill.
+    cleared = _thermal_sites(before) - _thermal_sites(after)
+    return bool(net and not _open_nets(after)[net]
+                and not after["geometric_drc_errors"] and not after["overlapping_drills"]
+                and any(uid in site[1:] for site in cleared)
+                and _accept_feedback(before, after))
+
+
+def _center_retry(source, target, before):
+    candidate = source.with_name("centered.kicad_pcb")
+    info = source.with_name("centered.json")
+    report = dict(mode="center", target=target, accepted=False)
+
+    def sync_rules():
+        for suffix in (".kicad_pro", ".kicad_dru"):
+            rules = source.with_suffix(suffix)
+            if rules.exists():
+                shutil.copy2(rules, candidate.with_suffix(suffix))
+
+    sync_rules()
+    subprocess.run([str(KICAD_PYTHON), "-c", PCBNEW_E2E_SCRIPT,
+                    str(Path(resolve_board_io_path()).parent), "center",
+                    str(source), str(candidate), target, str(info)], check=True)
+    data = json.loads(info.read_text())
+    if "reason" in data:
+        report["reason"] = data["reason"]
+        return report, None
+    sync_rules()
+    after = run_drc(candidate, info.with_suffix(".drc.json"), True, data["overlaps"])
+    report["attempts"] = [{k: v for k, v in d.items() if not k.startswith("_")}
+                          for d in (before, after)]
+    report["edited_net"] = data["net"]
+    report["remaining_net_opens"] = _open_nets(after)[data["net"]]
+    report["increased_opens"] = dict(_open_nets(after) - _open_nets(before))
+    report["accepted"] = _accept_center(before, after, data["uid"], data["net"])
+    if report["accepted"]:
+        report["router_metrics_scope"] = "before_center"
+        report["constraint_report_scope"] = "before_center"
+        return report, (candidate, data["stats"], after)
+    report["reason"] = ("Edited net still open" if report["remaining_net_opens"]
+                        else "Target clearance or regression check failed")
+    return report, None
+
+
 def _focus_from_drc(drc_res: dict[str, Any]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
 
@@ -365,6 +431,8 @@ def main() -> int:
     ap.add_argument("--no-window-opt", action="store_true", help="Disable exact-oracle Metal window optimization")
     ap.add_argument("--focus-windows", type=Path, default=None, help="JSON focus windows for window optimization")
     retry = ap.add_mutually_exclusive_group()
+    retry.add_argument("--thermal-center-retry", metavar="REF.PAD",
+                       help="Try a centered SMD escape on one starved pad after full routing")
     retry.add_argument("--thermal-access-retry", action="store_true",
                        help="On starved thermals, retry once without extra tap ports")
     retry.add_argument("--drc-feedback-pass", action="store_true", help="One targeted retry routing pass from KiCad DRC focus windows")
@@ -375,6 +443,12 @@ def main() -> int:
         help="Export compiled constraints.v1 rules as KiCad 10 .kicad_dru",
     )
     args = ap.parse_args()
+    if args.thermal_center_retry is not None and (
+        not re.fullmatch(r".+\..+", args.thermal_center_retry) or args.no_drc or args.no_refill_zones
+        or args.incremental or args.keep_locked or args.constraints or args.auto_diff_pairs
+        or args.diff_pair or args.length_match or args.impedance or args.export_trace
+    ):
+        ap.error("--thermal-center-retry requires REF.PAD, full routing, refill, DRC and no trace or pair/length constraints")
     if args.thermal_access_retry and (args.no_drc or any(
         flag.split("=")[0] in ("--p6-off", "--p6-access") for flag in args.router_arg
     )):
@@ -612,6 +686,13 @@ def main() -> int:
         retry_report = None
         if drc_res is not None:
             thermal = drc_res.get("starved_thermal_count", 0) > 0
+            if args.thermal_center_retry and thermal:
+                if (rrep.get("constraint_report") or {}).get("active") is not False or strip_mode != "all":
+                    retry_report = dict(mode="center", accepted=False, reason="Active or unknown constraints or preserved copper")
+                else:
+                    retry_report, selected = _center_retry(tmp_out_pcb, args.thermal_center_retry, drc_res)
+                    if selected:
+                        tmp_out_pcb, stats, drc_res = selected
             disable_access = args.thermal_access_retry and thermal
             focus = []
             if args.drc_feedback_pass and (thermal or drc_res["unconnected_count"] > 0):

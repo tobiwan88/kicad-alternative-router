@@ -74,3 +74,7 @@ The [fixed-strategy trials](../benchmarks/reports/wave73.md#w73e--final-schedule
 ### Wave 7.4a follow-up
 
 The [U5 experiment](../benchmarks/reports/wave74.md) identified a local correction on both power-board strategies. Test integration on fresh runs, including /LX connectivity after refill. On DDR5, inspect the DQ2 via pair next to J1.195 and test a transactional reroute without displacing other signals. Neither observation closes a release gate.
+
+### Wave 7.4b follow-up
+
+The [wrapper retry](../benchmarks/reports/wave74.md#wave-74b--integration-in-the-kicad-wrapper) now applies the local repair to a named pad with rollback. The remaining /GND open blocks acceptance on split_plane_8. Keep the retry opt-in. Test the DDR5 J1.195 case next, with explicit DQ2 geometry and connectivity checks.
