@@ -75,35 +75,7 @@ pub(crate) fn path_to_geometry_ex(
         });
     }
 
-    for w in gpath.windows(2) {
-        let (x0, y0, l0) = w[0];
-        let (x1, y1, l1) = w[1];
-        if l0 != l1 {
-            let (vx, vy) = grid.cell_to_nm(x0, y0);
-            vias.push(ViaIR {
-                net_id: task.net_id,
-                x_nm: vx,
-                y_nm: vy,
-                diameter_nm: task.via_dia_nm,
-                drill_nm: task.via_drill_nm,
-                via_def_idx: task.via_def_idx,
-                top_layer: 0,
-                bottom_layer: board.num_layers().saturating_sub(1),
-            });
-        } else if x0 != x1 || y0 != y1 {
-            let (ax, ay) = grid.cell_to_nm(x0, y0);
-            let (bx, by) = grid.cell_to_nm(x1, y1);
-            segs.push(SegmentIR {
-                net_id: task.net_id,
-                layer_idx: l0,
-                width_nm: task.width_nm,
-                ax_nm: ax,
-                ay_nm: ay,
-                bx_nm: bx,
-                by_nm: by,
-            });
-        }
-    }
+    append_grid_copper(board, grid, task, gpath, &mut segs, &mut vias);
 
     if let Some((access, _)) = goal_access {
         segs.extend(access_segs(access).rev().map(reversed));
@@ -293,4 +265,43 @@ pub(crate) fn deduplicate_vias(vias: Vec<ViaIR>) -> Vec<ViaIR> {
         }
     }
     out
+}
+
+pub(crate) fn append_grid_copper(
+    board: &BoardIR,
+    grid: &RoutingGrid,
+    task: &RouteTask,
+    gpath: &[(usize, usize, usize)],
+    segs: &mut Vec<SegmentIR>,
+    vias: &mut Vec<ViaIR>,
+) {
+    for w in gpath.windows(2) {
+        let (x0, y0, l0) = w[0];
+        let (x1, y1, l1) = w[1];
+        if l0 != l1 {
+            let (vx, vy) = grid.cell_to_nm(x0, y0);
+            vias.push(ViaIR {
+                net_id: task.net_id,
+                x_nm: vx,
+                y_nm: vy,
+                diameter_nm: task.via_dia_nm,
+                drill_nm: task.via_drill_nm,
+                via_def_idx: task.via_def_idx,
+                top_layer: 0,
+                bottom_layer: board.num_layers().saturating_sub(1),
+            });
+        } else if x0 != x1 || y0 != y1 {
+            let (ax, ay) = grid.cell_to_nm(x0, y0);
+            let (bx, by) = grid.cell_to_nm(x1, y1);
+            segs.push(SegmentIR {
+                net_id: task.net_id,
+                layer_idx: l0,
+                width_nm: task.width_nm,
+                ax_nm: ax,
+                ay_nm: ay,
+                bx_nm: bx,
+                by_nm: by,
+            });
+        }
+    }
 }

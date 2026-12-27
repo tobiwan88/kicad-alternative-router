@@ -8,6 +8,7 @@ mod legacy_raster;
 pub(crate) mod metal_dispatch;
 pub(crate) mod open_ripup;
 pub(crate) mod oracle;
+mod path_audit;
 mod raster;
 mod v2;
 

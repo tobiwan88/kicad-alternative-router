@@ -342,3 +342,69 @@ fn repeated_crossings_count_the_same_foreign_via_once() {
     assert_eq!(stats.unique_blocking_vias(), 1);
     assert!(stats.blocking_sites.contains(&ViaSite::from(&blocker)));
 }
+
+#[test]
+fn pin_filter_checks_off_grid_leads_and_fixed_landing_cells() {
+    let board = mk_board(
+        2,
+        vec![net(1, "A", vec![0, 1]), net(2, "B", vec![])],
+        vec![
+            pad(0, 1, 2 * M, 5 * M, 1, false),
+            pad(1, 1, 8 * M, 5 * M, 1, false),
+        ],
+        vec![],
+    );
+    let grid = RoutingGrid::build(&board, 250_000);
+    let task = metal_dispatch::synth_task_for_pads(&board, 1, 0, 1).unwrap();
+    let (x, y) = grid.nm_to_cell_clamped(4 * M, 5 * M);
+    let mut access = TapPort::plain(x, y, 1, 0);
+    access.access = Some(Arc::new(AccessPort {
+        geom: Arc::new(AccessGeom {
+            pad_id: 0,
+            segs: vec![seg(1, 0, (2 * M, 5 * M), (4 * M, 5 * M), 200_000)],
+            via: via(1, 4 * M, 5 * M),
+        }),
+        stub: vec![],
+        assigned: false,
+    }));
+    let ports = vec![vec![access, TapPort::plain(x, y, 0, 0)]];
+    let c = CompiledConstraints::empty(&board);
+    for net_id in [1, 2] {
+        let mut d = DrcEngine::new(&board);
+        d.add_via(via(net_id, 3 * M, 5 * M));
+        let cache = WindowOracle::new(&board, &d);
+        let ctx = context(&board, &grid, &c, &ports, &cache);
+        let hot = super::tests::hot_window();
+        let mut best = evaluate_board_oracle(&board, &mut d, &c);
+        let mut stats = WindowOptStats::default();
+        let mut window = v2::Window {
+            ctx,
+            hot: &hot,
+            cache: &cache,
+            stats: &mut stats,
+            best: &mut best,
+        };
+        let raw = vec![(x, y, 1), (x + 1, y, 1)];
+        let access = ports[0][0].access.as_ref().unwrap();
+        window.audit_path(
+            &mut d,
+            &task,
+            &raw,
+            (&access.geom.segs, std::slice::from_ref(&access.geom.via)),
+            false,
+        );
+        let expected = if net_id == 1 {
+            "cpu_foreign_none"
+        } else {
+            "cpu_foreign_conversion_only"
+        };
+        assert_eq!(stats.shove_diagnostics[expected], 1);
+        let mut ends = vec![(x, y, 1), (x, y, 0)];
+        path_audit::screen_terminals(ctx, &mut d, &task, &[0, 1], &mut ends, &[(x, y, 0)]);
+        if net_id == 1 {
+            assert_eq!(ends, vec![(x, y, 1)]);
+        } else {
+            assert!(ends.is_empty());
+        }
+    }
+}

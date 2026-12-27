@@ -20,6 +20,10 @@ The [thermal and DDR5 ablations](../benchmarks/reports/wave71.md) leave both gat
 
 For the next wave, start with the assigned layout. Extract one blocked endpoint and its actual via owner. Change only that neighborhood, check the displaced net and every previously connected neighbor, then refill and compare KiCad findings. Record rollback reasons. Start with DQS_P and DQ7 on DDR5 and U5 pad 10 on the local power board. A full reroute is a diagnostic control, not evidence that local repair works.
 
+### Follow-up on local repairs
+
+The [fixed-arm test](../benchmarks/reports/wave71.md#wave-72--distinguishing-raster-conflicts-from-pad-connections) closed three J1 connections in three paired trials. The selected portfolio still introduces five new opens relative to the default. Keep 7.2 open. Inspect the compiled pair constraints for CLK and TDQS before permitting more displaced segments. Separate zero blockers from over-budget paths and count distinct displaced nets. Repeat both same-arm and portfolio comparisons with KiCad refill, endpoint identities and per-net copper changes.
+
 ## Work order
 
 | Step | Experiment and owner | Exit check |

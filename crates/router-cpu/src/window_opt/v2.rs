@@ -67,8 +67,25 @@ impl Window<'_> {
             self.stats.rejects.oracle_rejected += 1;
             return false;
         }
-        let starts = self.terminals(&hot.src_pad_ids);
-        let goals = self.terminals(&hot.dst_pad_ids);
+        let protected = protected_nets(ctx.constraints);
+        let blocks = raster(ctx, drc, hot.roi_cells, hot.net_id, &protected);
+        let mut starts = self.terminals(&hot.src_pad_ids);
+        let mut goals = self.terminals(&hot.dst_pad_ids);
+        if ctx.window_pin_vias {
+            for (ids, cells) in [
+                (&hot.src_pad_ids, &mut starts),
+                (&hot.dst_pad_ids, &mut goals),
+            ] {
+                super::path_audit::screen_terminals(
+                    ctx,
+                    drc,
+                    &task,
+                    ids,
+                    cells,
+                    &blocks.fixed.cells,
+                );
+            }
+        }
         if starts.is_empty() || goals.is_empty() {
             self.stats.rejects.no_terminal += 1;
             return false;
@@ -81,8 +98,6 @@ impl Window<'_> {
             .iter()
             .map(|&(x, y, l)| grid.cell_idx(x, y, l))
             .collect();
-        let protected = protected_nets(ctx.constraints);
-        let blocks = raster(ctx, drc, hot.roi_cells, hot.net_id, &protected);
         let (live, mut ban) = blocks.stamp(grid, sc);
         let (a, b, c, d) = hot.roi_cells;
         let (x, y) = grid.cell_to_nm(a, b);
@@ -124,7 +139,9 @@ impl Window<'_> {
             let mut costs = [(55, 3), (85, 1), (55, 1), (85, 3), (120, 5), (30, 2)].into_iter();
             let mut gpu = paths.into_iter();
             while inspected < 6 && !self.expired() {
-                let path = if let Some(p) = gpu.next() {
+                let gpu_path = gpu.next();
+                let from_gpu = gpu_path.is_some();
+                let path = if let Some(p) = gpu_path {
                     p
                 } else {
                     let Some((vc, pl)) = costs.next() else { break };
@@ -173,6 +190,7 @@ impl Window<'_> {
                     self.stats.rejects.no_terminal += 1;
                     continue;
                 };
+                let raw = ctx.window_pin_vias.then(|| path.clone());
                 let path = splice_access(path, ctx.board, &task, ctx.tap_ports);
                 let Some((segs, vias)) = path_to_geometry_ex(
                     ctx.board,
@@ -189,7 +207,12 @@ impl Window<'_> {
                 };
                 match self.try_candidate(drc, &protected, &segs, &vias) {
                     Candidate::Accepted => return true,
-                    Candidate::Blocked if hot.kind == "open" => crossings.push((segs, vias)),
+                    Candidate::Blocked if hot.kind == "open" => {
+                        if let Some(raw) = raw {
+                            self.audit_path(drc, &task, &raw, (&segs, &vias), from_gpu);
+                        }
+                        crossings.push((segs, vias));
+                    }
                     Candidate::Blocked => self.stats.rejects.drc_conflict += 1,
                     Candidate::Rejected => {}
                 }
