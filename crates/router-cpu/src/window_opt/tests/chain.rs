@@ -133,7 +133,7 @@ fn local_endpoint_reroute_unblocks_snapped_start_cell() {
     let orig = seg(1, (2_000_000, 4_900_000), (6_000_000, 5_000_000));
     assert!(drc.is_segment_legal(&orig, None));
     let mut scratch = AStarScratch::new(grid.total_cells(), grid.width * grid.height);
-    scratch.exact_stamps = true;
+    scratch.release_start = true;
     let empty_ports: Vec<Vec<crate::types::TapPort>> = vec![Vec::new(); board.pads.len()];
     let res = foreign::local_endpoint_reroute(
         &board,

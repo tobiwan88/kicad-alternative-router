@@ -66,3 +66,7 @@ HAN RS485 returned 0 opens / 11 errors for Wave 6D and 1 / 10 for Freerouting on
 ## Clearance and import follow-up
 
 [Wave 7.3](../benchmarks/reports/wave73.md) isolated a stale generated zone causing an SES via net change. Rebuild stale prepared boards and DSNs together before measuring either router. The exact-stamp option reduces total opens on three controls but adds opens on other nets. Keep it experimental. Next compare a single fixed strategy, preserve connected pads on CA4 and the power board, then repeat the portfolio gate. No speed claim on these incomplete routes.
+
+### Wave 7.3 follow-up
+
+The [fixed-strategy trials](../benchmarks/reports/wave73.md#w73e--final-scheduled-pass-only) support testing late local repairs. Keep global mask changes and final masks opt-in. The latter helped one DDR5 strategy in three pairs, left the second at 12 opens and did not fix the thermal regression. Next isolate the open GND endpoints and U5 pad 10 on the power board. Compare a bounded local change against the same strategy with unchanged neighbors, then recheck the full portfolio. Record final_mask_pending and actual round counts to distinguish inactive experiments from failed repairs.

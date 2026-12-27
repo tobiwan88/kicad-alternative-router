@@ -199,3 +199,25 @@ fn check_parity(board: BoardIR, phase6: Phase6Config, expected: (usize, usize, u
     assert_eq!(res.metrics.internal_drc_violations, 0);
     assert_eq!(res.metrics.unrouted_tasks, 0);
 }
+
+#[test]
+fn final_masks_only_activate_on_the_scheduled_round() {
+    let board = dense_parity_board();
+    let pending = |enabled, rounds| {
+        let cfg = RouterConfig {
+            threads: 1,
+            portfolio_size: 1,
+            backend: BackendMode::Cpu,
+            phase6: Phase6Config {
+                fixed_rounds: Some(rounds),
+                final_masks: enabled,
+                ..Phase6Config::off()
+            },
+            ..Default::default()
+        };
+        route_board(&board, &cfg).metrics.phase6.final_mask_pending
+    };
+    assert_eq!(pending(false, 1), 0);
+    assert_eq!(pending(true, 0), 0);
+    assert!(pending(true, 1) > 0);
+}

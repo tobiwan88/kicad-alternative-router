@@ -1,4 +1,13 @@
+use router_cpu::phase6::StampParts;
 use router_cpu::{AccessMode, Phase6Config};
+
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+enum StampPart {
+    Radii,
+    Margins,
+    Start,
+    Boundary,
+}
 
 #[derive(clap::ValueEnum, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AccessArg {
@@ -48,6 +57,12 @@ pub struct Phase6Args {
     /// Use separate copper/drill radii, full repair margins and endpoint start release.
     #[arg(long = "p6-exact-stamps", conflicts_with = "off")]
     pub exact_stamps: bool,
+    /// Isolate individual clearance experiments for fixed-arm comparisons.
+    #[arg(long = "p6-stamp-parts", value_enum, value_delimiter = ',', conflicts_with_all = ["off", "exact_stamps"])]
+    stamp_parts: Vec<StampPart>,
+    /// Use full DRC masks for unresolved tasks in the last scheduled first pass.
+    #[arg(long = "p6-final-masks", conflicts_with_all = ["off", "exact_stamps", "stamp_parts"])]
+    final_masks: bool,
     #[arg(long = "p6-fixed-rounds")]
     pub fixed_rounds: Option<usize>,
     #[arg(
@@ -192,7 +207,14 @@ impl From<&Phase6Args> for Phase6Config {
             reserve_cost: args.reserve_cost,
             access_evict: args.evict,
             roi_stamp: args.roi_stamp,
+            final_masks: args.final_masks,
             exact_stamps: args.exact_stamps,
+            stamp_parts: StampParts {
+                radii: args.stamp_parts.contains(&StampPart::Radii),
+                margins: args.stamp_parts.contains(&StampPart::Margins),
+                start: args.stamp_parts.contains(&StampPart::Start),
+                boundary: args.stamp_parts.contains(&StampPart::Boundary),
+            },
             fixed_rounds: args.fixed_rounds,
             rows: args.rows,
             alternate_bend: args.alternate_bend,
@@ -321,6 +343,64 @@ mod tests {
             Some(13)
         );
         assert!(TestCli::try_parse_from(["prog", "--no-island-stitching", "--p6-off"]).is_err());
+    }
+
+    #[test]
+    fn stamp_parts_are_independent() {
+        let parts = |value| config(&["prog", "--p6-stamp-parts", value]).stamps();
+        assert_eq!(config(&["prog"]).stamps(), StampParts::default());
+        assert_eq!(
+            parts("radii,margins,start"),
+            config(&["prog", "--p6-exact-stamps"]).stamps()
+        );
+        for (name, expected) in [
+            (
+                "radii",
+                StampParts {
+                    radii: true,
+                    ..Default::default()
+                },
+            ),
+            (
+                "margins",
+                StampParts {
+                    margins: true,
+                    ..Default::default()
+                },
+            ),
+            (
+                "start",
+                StampParts {
+                    start: true,
+                    ..Default::default()
+                },
+            ),
+            (
+                "boundary",
+                StampParts {
+                    boundary: true,
+                    ..Default::default()
+                },
+            ),
+        ] {
+            assert_eq!(parts(name), expected);
+        }
+        for incompatible in ["--p6-off", "--p6-exact-stamps"] {
+            assert!(
+                TestCli::try_parse_from(["prog", incompatible, "--p6-stamp-parts=start"]).is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn final_masks_are_isolated() {
+        assert!(!config(&["prog"]).final_masks);
+        let cfg = config(&["prog", "--p6-final-masks"]);
+        assert!(cfg.final_masks);
+        assert_eq!(cfg.stamps(), StampParts::default());
+        for flag in ["--p6-off", "--p6-exact-stamps", "--p6-stamp-parts=start"] {
+            assert!(TestCli::try_parse_from(["prog", flag, "--p6-final-masks"]).is_err());
+        }
     }
 
     #[test]

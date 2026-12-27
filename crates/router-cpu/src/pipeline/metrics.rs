@@ -116,6 +116,7 @@ pub(crate) fn run_window_opt(args: WindowOptArgs<'_, '_>) -> WindowOptOut {
     let t_wo = Instant::now();
     let wo_config = crate::window_opt::WindowOptConfig {
         exact_stamps: cfg.phase6.exact_stamps,
+        stamp_parts: cfg.phase6.stamp_parts,
         alternate_bend: cfg.phase6.alternate_bend,
         window_pin_vias: cfg.phase6.window_pin_vias,
         window_guard_pairs: cfg.phase6.window_guard_pairs,

@@ -183,7 +183,7 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
             2
         };
         let cur_smd_pen = smd_pen_for_round(cfg.allow_via_in_pad, round);
-        let margin_shrink_nm = if round >= 4 && !cfg.phase6.exact_stamps {
+        let margin_shrink_nm = if round >= 4 && !cfg.phase6.stamps().margins {
             ctx.grid.pitch_nm / 3
         } else {
             0
@@ -194,6 +194,13 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
             Vec::new()
         };
         let pass1_start = fair.then(Instant::now);
+        let saved = (ctx.scratch.strict_boundary, ctx.scratch.exact_stamps);
+        let local = cfg.phase6.final_masks && round + 1 == max_rounds;
+        if local {
+            ctx.p6_stats.final_mask_pending = current_pending.len();
+            ctx.scratch.strict_boundary = true;
+            ctx.scratch.exact_stamps = true;
+        }
         let (mut next_pending, mut made_progress) = pass1::attempt_round(
             &mut ctx,
             &mut state,
@@ -202,11 +209,12 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
             round,
             cur_plane_mult,
             cur_smd_pen,
-            margin_shrink_nm,
+            if local { 0 } else { margin_shrink_nm },
             min_budget_round,
             repair_budget_s,
             t_rep_start,
         );
+        (ctx.scratch.strict_boundary, ctx.scratch.exact_stamps) = saved;
         if let Some(start) = pass1_start {
             ctx.p6_stats.pass1_ms += ctx.clock(start) * 1000.0;
         }

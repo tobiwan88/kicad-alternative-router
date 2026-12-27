@@ -11,13 +11,23 @@ pub enum AccessMode {
     Assigned,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StampParts {
+    pub radii: bool,
+    pub margins: bool,
+    pub start: bool,
+    pub boundary: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct Phase6Config {
     pub access: AccessMode,
     pub reserve_cost: u32,
     pub access_evict: bool,
     pub roi_stamp: bool,
+    pub final_masks: bool,
     pub exact_stamps: bool,
+    pub stamp_parts: StampParts,
     pub fixed_rounds: Option<usize>,
     pub rows: bool,
     pub row_jogs: bool,
@@ -52,7 +62,9 @@ impl Default for Phase6Config {
             reserve_cost: 300,
             access_evict: false,
             roi_stamp: true,
+            final_masks: false,
             exact_stamps: false,
+            stamp_parts: StampParts::default(),
             fixed_rounds: None,
             rows: true,
             row_jogs: false,
@@ -82,14 +94,36 @@ impl Default for Phase6Config {
     }
 }
 
+impl StampParts {
+    pub(crate) fn resolve(self, exact: bool) -> Self {
+        StampParts {
+            radii: exact || self.radii,
+            margins: exact || self.margins,
+            start: exact || self.start,
+            boundary: self.boundary,
+        }
+    }
+}
+
 impl Phase6Config {
+    pub fn stamps(&self) -> StampParts {
+        self.stamp_parts.resolve(self.exact_stamps)
+    }
+
     pub const fn off() -> Self {
         Self {
             access: AccessMode::Off,
             reserve_cost: 0,
             access_evict: false,
             roi_stamp: false,
+            final_masks: false,
             exact_stamps: false,
+            stamp_parts: StampParts {
+                radii: false,
+                margins: false,
+                start: false,
+                boundary: false,
+            },
             fixed_rounds: None,
             rows: false,
             row_jogs: false,
@@ -150,6 +184,8 @@ pub struct Phase6Stats {
     pub p2_cap_hit: usize,
     #[serde(default)]
     pub p2_no_path: usize,
+    #[serde(default)]
+    pub final_mask_pending: usize,
     #[serde(default)]
     pub pass1_ms: f64,
     #[serde(default)]

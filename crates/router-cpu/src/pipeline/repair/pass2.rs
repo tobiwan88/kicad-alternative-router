@@ -368,7 +368,7 @@ pub(super) fn run_pass2(
     mut schedule: Option<&mut Schedule>,
     params: &Pass2Params,
 ) -> (Vec<usize>, bool) {
-    let shrink_nm = if ctx.cfg.phase6.exact_stamps {
+    let shrink_nm = if ctx.cfg.phase6.stamps().margins {
         0
     } else {
         ctx.grid.pitch_nm / 3

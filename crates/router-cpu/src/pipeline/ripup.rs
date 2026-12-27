@@ -12,6 +12,14 @@ use drc_check::DrcEngine;
 use grid_core::geom::dist_pt_seg;
 use grid_core::{BoardIR, CompiledConstraints, RoutingGrid, SegmentIR, ViaIR};
 
+pub(super) fn stamp_blocks(distance: f64, radius_nm: i64, strict: bool) -> bool {
+    if strict {
+        distance < radius_nm as f64 - 0.5
+    } else {
+        distance <= radius_nm as f64 + 500.0
+    }
+}
+
 pub(crate) fn stamp_committed_into_dyn(
     grid: &RoutingGrid,
     board: &BoardIR,
@@ -41,17 +49,15 @@ pub(crate) fn stamp_committed_into_dyn(
         if gx0 > gx1 || gy0 > gy1 {
             continue;
         }
-        let rw_f = r_wire as f64 + 500.0;
-        let rv_f = r_via as f64 + 500.0;
         for y in gy0..=gy1 {
             let yn = grid.origin_y_nm + y as i64 * pitch;
             for x in gx0..=gx1 {
                 let xn = grid.origin_x_nm + x as i64 * pitch;
                 let d = dist_pt_seg(xn, yn, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm);
-                if d <= rw_f {
+                if stamp_blocks(d, r_wire, scratch.strict_boundary) {
                     scratch.dyn_stamp[grid.cell_idx(x, y, seg.layer_idx)] = dgen;
                 }
-                if d <= rv_f {
+                if stamp_blocks(d, r_via, scratch.strict_boundary) {
                     scratch.dyn_via_stamp[grid.col_idx(x, y)] = dgen;
                 }
             }
@@ -71,19 +77,17 @@ pub(crate) fn stamp_committed_into_dyn(
         if gx0 > gx1 || gy0 > gy1 {
             continue;
         }
-        let rw_f = r_wire as f64 + 500.0;
-        let rv_f = r_via as f64 + 500.0;
         for y in gy0..=gy1 {
             let yn = grid.origin_y_nm + y as i64 * pitch;
             for x in gx0..=gx1 {
                 let xn = grid.origin_x_nm + x as i64 * pitch;
                 let d = ((xn - v.x_nm) as f64).hypot((yn - v.y_nm) as f64);
-                if d <= rw_f {
+                if stamp_blocks(d, r_wire, scratch.strict_boundary) {
                     for l in 0..grid.layers {
                         scratch.dyn_stamp[grid.cell_idx(x, y, l)] = dgen;
                     }
                 }
-                if d <= rv_f {
+                if stamp_blocks(d, r_via, scratch.strict_boundary) {
                     scratch.dyn_via_stamp[grid.col_idx(x, y)] = dgen;
                 }
             }
