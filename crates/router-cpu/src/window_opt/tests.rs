@@ -363,4 +363,6 @@ mod chain;
 #[cfg(target_os = "macos")]
 mod crossing;
 #[cfg(target_os = "macos")]
+mod net_evict;
+#[cfg(target_os = "macos")]
 mod soft_cross;

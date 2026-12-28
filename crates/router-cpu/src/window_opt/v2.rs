@@ -83,6 +83,9 @@ impl Window<'_> {
             self.stats.rejects.oracle_rejected += 1;
             return false;
         }
+        if super::plane_drop::try_plane_drop(self, drc, metal.as_deref_mut(), sc) {
+            return true;
+        }
         let protected = self.stats.protected_neighbors(ctx.constraints);
         let blocks = raster(ctx, drc, hot.roi_cells, hot.net_id, &protected);
         let mut starts = self.terminals(&hot.src_pad_ids);

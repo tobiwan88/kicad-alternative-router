@@ -328,20 +328,8 @@ pub(crate) fn try_foreign_reroute(
     max_elapsed_ms: u64,
 ) -> bool {
     let mut stats = WindowOptStats::default();
-    let ctx = WindowCtx {
-        board,
-        grid,
-        tap_ports,
-        constraints,
-        allow_via_in_pad,
-        t0,
-        max_elapsed_ms,
-        alternate_bend: false,
-        window_pin_vias: false,
-        window_soft_cross: false,
-        window_merge_chains: false,
-        window_v2: None,
-    };
+    let mut ctx = WindowCtx::test_default(board, grid, tap_ports, constraints, None);
+    (ctx.allow_via_in_pad, ctx.t0, ctx.max_elapsed_ms) = (allow_via_in_pad, t0, max_elapsed_ms);
     try_foreign_reroute_stats(ctx, drc, hot, scratch, best_score, &mut stats)
 }
 pub(crate) fn try_foreign_reroute_stats(

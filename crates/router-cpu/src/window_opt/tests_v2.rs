@@ -43,20 +43,7 @@ fn context<'a>(
     tap_ports: &'a [Vec<TapPort>],
     cache: &'a WindowOracle,
 ) -> WindowCtx<'a> {
-    WindowCtx {
-        board,
-        grid,
-        constraints,
-        tap_ports,
-        alternate_bend: false,
-        window_pin_vias: false,
-        window_soft_cross: false,
-        window_merge_chains: false,
-        window_v2: Some(cache),
-        allow_via_in_pad: false,
-        t0: Instant::now(),
-        max_elapsed_ms: 10000,
-    }
+    WindowCtx::test_default(board, grid, tap_ports, constraints, Some(cache))
 }
 
 #[test]

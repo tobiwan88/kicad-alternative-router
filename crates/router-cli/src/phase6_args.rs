@@ -91,6 +91,9 @@ pub struct Phase6Args {
     /// Coalesce removed same-net crossing chains across free interior vertices before rerouting.
     #[arg(long = "p6-window-merge-chains", conflicts_with = "off")]
     pub window_merge_chains: bool,
+    /// Transactionally evict and end-to-end reroute a single non-protected blocking net (including movable vias) in V2 window repairs.
+    #[arg(long = "p6-window-net-evict", conflicts_with = "off")]
+    pub window_net_evict: bool,
     #[arg(
         long = "p6-grid-snap",
         default_value_t = true,
@@ -222,6 +225,7 @@ impl From<&Phase6Args> for Phase6Config {
             window_guard_pairs: args.window_guard_pairs,
             window_soft_cross: args.window_soft_cross,
             window_merge_chains: args.window_merge_chains,
+            window_net_evict: args.window_net_evict,
             row_jogs: args.rows && args.row_jogs,
             grid_snap: args.grid_snap,
             soft_probe: args.soft_probe,
@@ -424,7 +428,10 @@ mod tests {
         assert!(soft.window_soft_cross && !soft.window_pin_vias && !soft.window_guard_pairs);
         assert!(!soft.window_merge_chains);
         let merge = config(&["prog", "--p6-window-merge-chains"]);
-        assert!(merge.window_merge_chains && !merge.window_soft_cross);
+        assert!(merge.window_merge_chains && !merge.window_soft_cross && !merge.window_net_evict);
+        let evict = config(&["prog", "--p6-window-net-evict"]);
+        assert!(evict.window_net_evict && !evict.window_merge_chains);
+        assert!(TestCli::try_parse_from(["prog", "--p6-window-net-evict", "--p6-off"]).is_err());
         assert!(TestCli::try_parse_from(["prog", "--p6-window-merge-chains", "--p6-off"]).is_err());
         assert!(TestCli::try_parse_from(["prog", "--p6-window-soft-cross", "--p6-off"]).is_err());
         let pin = config(&["prog", "--p6-window-pin-vias"]);

@@ -114,3 +114,16 @@ The [repeated DQ4 escape](../benchmarks/reports/wave75.md#w75e-repeated-shorter-
 ### Wave 7.5f follow-up
 
 The [DQS_P replay](../benchmarks/reports/wave75.md#w75f--separate-strobe-pairs) leaves TDQS_N open. Keep the two pairs distinct. Start from the W75f output and replace TDQS_P and TDQS_N together. The first two-via assignment split VDD, so constrain the In4.Cu crossing and recheck all pads, plane fills and protected copper. The replay still uses manually selected geometry and fails the pair-quality gate.
+
+## Wave 8 pivot — generalization and zero-hardcoding rule
+
+Waves 7.4–7.5 served as constructive physical existence proofs: they demonstrated that `crabby_1s` starved thermals and `antmicro_ddr5_testbed` opens have DRC-clean, plane-preserving geometric solutions. However, board-specific coordinate replays (`ca6_escape.json`, `dqs_escape.json`, `dq4_escape.py`) and named-pad/named-net CLI wrapper retries (`--thermal-center-retry U5.10`, `--bridge-retry J1.195`, `--signal-retry CA5 DQ1`) do not generalize to arbitrary KiCad boards and add 20–30 s of external KiCad subprocess overhead.
+
+**Hard architectural rule from Wave 8 onward:**
+1. **Zero board/net/pad hardcoding.** No algorithm, test gate, or default workflow may branch on board names, footprint references, pad numbers, net strings (beyond general electrical class/pair inference), or fixed coordinates. Every change must work unmodified on any KiCad PCB.
+2. **In-process Rust solving (`crates/router-cpu` + `crates/drc-check`).** Candidate generation, rip-up/reroute, plane-drop recovery, plane-island/spoke preservation, and transactional rollback (`DrcTxn`) must run inside the Rust binary in milliseconds. External `kicad-cli` / `pcbnew` runs once at the end as the independent verification gate.
+3. **Reusable primitives extracted from Waves 7.2–7.5:**
+   - **2L + ML short-hop via pruning** (`polish/prune_ml.rs`): prune redundant 1–3 segment layer hops on 2-layer boards as well as 3L+ boards to close the Tier-1 via-count gap.
+   - **Window-optimizer inner-plane drops** (`window_opt/`): allow isolated power/ground pads covered by a same-net inner plane to solve directly as `TaskGoal::PlaneDrop` inside local repair windows instead of forcing long pad-to-pad surface detours.
+   - **Transactional single-blocker net & movable-via eviction** (`window_opt/net_evict.rs`): when an open connection conflicts with movable segments or movable vias of one non-protected net (or when local interior-vertex bridging fails), evict that blocker net inside `DrcTxn`, commit the open connection, and reroute the blocker net end-to-end across all allowed layers with strict exact-partition and `WindowOracle` rollback.
+   - **In-memory plane/thermal & pair-escape planning** (`plane/`, `escape/`, `diff_pair/`): guard plane-island continuity and paired escape capacity directly inside the Rust solver.

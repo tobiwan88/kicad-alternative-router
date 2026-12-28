@@ -183,12 +183,15 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
         0
     };
 
+    let fsc = drc.fixed_seg_count;
+    let fvc = drc.fixed_via_count;
     let exempt_diff_nets: HashSet<NetId> = constraints
         .diff_pairs
         .iter()
         .flat_map(|dp| [dp.pos_net, dp.neg_net])
         .collect();
-    let vias_pruned_ml = if board.num_layers() >= 3 {
+    let vias_pruned_ml = if board.num_layers() >= 2 {
+        super::route_norm::normalize_routes(drc, fsc, fvc);
         crate::polish::prune_short_hop_vias_ml(board, drc, constraints, &exempt_diff_nets)
     } else {
         0
@@ -224,8 +227,6 @@ pub(super) fn finalize_route(args: FinalizeArgs<'_, '_>) -> RouteResult {
     //   5. Phase D length matching on the normalized, chamfered geometry.
     //   6. Normalize/merge again (without re-running acute-angle elimination
     //      on length-matched traces), then return-path vias.
-    let fsc = drc.fixed_seg_count;
-    let fvc = drc.fixed_via_count;
     super::route_norm::normalize_routes(drc, fsc, fvc);
     let _rescue_bridges = final_connectivity_rescue(
         board,

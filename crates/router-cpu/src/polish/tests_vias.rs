@@ -321,6 +321,35 @@ fn strict_layer_disallowed_rolls_back() {
 // ---- insert_return_path_vias ----
 
 #[test]
+fn prunes_short_hop_on_two_layer_board_when_multi_via_net_cannot_drop_to_zero() {
+    let mut board = test_board(2, 20_000_000);
+    board.layers[1].name = "B.Cu".into();
+    board.via_defs[0].layers = vec!["F.Cu".into(), "B.Cu".into()];
+    let mut drc = DrcEngine::new(&board);
+    let constraints = CompiledConstraints::empty(&board);
+    // Foreign blocker on B.Cu between x = 2..4 mm forces `required_via`, while the 4..6 mm hop is redundant.
+    drc.add_segment(seg(2, 1, (3_000_000, 3_500_000), (3_000_000, 6_500_000)));
+    // Net 1 has a required layer transition at x = 2 mm AND a redundant 2 mm hop at x = 4..6 mm.
+    let required_via = drc.add_via(via(1, 2_000_000, 5_000_000, 2));
+    drc.add_segment(seg(1, 1, (1_000_000, 5_000_000), (2_000_000, 5_000_000)));
+    drc.add_segment(seg(1, 0, (2_000_000, 5_000_000), (4_000_000, 5_000_000)));
+    let hop_seg = drc.add_segment(seg(1, 1, (4_000_000, 5_000_000), (6_000_000, 5_000_000)));
+    let v1 = drc.add_via(via(1, 4_000_000, 5_000_000, 2));
+    let v2 = drc.add_via(via(1, 6_000_000, 5_000_000, 2));
+    drc.add_segment(seg(1, 0, (6_000_000, 5_000_000), (8_000_000, 5_000_000)));
+
+    assert_eq!(
+        prune_short_hop_vias_ml(&board, &mut drc, &constraints, &HashSet::new()),
+        2
+    );
+    assert!(drc.vias[required_via].is_some());
+    assert!(drc.vias[v1].is_none());
+    assert!(drc.vias[v2].is_none());
+    assert!(drc.segs[hop_seg].is_none());
+    assert!(drc.check_all().is_empty());
+}
+
+#[test]
 
 fn exempt_diff_net_is_not_pruned() {
     let board = build_hop_board();

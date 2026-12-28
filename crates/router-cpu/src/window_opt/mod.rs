@@ -7,9 +7,11 @@ mod fixtures;
 pub(crate) mod foreign;
 mod legacy_raster;
 pub(crate) mod metal_dispatch;
+mod net_evict;
 pub(crate) mod open_ripup;
 pub(crate) mod oracle;
 mod path_audit;
+mod plane_drop;
 mod raster;
 mod sensitive;
 mod v2;
@@ -38,6 +40,7 @@ pub struct WindowOptConfig {
     pub window_guard_pairs: bool,
     pub window_soft_cross: bool,
     pub window_merge_chains: bool,
+    pub window_net_evict: bool,
     pub window_v2: bool,
 }
 
@@ -54,6 +57,7 @@ impl Default for WindowOptConfig {
             window_guard_pairs: false,
             window_soft_cross: false,
             window_merge_chains: false,
+            window_net_evict: false,
             window_v2: false,
         }
     }
@@ -147,9 +151,37 @@ pub(crate) struct WindowCtx<'a> {
     pub window_pin_vias: bool,
     pub window_soft_cross: bool,
     pub window_merge_chains: bool,
+    pub window_net_evict: bool,
     pub window_v2: Option<&'a oracle::WindowOracle>,
     pub t0: Instant,
     pub max_elapsed_ms: u64,
+}
+
+#[cfg(test)]
+impl<'a> WindowCtx<'a> {
+    pub(crate) fn test_default(
+        board: &'a BoardIR,
+        grid: &'a RoutingGrid,
+        tap_ports: &'a [Vec<TapPort>],
+        constraints: &'a CompiledConstraints,
+        window_v2: Option<&'a oracle::WindowOracle>,
+    ) -> Self {
+        Self {
+            board,
+            grid,
+            tap_ports,
+            constraints,
+            allow_via_in_pad: false,
+            alternate_bend: false,
+            window_pin_vias: false,
+            window_soft_cross: false,
+            window_merge_chains: false,
+            window_net_evict: false,
+            window_v2,
+            t0: Instant::now(),
+            max_elapsed_ms: 10_000,
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -202,6 +234,7 @@ pub(crate) fn run_window_optimizer(
         window_pin_vias: config.window_pin_vias,
         window_soft_cross: config.window_soft_cross,
         window_merge_chains: config.window_merge_chains,
+        window_net_evict: config.window_net_evict,
         window_v2: cache.as_ref(),
         t0: start,
         max_elapsed_ms: config.max_elapsed_ms,

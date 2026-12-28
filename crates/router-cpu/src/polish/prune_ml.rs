@@ -25,7 +25,7 @@ pub fn prune_short_hop_vias_ml(
     constraints: &CompiledConstraints,
     exempt_nets: &HashSet<NetId>,
 ) -> usize {
-    if board.num_layers() < 3 {
+    if board.num_layers() < 2 {
         return 0;
     }
     let fixed_seg = drc.fixed_seg_count;
@@ -398,7 +398,10 @@ pub fn prune_short_hop_vias_ml(
                 (v1.x_nm, v1.y_nm),
                 (v2.x_nm, v2.y_nm),
             );
-            if bridges.is_empty() {
+            if !bridges
+                .iter()
+                .any(|b| b.iter().all(|s| drc.is_segment_legal(s, None)))
+            {
                 continue;
             }
             let mut orig_chain = Vec::new();

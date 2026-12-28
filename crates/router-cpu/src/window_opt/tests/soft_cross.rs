@@ -76,20 +76,7 @@ fn crossing_diagnostics_separate_zero_blockers_from_over_budget() {
     let mut best = evaluate_board_oracle(&board, &mut drc, &constraints);
     let protected = HashSet::new();
     let cache = oracle::WindowOracle::new(&board, &drc);
-    let ctx = WindowCtx {
-        board: &board,
-        grid: &grid,
-        tap_ports: &[],
-        constraints: &constraints,
-        allow_via_in_pad: false,
-        alternate_bend: false,
-        window_pin_vias: false,
-        window_soft_cross: false,
-        window_merge_chains: false,
-        window_v2: Some(&cache),
-        t0: Instant::now(),
-        max_elapsed_ms: 10_000,
-    };
+    let ctx = WindowCtx::test_default(&board, &grid, &[], &constraints, Some(&cache));
     let cand = seg(1, (2_000_000, 5_000_000), (8_000_000, 5_000_000));
     assert!(!super::super::crossing::Crossing {
         ctx,
