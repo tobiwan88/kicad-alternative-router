@@ -1,4 +1,5 @@
 use crate::types::Dsu;
+use grid_core::contact::pad_pad_touch;
 use grid_core::geom::dist_pt_seg;
 use grid_core::geom::dist_seg_seg;
 use grid_core::pad_to_point_dist;
@@ -84,8 +85,11 @@ pub(crate) fn build_fixed_connectivity(board: &BoardIR) -> FixedConnectivity {
                 if (pa.layer_mask & pb.layer_mask) == 0 {
                     continue;
                 }
-                let d = pad_to_point_dist(pa, pb.x_nm, pb.y_nm) - pb.bound_r_nm as f64;
-                if d <= tol_nm {
+                let reach = pa.bound_r_nm as f64 + pb.bound_r_nm as f64 + tol_nm;
+                if (pa.x_nm.abs_diff(pb.x_nm) as f64) <= reach
+                    && (pa.y_nm.abs_diff(pb.y_nm) as f64) <= reach
+                    && pad_pad_touch(pa, pb, tol_nm)
+                {
                     dsu.union(i, j);
                 }
             }
@@ -199,3 +203,6 @@ pub(crate) fn build_fixed_connectivity(board: &BoardIR) -> FixedConnectivity {
         plane_connected,
     }
 }
+
+#[cfg(test)]
+mod tests;

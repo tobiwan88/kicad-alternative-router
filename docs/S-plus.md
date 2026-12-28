@@ -90,3 +90,7 @@ The [bridge retry](../benchmarks/reports/wave74.md#wave-74d--transactional-bridg
 ### Wave 7.4e follow-up
 
 The [same-side via shift](../benchmarks/reports/wave74.md#wave-74e--close-the-remaining-ground-connection) connected all DDR5 GND pads under explicit selectors. Next isolate one remaining signal path on the eight-open result. Preserve all prior pad groups, measure changes on both members of any affected pair, and validate on other strategies before promoting any default. Automatic target selection and timing validation remain open.
+
+### Wave 7.5a follow-up
+
+The [incremental signal experiment](../benchmarks/reports/wave75.md) reproducibly closed DQ1 and OTD_CA_A by rerouting CA5 and TEN at different pitches. Next integrate the guarded sequence with actual candidate publication, then test automatic selection of a blocking net and preserve the differential neighbors. Six opens remain on this diagnostic board.
