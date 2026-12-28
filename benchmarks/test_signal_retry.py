@@ -50,3 +50,24 @@ class SignalRetry(unittest.TestCase):
         self.assertEqual(first.args[0], Path("original"))
         self.assertEqual(second.args[0], first.args[-1])
         self.assertEqual(third.args[0], first.args[-1])
+
+    def test_second_blocker_requires_preservation_and_distinct_names(self):
+        before, after = state(False), state(True)
+        trace = ("track", "B.Cu", 100000, False, (0, 0), (1, 1))
+        after[1]["P"] = Counter([trace])
+        self.assertTrue(accepted(before, after, "B", "T", "P"))
+        for second in ("B", "T", "unknown"):
+            self.assertFalse(accepted(before, after, "B", "T", second))
+        before[1]["P"] = Counter([("via", 1, 2, 3, 4, "F.Cu", "B.Cu", True)])
+        self.assertFalse(accepted(before, after, "B", "T", "P"))
+        before[1].clear()
+        after[0]["P"] = {frozenset("e"), frozenset("f")}
+        self.assertFalse(accepted(before, after, "B", "T", "P"))
+
+    def test_second_blocker_scoped_to_first_step(self):
+        from pathlib import Path
+        from unittest.mock import patch
+
+        with patch("signal_retry.probe", return_value={"accepted": False}) as probe:
+            sequence(Path("original"), Path("router"), [("B", "T", 75)] * 2, "P")
+        self.assertEqual([call.kwargs["second"] for call in probe.call_args_list], ["P", None])

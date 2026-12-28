@@ -191,11 +191,18 @@ def run_drc(pcb_path: Path, drc_json: Path, refill: bool, overlaps: list[dict[st
     cmd.extend(["--severity-all", "--format", "json", "--output", str(drc_json), str(pcb_path)])
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     data = json.loads(drc_json.read_text(encoding="utf-8"))
-    unconn = data.get("unconnected_items", [])
-    errs = [v for v in data.get("violations", []) if v.get("severity") == "error"]
+    if not isinstance(data, dict) or any(
+        not isinstance(data.get(key), list) or not all(isinstance(item, dict) for item in data[key])
+        for key in ("unconnected_items", "violations")
+    ) or any(item.get("severity") not in ("warning", "error", "ignore", "info")
+             or not isinstance(item.get("type"), str) or not item["type"].strip()
+             for item in data["violations"]):
+        raise ValueError(f"Incomplete KiCad DRC report: {drc_json}")
+    unconn = data["unconnected_items"]
+    errs = [v for v in data["violations"] if v.get("severity") == "error"]
     hole_warns = [
         v
-        for v in data.get("violations", [])
+        for v in data["violations"]
         if v.get("severity") == "warning" and "hole" in v.get("type", "").lower()
     ]
     by_type = collections.Counter(v.get("type", "unknown") for v in errs)

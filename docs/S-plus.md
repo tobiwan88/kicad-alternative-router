@@ -98,3 +98,7 @@ The [incremental signal experiment](../benchmarks/reports/wave75.md) reproducibl
 ### Wave 7.5b follow-up
 
 The [wrapper signal sequence](../benchmarks/reports/wave75.md#w75b--publish-accepted-signal-repairs-through-the-wrapper) publishes the verified six-open candidate. Keep requests opt-in. Next use saved outputs to rank candidate blockers for the remaining signals, preserve pair geometry and compare repair cost with matched controls. The repeated KiCad launches are significant overhead.
+
+### Wave 7.5c follow-up
+
+The [local access screen](../benchmarks/reports/wave75.md#w75c--local-access-screening-and-dq3) identified a repeat CA5 repair for DQ3. Five opens remain. Whole-net removal failed on all six two-blocker trials. Next move only the interfering endpoints on CA4 and CA8 or DQ5 and DQ6, preserving the rest of each route. Reject changes to protected neighbors and measure cost against the same starting board. This family still fails clean pass.

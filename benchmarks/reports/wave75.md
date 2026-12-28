@@ -39,3 +39,26 @@ A fresh control without the signal options yielded eight opens. Replacing the se
 The child processes stage boards in temporary directories, using the parent's selected project rules. Only accepted boards advance the sequence. The measured route time includes child router times returned in attempt reports. End-to-end time additionally includes KiCad startup, connectivity audits, refills and failed attempts. Child retries use the benchmark strategy and pitch settings described above. These experiments do not establish timing or a speedup.
 
 Three fresh full runs with both requests yielded six opens, 288 vias and 959.130 mm of track each. After the first run, additional worker-report validation was enabled for the final two. Independent refill and drill audits found zero violations or overlaps. All prior pad groups on 224 assigned nets survived. Only DQ1 and OTD_CA_A merged pad groups. Only CA5, DQ1, TEN and OTD_CA_A changed track/via inventory. All 113 ground pads remained connected. All three candidates fail clean pass. Observed end-to-end times ranged from 33.17 to 34.16 s against one 16.59 s control. Tests overlapped part of the series, so these are diagnostic timings.
+
+## W75c — local access screening and DQ3
+
+Run with KiCad Python, using a saved W75b six-open board as BOARD. The allow-list is experiment input. Check signal constraints before adding names. The local search uses 25 µm samples, clearance plus radius with 1 µm margin, and a 2.5 mm half-window around each pad.
+
+```sh
+python3 benchmarks/signal_access.py BOARD DQ3 CA6 DQ7 DQ4 \
+  --allow CA{0..13} DQ{0..7} TEN OTD_CA_A \
+  --pitch-um 25 --wire-gap-um 161 --via-gap-um 326
+python3 benchmarks/signal_retry.py BOARD target/release/kicad-router CA5 DQ3 --grid-um 75
+```
+
+The screen lists inclusion-minimal removals of up to two eligible nets. Both pad centers must reach a possible via or window boundary. An empty list means no sampled solution. A list containing the empty removal means both ends already have local access. Shapes use straight trace capsules, circular vias, bounding boxes for pads, arcs and the board outline, and no zone geometry. The test omits the intervening route and the displaced signals' return paths. On the earlier eight-open board it identified TEN for OTD_CA_A but missed the need to displace CA5 for DQ1. It cannot certify routability or replace KiCad.
+
+On the six-open board the single-net candidates for DQ3 were CA5 and DQ1. CA7 and CA9 failed at auto and 75 µm. Of CA5 and DQ1 at auto, 75 and 100 µm only CA5 at 75 µm passed. Append `--signal-retry CA5 DQ3 75` to the W75b wrapper options. CA5 was also the first blocker displaced for DQ1, so a previously repaired net must remain eligible for later trials.
+
+Three serial incremental runs from the three W75b outputs yielded five opens, 292 vias and 976.194 mm each. Fresh CLI refills found zero violations. Independent saved-board checks preserved 479 assigned pad UUIDs on 224 nets, all 113 GND pads connected, identical rule sidecars and zero drill overlaps. Only CA5 and DQ3 changed copper and only DQ3 merged groups. There was no locked copper in these inputs. CA6, DQ4, DQ7, DQS_P and TDQS_N remain open.
+
+On the third five-open result, run e.g. `python3 benchmarks/signal_retry.py BOARD target/release/kicad-router DQ5 DQ7 --second-blocker DQ6 --grid-um 75`. The two-blocker experiment is confined to the benchmark. DQ5 + DQ6 for DQ7 lost connectivity at both auto and 75 µm. CA2 + CA4 and CA4 + CA8 for CA6 kept five opens at auto and lost connectivity at 75 µm. All six attempts were rejected. DQ4 had no candidate within the allow-list. Keep the paired signals protected. The next experiment should preserve the existing paths outside the blocked pad exits.
+
+At 250 µm the diagnostic missed both DQ7 and CA6 candidates. Coarse sampling can also jump diagonally across a clearance barrier. Holes and cutouts require independent checks.
+
+One fresh full wrapper run from the unrouted input reproduced the same track and via inventory as the first incremental result. Its independent CLI refill found the same five opens and zero violations under the project's configured rules. Observed router time was 15.779 s and end-to-end time 42.408 s. This single diagnostic run cannot establish a speed ratio or a clean pass. The DRC reader now rejects incomplete top-level arrays and missing or unknown violation severities, which previously could yield false clean results.
