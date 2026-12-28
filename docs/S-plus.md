@@ -106,3 +106,7 @@ The [local access screen](../benchmarks/reports/wave75.md#w75c--local-access-scr
 ### Wave 7.5d follow-up
 
 The [coordinated escape replay](../benchmarks/reports/wave75.md#w75d--coordinated-ca6-and-dq7-escapes) closes CA6 and DQ7 on the tuned DDR5 family. Three opens remain. Keep the four manually chosen via relocations and DQ assignment diagnostic. Next test an upper-left DQ4 dogbone at U1.E3 with a local In2.Cu detour and a separate connector escape. Protect DQS_N, TDQS_P and supply vias. Before promotion, replace fixed coordinates with candidate generation and verify the CA0 pad margin, return paths and timing.
+
+### Wave 7.5e follow-up
+
+The [repeated DQ4 escape](../benchmarks/reports/wave75.md#w75e-repeated-shorter-path) leaves DQS_P and TDQS_N. Identify their actual mates and endpoint constraints before trying coordinated routes. Retain the VDD split rejection and measure local reference coverage. Keep the 32.766 mm DQ4 detour and the manual geometry out of default routing.

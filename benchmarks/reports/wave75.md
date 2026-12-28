@@ -88,3 +88,24 @@ The [DQ experiment](../ddr5_lane.py) reassigns two existing connector exits and 
 Three serial replays produced identical track and via inventories at each stage. All nine stage refills had zero reported violations and the drill audits passed. The independent audit retained 479 assigned pad UUIDs on 224 nets including all 113 connected GND pads. Only CA6 and DQ7 merged groups. DQ4, DQS_P and TDQS_N remain open. No clean pass. Observed replay times were 13.042, 13.183 and 13.210 s excluding the original route, manual exploration and earlier repairs. No speed comparison is justified.
 
 **Quality hold.** The shifted CA0 annulus clears its own circular U1.J4 pad by only 1.116 µm. DQ6 uses 12.078 mm of In4.Cu. In a 25 µm centerline sample, 40 of 478 points lacked underlying In3.GND fill. All nine assigned zone fills retained one outline each. That count cannot prove a continuous return path. Check timing, skew, pair geometry and reference continuity before considering promotion.
+
+## W75e — preliminary DQ4 feasibility
+
+Single exploratory run on W75d replay 1, outside the tracked replay. A shift of /DDR5/R_ODT_CA_A on In2.Cu freed a dogbone at (152.418, 82.449) mm. The first x position 152.428 gave only 96 µm clearance to C4. Whole-net retries of CA7, CA9 or CA13 failed at 50 µm. Moving the CA9 connector via to (150.080, 96.220) mm preserved the other signals but the 50 and 75 µm incremental controls still left three opens.
+
+The sampled direct In4.Cu route closed DQ4 but split VDD. Reject that candidate. An earlier transition from In4.Cu to In2.Cu at (158.873, 86.774), then to B.Cu at (150.723, 94.699), left DQS_P and TDQS_N open. Refill and drill checks passed. The pad audit across 224 nets found only the DQ4 merge. Only DQ4, CA9 and /DDR5/R_ODT_CA_A copper changed. The 33.562 mm DQ4 detour with three vias raises the totals to 1040.966 mm and 297 vias. This is poor length matching. Keep this scratch result out of the three-run evidence. Next shorten the path, add a reproducible experiment and recheck plane continuity and pad groups independently.
+
+### W75e repeated shorter path
+
+Run with the W75d dq7.kicad_pcb and matching project files. Use a fresh directory per run. As in W75d, discard results on nonzero exit.
+
+```sh
+/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3 \
+  benchmarks/dq4_escape.py BOARD NEW_DIRECTORY --python "$(command -v python3)"
+```
+
+The [diagnostic replay](../dq4_escape.py) matches the original track endpoints before moving CA9. Its original back trace ends off-center inside the via. The In2.Cu detour and three via locations are manual inputs. Single-layer searches connect them at 25 µm pitch. Shifting the In4.Cu transition to (158.973, 89.899) mm cut DQ4 from 33.562 to 32.766 mm. A further variant with 28.706 mm of sampled trunk gave four opens after refill and was rejected.
+
+Three serial replays on the three W75d candidates each left only DQS_P and TDQS_N open, with zero other reported DRC errors or drill overlaps. Each had 297 vias and 1040.170 mm of planar copper. The guard checks assigned zone identities, layers and filled outline counts as well as the existing pad and copper checks. The DQ4 detour still exceeds twice the planar length of DQ7. No timing, length-matching or clean-pass claim.
+
+Independent API refill on all three outputs found 22 VDD pads in one group, all nine assigned fills with one outline each, and 479 assigned pads with only DQ4 groups merged. The first output had 31/683 In2.Cu and 30/416 In4.Cu centerline samples without adjacent zone fill. The C4.1 bounding-box gap was 106 µm. Reference coverage remains unresolved.
