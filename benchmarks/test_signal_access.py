@@ -61,3 +61,30 @@ class EscapeTest(unittest.TestCase):
             end = raster(board, pad, set(), 250000, 160000, 325000)
         self.assertTrue(end.wire[None] & end.start)
         self.assertFalse(end.wire[None] & (end.start << end.size))
+
+    def test_round_smd_leaves_diagonal_via_site(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from signal_access import raster
+        import sys
+
+        board, pad, fp = Mock(), Mock(), Mock()
+        pad.Type.return_value = 3
+        pad.GetShape.return_value = 0
+        pad.GetPosition.return_value = SimpleNamespace(x=0, y=0)
+        pad.GetLayerSet.return_value.CuStack.return_value = [0]
+        board.GetTracks.return_value = []
+        board.GetFootprints.return_value = [fp]
+        fp.Pads.return_value = [pad]
+        for box, half in [(pad.GetBoundingBox.return_value, 225000),
+                          (board.GetBoardEdgesBoundingBox.return_value, 5000000)]:
+            box.GetLeft.return_value = box.GetTop.return_value = -half
+            box.GetRight.return_value = box.GetBottom.return_value = half
+            box.GetWidth.return_value = box.GetHeight.return_value = 2 * half
+        with patch.dict(sys.modules, pcbnew=SimpleNamespace(PCB_PAD_T=3, PAD_SHAPE_CIRCLE=0)):
+            for shape in (0, 1):
+                pad.GetShape.return_value = shape
+                end = raster(board, pad, set(), 100000, 161000, 326000)
+                diagonal = end.start << (4 * end.size + 4)
+                self.assertEqual(bool(diagonal & end.via[None]), shape == 1)
+                self.assertTrue(end.start & end.via[None])

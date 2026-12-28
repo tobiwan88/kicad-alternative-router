@@ -100,7 +100,15 @@ def raster(board, pad, movable, pitch, wire_gap, via_gap):
         ys = span(box.GetTop(), box.GetBottom(), top)
         if not xs or not ys:
             continue
-        if not is_pad and item.Type() in (api.PCB_TRACE_T, api.PCB_VIA_T):
+        if (is_pad and len(item.GetLayerSet().CuStack()) == 1
+                and item.GetShape() == api.PAD_SHAPE_CIRCLE
+                and box.GetWidth() == box.GetHeight()):
+            ax = (box.GetLeft() + box.GetRight()) / 2
+            ay = (box.GetTop() + box.GetBottom()) / 2
+            dx = dy = 0
+            norm = 1
+            radius = box.GetWidth() / 2
+        elif not is_pad and item.Type() in (api.PCB_TRACE_T, api.PCB_VIA_T):
             a, b = item.GetStart(), item.GetEnd()
             ax, ay = a.x, a.y
             dx, dy = b.x - ax, b.y - ay

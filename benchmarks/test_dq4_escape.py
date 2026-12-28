@@ -23,3 +23,14 @@ class Dq4Escape(unittest.TestCase):
     def test_existing_back_trace_ends_off_center(self):
         rows = detours()["CA9"]["remove"]
         self.assertIn(["B.Cu", 149912100, 95250700, 149912100, 96736600], rows)
+
+    def test_dqs_path_visits_each_anchor_and_preserves_layer_order(self):
+        from unittest.mock import patch
+        from dq4_escape import path_rows
+
+        with patch("lane_path.route", side_effect=lambda obs, net, layer, a, b, **kw: [b, a]):
+            rows = list(path_rows([], dqs=True))
+        self.assertEqual([r[0] for r in rows[1::2]], ["In2.Cu", "B.Cu", "F.Cu", "B.Cu", "F.Cu"])
+        for via, trace in zip(rows[::2], rows[1::2]):
+            self.assertEqual(via, ["via", *trace[1:3]])
+        self.assertEqual(rows[-1][-2:], [153423000, 98699000])

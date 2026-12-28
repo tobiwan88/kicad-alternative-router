@@ -109,3 +109,20 @@ The [diagnostic replay](../dq4_escape.py) matches the original track endpoints b
 Three serial replays on the three W75d candidates each left only DQS_P and TDQS_N open, with zero other reported DRC errors or drill overlaps. Each had 297 vias and 1040.170 mm of planar copper. The guard checks assigned zone identities, layers and filled outline counts as well as the existing pad and copper checks. The DQ4 detour still exceeds twice the planar length of DQ7. No timing, length-matching or clean-pass claim.
 
 Independent API refill on all three outputs found 22 VDD pads in one group, all nine assigned fills with one outline each, and 479 assigned pads with only DQ4 groups merged. The first output had 31/683 In2.Cu and 30/416 In4.Cu centerline samples without adjacent zone fill. The C4.1 bounding-box gap was 106 µm. Reference coverage remains unresolved.
+
+## W75f — separate strobe pairs
+
+Pad functions identify two pairs. DQS_P connects J1.201 to U1.C4 (DQS_T), paired with DQS_N on J1.199 and U1.D4 (DQS_C). TDQS_N connects J1.164 to U1.D8 (TDQS_C), paired with TDQS_P on J1.166 and U1.C8 (TDQS_T). The original layout measured about 20.404 mm planar and two vias per member. That reference does not establish a timing specification. Via barrels are excluded from these lengths.
+
+Use a W75e dq4.kicad_pcb with its project files and an unused output directory.
+
+```sh
+/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3 \
+  benchmarks/dq4_escape.py BOARD NEW_DIRECTORY --python "$(command -v python3)" --dqs
+```
+
+The [local edits](../dqs_escape.json) move a GND via near the connector, adjust RESET_N and redirect five In2.Cu segments of DQS_N. Five manually selected DQS_P via positions delimit sampled searches. Three serial replays left only TDQS_N open, with zero other reported KiCad violations and no drill overlaps. Each yielded 302 vias and 1063.634 mm of planar copper. A separate refill audit confirmed that only DQS_P merged groups across 479 assigned pads, all 113 GND and 22 VDD pads remained connected, and all nine assigned fills retained a single outline. The W75e control still reproduced 1040.170 mm and 297 vias.
+
+DQS_P is 23.302 mm with five vias versus 20.536 mm with four on DQS_N. One exploratory alternative using In4.Cu yielded 18.537 mm with three vias, also leaving one open. Keep that variant outside the repeated evidence pending reference-plane checks. Neither result proves matched delay or coupling.
+
+The access screen now uses circular geometry on single-layer circular pads. Connector access for TDQS_N still requires moving CA12 or TDQS_P in the 25 µm model. Removing TDQS_P and incrementally routing at 75 and 50 µm failed to preserve connectivity in both trials. A joint TDQS experiment with two vias per member on In4.Cu connected both signals but split the VDD fill into five outlines. It left four supply opens and DQS_P open on the W75e input. Reject it. Explore shorter crossings with paired transitions and continue to check VDD after every refill.

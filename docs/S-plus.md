@@ -110,3 +110,7 @@ The [coordinated escape replay](../benchmarks/reports/wave75.md#w75d--coordinate
 ### Wave 7.5e follow-up
 
 The [repeated DQ4 escape](../benchmarks/reports/wave75.md#w75e-repeated-shorter-path) leaves DQS_P and TDQS_N. Identify their actual mates and endpoint constraints before trying coordinated routes. Retain the VDD split rejection and measure local reference coverage. Keep the 32.766 mm DQ4 detour and the manual geometry out of default routing.
+
+### Wave 7.5f follow-up
+
+The [DQS_P replay](../benchmarks/reports/wave75.md#w75f--separate-strobe-pairs) leaves TDQS_N open. Keep the two pairs distinct. Start from the W75f output and replace TDQS_P and TDQS_N together. The first two-via assignment split VDD, so constrain the In4.Cu crossing and recheck all pads, plane fills and protected copper. The replay still uses manually selected geometry and fails the pair-quality gate.
