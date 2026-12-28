@@ -62,3 +62,29 @@ On the third five-open result, run e.g. `python3 benchmarks/signal_retry.py BOAR
 At 250 µm the diagnostic missed both DQ7 and CA6 candidates. Coarse sampling can also jump diagonally across a clearance barrier. Holes and cutouts require independent checks.
 
 One fresh full wrapper run from the unrouted input reproduced the same track and via inventory as the first incremental result. Its independent CLI refill found the same five opens and zero violations under the project's configured rules. Observed router time was 15.779 s and end-to-end time 42.408 s. This single diagnostic run cannot establish a speed ratio or a clean pass. The DRC reader now rejects incomplete top-level arrays and missing or unknown violation severities, which previously could yield false clean results.
+
+## W75d — coordinated CA6 and DQ7 escapes
+
+This is a board-specific replay on three W75c outputs. The saved CA6 geometry and DQ lane assignment were selected manually. Only the incremental CA6 search and the sampled paths between assigned DQ exits are computed at replay time. Keep this experiment outside router defaults.
+
+Run from the root with KiCad Python and a separate interpreter with NumPy. BOARD is the five-open W75c output with its rule sidecars. NEW_DIRECTORY must not exist. Rejected stages may leave files for inspection. Only a successful exit and the final JSON report indicate that all checks passed.
+
+```sh
+/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3 \
+  benchmarks/ddr5_escape.py BOARD target/release/kicad-router NEW_DIRECTORY \
+  --python "$(command -v python3)"
+```
+
+The [CA6 edits](../ca6_escape.json) use exact nanometer coordinates for 120 µm traces and 450/150 µm vias. Four vias on CA0, CA2 and CA4 move. Two back-layer detours on CS_N and /DDR5/R_ALERT_N preserve clearance. Staging alone kept all five opens. On this same staged geometry the 114.3 and 75 µm controls each kept five opens. At 50 µm only CA6 changed, connecting both pads with three new vias.
+
+The [DQ experiment](../ddr5_lane.py) reassigns two existing connector exits and a section of the original DQ6 route. Seven single-layer searches use 25 µm sampling. The updated DQ5, DQ6 and DQ7 have one, two and three vias respectively, versus seven total on the two previously routed nets. The sampled search checks points and pad bounding boxes. Continuous clearance and actual connectivity require the independent saved-board checks.
+
+| Saved stage | Opens | Vias | Planar mm |
+|---|---:|---:|---:|
+| Staged exits | 5 | 292 | 976.151 |
+| CA6 connected | 4 | 295 | 994.180 |
+| DQ7 connected | 3 | 294 | 1007.423 |
+
+Three serial replays produced identical track and via inventories at each stage. All nine stage refills had zero reported violations and the drill audits passed. The independent audit retained 479 assigned pad UUIDs on 224 nets including all 113 connected GND pads. Only CA6 and DQ7 merged groups. DQ4, DQS_P and TDQS_N remain open. No clean pass. Observed replay times were 13.042, 13.183 and 13.210 s excluding the original route, manual exploration and earlier repairs. No speed comparison is justified.
+
+**Quality hold.** The shifted CA0 annulus clears its own circular U1.J4 pad by only 1.116 µm. DQ6 uses 12.078 mm of In4.Cu. In a 25 µm centerline sample, 40 of 478 points lacked underlying In3.GND fill. All nine assigned zone fills retained one outline each. That count cannot prove a continuous return path. Check timing, skew, pair geometry and reference continuity before considering promotion.

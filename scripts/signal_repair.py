@@ -57,6 +57,17 @@ def copy_rules(source, dest):
             shutil.copy2(rules, dest.with_suffix(suffix))
 
 
+def incremental(source, router, output, report, grid):
+    wrapper = Path(__file__).with_name("kicad_route_e2e.py")
+    cmd = [sys.executable, str(wrapper), str(source), "-o", str(output),
+           "--incremental", "--allow-drc-fail", "--report-json", str(report),
+           "--router-bin", str(router), "--portfolio", "1",
+           "--router-arg=--policy-arm=split_m1_fast", "--router-arg=--p6-fixed-rounds=13"]
+    if grid:
+        cmd.append(f"--router-arg=--grid-um={grid}")
+    subprocess.run(cmd, check=True, stdout=sys.stderr)
+
+
 def probe(source, router, blocker, target, grid, selected=None, *, second=None):
     blockers = _blockers(blocker, second)
     import pcbnew as api
@@ -85,14 +96,7 @@ def probe(source, router, blocker, target, grid, selected=None, *, second=None):
             board.Delete(t)
         api.SaveBoard(str(stripped), board)
         copy_rules(source, stripped)
-        wrapper = Path(__file__).with_name("kicad_route_e2e.py")
-        cmd = [sys.executable, str(wrapper), str(stripped), "-o", str(output),
-               "--incremental", "--allow-drc-fail", "--report-json", str(report),
-               "--router-bin", str(router), "--portfolio", "1",
-               "--router-arg=--policy-arm=split_m1_fast", "--router-arg=--p6-fixed-rounds=13"]
-        if grid:
-            cmd.append(f"--router-arg=--grid-um={grid}")
-        subprocess.run(cmd, check=True, stdout=sys.stderr)
+        incremental(stripped, router, output, report, grid)
         after = inspect(api, output)
         result = json.loads(report.read_text())
         passed = accepted(before, after, blocker, target, second)

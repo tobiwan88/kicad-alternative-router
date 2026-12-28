@@ -102,3 +102,7 @@ The [wrapper signal sequence](../benchmarks/reports/wave75.md#w75b--publish-acce
 ### Wave 7.5c follow-up
 
 The [local access screen](../benchmarks/reports/wave75.md#w75c--local-access-screening-and-dq3) identified a repeat CA5 repair for DQ3. Five opens remain. Whole-net removal failed on all six two-blocker trials. Next move only the interfering endpoints on CA4 and CA8 or DQ5 and DQ6, preserving the rest of each route. Reject changes to protected neighbors and measure cost against the same starting board. This family still fails clean pass.
+
+### Wave 7.5d follow-up
+
+The [coordinated escape replay](../benchmarks/reports/wave75.md#w75d--coordinated-ca6-and-dq7-escapes) closes CA6 and DQ7 on the tuned DDR5 family. Three opens remain. Keep the four manually chosen via relocations and DQ assignment diagnostic. Next test an upper-left DQ4 dogbone at U1.E3 with a local In2.Cu detour and a separate connector escape. Protect DQS_N, TDQS_P and supply vias. Before promotion, replace fixed coordinates with candidate generation and verify the CA0 pad margin, return paths and timing.
