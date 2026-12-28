@@ -1,7 +1,8 @@
 from collections import Counter
 import unittest
 
-from signal_retry import accepted
+from signal_retry import sequence
+from signal_repair import accepted
 
 
 def state(connected):
@@ -40,7 +41,6 @@ class SignalRetry(unittest.TestCase):
     def test_followup_uses_last_accepted_board(self):
         from pathlib import Path
         from unittest.mock import patch
-        from signal_retry import sequence
 
         records = [{"accepted": True}, {"accepted": False}, {"accepted": True}]
         with patch("signal_retry.probe", side_effect=records) as probe:

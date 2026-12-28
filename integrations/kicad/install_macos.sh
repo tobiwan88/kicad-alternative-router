@@ -26,7 +26,7 @@ fi
 mkdir -p "${BIN_DIR}" "${LIB_DIR}" "${KICAD_PLUGIN_DIR}"
 install -m 0755 "${REPO_ROOT}/target/release/kicad-router" "${ROUTER_DST}"
 install -m 0644 "${REPO_ROOT}/scripts/kicad_board_io.py" "${LIB_DIR}/kicad_board_io.py"
-for module in thermal_escape_geometry bridge_escape via_shift bridge_guard pad_connectivity; do
+for module in thermal_escape_geometry bridge_escape via_shift bridge_guard pad_connectivity copper_inventory signal_repair; do
     install -m 0644 "${REPO_ROOT}/scripts/${module}.py" "${LIB_DIR}/${module}.py"
 done
 install -m 0755 "${REPO_ROOT}/scripts/kicad_route_e2e.py" "${LIB_DIR}/kicad_route_e2e.py"

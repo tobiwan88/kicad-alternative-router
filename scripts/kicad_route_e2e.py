@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import math
 import json
 import os
 import re
@@ -344,6 +345,57 @@ def _repair_sequence(source, stats, drc, requests):
     return summary, source, stats, drc
 
 
+def _signal_result(source, candidate, record, before):
+    if not isinstance(record, dict) or type(record.get("accepted")) is not bool:
+        raise ValueError("Invalid signal retry status")
+    elapsed = record.get("route_wall_ms", 0)
+    if type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0:
+        raise ValueError("Invalid signal retry time")
+    if not record["accepted"]:
+        return None
+    if not candidate.is_file() or not candidate.stat().st_size:
+        raise ValueError("Missing signal candidate")
+    for suffix in (".kicad_pro", ".kicad_dru"):
+        rules = source.with_suffix(suffix)
+        if rules.exists() and rules.read_bytes() != candidate.with_suffix(suffix).read_bytes():
+            raise ValueError("Signal candidate changed project rules")
+    stats = record.get("stats")
+    attempts = record.get("attempts")
+    if not isinstance(stats, dict) or not isinstance(attempts, list) or len(attempts) != 2:
+        raise ValueError("Incomplete signal retry report")
+    final = attempts[-1]
+    if (not isinstance(final, dict) or final.get("error_count") != 0
+            or final.get("overlapping_drills") != 0 or type(final.get("clean_pass")) is not bool
+            or type(final.get("unconnected_count")) is not int
+            or not 0 <= final["unconnected_count"] < before["unconnected_count"]
+            or final["clean_pass"] != (final["unconnected_count"] == 0)
+            or any(type(stats.get(key)) not in (float, int) or not math.isfinite(stats[key])
+                   or stats[key] < 0 for key in ("total_segs", "total_vias", "total_wirelength_mm"))):
+        raise ValueError("Invalid signal retry measurements")
+    return candidate, stats, final
+
+
+def _signal_sequence(source, router, requests, stats, drc):
+    records = []
+    worker = Path(resolve_board_io_path()).with_name("signal_repair.py")
+    for index, (blocker, target, grid) in enumerate(requests):
+        if not drc["unconnected_count"]:
+            break
+        candidate = source.with_name(f"signal_{index}.kicad_pcb")
+        info = candidate.with_suffix(".json")
+        try:
+            subprocess.run([str(KICAD_PYTHON), str(worker), str(source), str(router),
+                            str(candidate), str(info), blocker, target, grid], check=True)
+            record = json.loads(info.read_text())
+            result = _signal_result(source, candidate, record, drc)
+            if result:
+                source, stats, drc = result
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            record = dict(accepted=False, blocker=blocker, target=target, reason=str(exc))
+        records.append(record)
+    return records, source, stats, drc
+
+
 def _focus_from_drc(drc_res: dict[str, Any]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
 
@@ -478,6 +530,8 @@ def main() -> int:
     ap.add_argument("--no-crosstalk-halo", action="store_true", help="Disable 3W/5W crosstalk halo cost")
     ap.add_argument("--no-window-opt", action="store_true", help="Disable exact-oracle Metal window optimization")
     ap.add_argument("--focus-windows", type=Path, default=None, help="JSON focus windows for window optimization")
+    ap.add_argument("--signal-retry", nargs=3, action="append", metavar=("BLOCKER", "TARGET", "GRID_UM"),
+                    help="Reroute one unlocked two-pad blocker to close a signal (repeatable, 0 for auto pitch)")
     retry = ap.add_mutually_exclusive_group()
     retry.add_argument("--bridge-retry", action="append", nargs=2, metavar=("TARGET", "SIGNAL"),
                        help="Try a local plane drop around a signal bridge (two REF.PAD selectors, repeatable)")
@@ -496,7 +550,10 @@ def main() -> int:
     selectors = [pad for pair in args.bridge_retry or [] for pad in pair]
     if args.thermal_center_retry is not None:
         selectors.append(args.thermal_center_retry)
-    if selectors and (
+    for blocker, target, grid in args.signal_retry or []:
+        if not blocker or not target or blocker == target or not grid.isdecimal() or len(grid) > 5:
+            ap.error("--signal-retry requires distinct nets and an unsigned grid pitch (0 for auto)")
+    if (selectors or args.signal_retry) and (
         any(not re.fullmatch(r".+\..+", pad) for pad in selectors) or any(a == b for a, b in args.bridge_retry or [])
         or args.no_drc or args.no_refill_zones
         or args.incremental or args.keep_locked or args.constraints or args.auto_diff_pairs
@@ -506,7 +563,7 @@ def main() -> int:
             "--auto-diff-pairs", "--diff-pair", "--length-match", "--impedance",
         } for flag in args.router_arg)
     ):
-        ap.error("Local repair requires distinct REF.PAD selectors, full routing, refill, DRC and no trace or pair/length constraints")
+        ap.error("Local repair requires valid selectors, full routing, refill, DRC and no trace or pair/length constraints")
     if args.thermal_access_retry and (args.no_drc or any(
         flag.split("=")[0] in ("--p6-off", "--p6-access") for flag in args.router_arg
     )):
@@ -839,6 +896,15 @@ def main() -> int:
                         args.export_trace.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copy2(trace2, args.export_trace)
 
+        signal_report = []
+        if args.signal_retry and drc_res["unconnected_count"]:
+            if (rrep.get("constraint_report") or {}).get("active") is not False or strip_mode != "all":
+                signal_report.append(dict(accepted=False, reason="Active or unknown constraints or preserved copper"))
+            else:
+                signal_report, tmp_out_pcb, stats, drc_res = _signal_sequence(
+                    tmp_out_pcb, router_bin, args.signal_retry, stats, drc_res)
+                route_wall_ms = round(route_wall_ms + sum(r.get("route_wall_ms", 0) for r in signal_report), 2)
+
         published_path = out_pcb
         blocked_in_place = False
         if drc_res is not None and not drc_res["clean_pass"] and args.in_place and not args.allow_drc_fail:
@@ -924,6 +990,11 @@ def main() -> int:
         "drc": drc_public,
         "retry": retry_report,
     }
+    if args.signal_retry:
+        summary["signal_retries"] = signal_report
+        if any(record["accepted"] for record in signal_report):
+            summary["router_metrics_scope"] = "before_local_repairs"
+            summary["constraint_report_scope"] = "before_local_repairs"
     if args.report_json:
         args.report_json.parent.mkdir(parents=True, exist_ok=True)
         args.report_json.write_text(json.dumps(summary, indent=2), encoding="utf-8")

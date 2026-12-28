@@ -94,3 +94,7 @@ The [same-side via shift](../benchmarks/reports/wave74.md#wave-74e--close-the-re
 ### Wave 7.5a follow-up
 
 The [incremental signal experiment](../benchmarks/reports/wave75.md) reproducibly closed DQ1 and OTD_CA_A by rerouting CA5 and TEN at different pitches. Next integrate the guarded sequence with actual candidate publication, then test automatic selection of a blocking net and preserve the differential neighbors. Six opens remain on this diagnostic board.
+
+### Wave 7.5b follow-up
+
+The [wrapper signal sequence](../benchmarks/reports/wave75.md#w75b--publish-accepted-signal-repairs-through-the-wrapper) publishes the verified six-open candidate. Keep requests opt-in. Next use saved outputs to rank candidate blockers for the remaining signals, preserve pair geometry and compare repair cost with matched controls. The repeated KiCad launches are significant overhead.

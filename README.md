@@ -41,6 +41,12 @@ python3 benchmarks/run_external_benchmark.py --router-bin "$PWD/target/release/k
 
 See the [next routing experiments](docs/wave6d-research.md) for paired escapes, bus planning and tuning-space allocation.
 
+## Experimental signal repair
+
+For a full KiCad reroute, append `--signal-retry BLOCKER TARGET GRID_UM` to `scripts/kicad_route_e2e.py`. Each request temporarily reroutes one connected, unlocked two-pad signal to close another two-pad signal. Use 0 for automatic pitch. Repeated requests start from the last accepted board. Run with zone refill and KiCad DRC enabled. The option does not support incremental inputs, active compiled constraints or trace export. Choose signals explicitly and check timing separately.
+
+The repair worker uses one `split_m1_fast` strategy with 13 repair rounds. It checks pad connectivity and copper geometry, and rejects new errors or opens. Final board measurements are in `stats` and `drc`. The `signal_retries` array tracks each attempt. See the [DDR5 example](benchmarks/reports/wave75.md).
+
 ## Benchmark snapshot
 
 [Wave 6D verification and controls](benchmarks/reports/wave6d.md) found 2/3 local and 0/13 external clean passes. The matched two-layer DSN control reached 2.72× with both routers clean. External Freerouting timeouts preclude a corpus speedup claim. The defaults increased thermal errors on one local board. Use `--p6-off` to compare against the earlier configuration.
