@@ -123,9 +123,16 @@ pub(crate) fn run_window_opt(args: WindowOptArgs<'_, '_>) -> WindowOptOut {
         window_soft_cross: cfg.phase6.window_soft_cross,
         window_merge_chains: cfg.phase6.window_merge_chains,
         window_net_evict: cfg.phase6.window_net_evict,
+        window_fine_pitch: cfg.phase6.window_fine_pitch,
         window_v2: cfg.phase6.window_v2,
         max_windows: if task_count >= 400 { 24 } else { 12 },
-        max_elapsed_ms: if task_count >= 400 { 5000 } else { 1800 },
+        max_elapsed_ms: if task_count >= 400 {
+            5000
+        } else if cfg.phase6.window_fine_pitch {
+            3600
+        } else {
+            1800
+        },
         allow_via_in_pad: cfg.allow_via_in_pad,
     };
     let wo_stats = crate::window_opt::run_window_optimizer(

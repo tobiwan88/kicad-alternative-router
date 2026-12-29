@@ -190,6 +190,11 @@ impl Window<'_> {
                     }
                     let old = std::mem::replace(&mut sc.steiner_goals, goal_cells.clone());
                     let smd_pen = if ctx.allow_via_in_pad { 0 } else { 750 };
+                    let expand_cap = if grid.pitch_nm <= 75_000 {
+                        140_000
+                    } else {
+                        60_000
+                    };
                     let opts = HardBlockedOpts {
                         enable_crosstalk_halo: true,
                         extra_starts: &extra,
@@ -217,7 +222,7 @@ impl Window<'_> {
                             0,
                             None,
                             smd_pen,
-                            Some(60_000),
+                            Some(expand_cap),
                             opts,
                             mode,
                         )
@@ -238,7 +243,7 @@ impl Window<'_> {
                             0,
                             None,
                             smd_pen,
-                            Some(60_000),
+                            Some(expand_cap),
                             opts,
                         )
                     };

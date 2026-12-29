@@ -1,32 +1,49 @@
 use crate::types::TapPort;
 use drc_check::DrcEngine;
-use grid_core::BoardIR;
-use grid_core::RoutingGrid;
-use grid_core::SegmentIR;
-pub(crate) fn build_tap_ports(
+use grid_core::{BoardIR, PadIR, RoutingGrid, SegmentIR};
+
+pub(crate) fn build_pad_tap_ports(
     board: &BoardIR,
     grid: &RoutingGrid,
     drc: &mut DrcEngine,
-) -> Vec<Vec<TapPort>> {
-    let mut ports = Vec::with_capacity(board.pads.len());
-    for pad in &board.pads {
-        let mut cands = Vec::new();
-        let net_width = if pad.net_id > 0 {
-            board.net(pad.net_id).width_nm
-        } else {
-            board.rules.default_track_width_nm
-        };
-        let reach = (pad.bound_r_nm + grid.pitch_nm * 2).max(grid.pitch_nm * 3);
-        let max_escape_reach = (pad.bound_r_nm + 1_100_000).max(reach);
-        let gx0 =
-            (((pad.x_nm - max_escape_reach - grid.origin_x_nm) / grid.pitch_nm).max(0)) as usize;
-        let gy0 =
-            (((pad.y_nm - max_escape_reach - grid.origin_y_nm) / grid.pitch_nm).max(0)) as usize;
-        let gx1 = (((pad.x_nm + max_escape_reach - grid.origin_x_nm) / grid.pitch_nm + 1)
-            .min(grid.width as i64 - 1)) as usize;
-        let gy1 = (((pad.y_nm + max_escape_reach - grid.origin_y_nm) / grid.pitch_nm + 1)
-            .min(grid.height as i64 - 1)) as usize;
+    pad: &PadIR,
+    clamp_fallback: bool,
+) -> Vec<TapPort> {
+    if grid.width == 0 || grid.height == 0 {
+        return Vec::new();
+    }
+    let net_width = if pad.net_id > 0 {
+        board.net(pad.net_id).width_nm
+    } else {
+        board.rules.default_track_width_nm
+    };
+    let reach = (pad.bound_r_nm + grid.pitch_nm * 2).max(grid.pitch_nm * 3);
+    let max_escape_reach = (pad.bound_r_nm + 1_100_000).max(reach);
+    let hi_x = pad.x_nm + max_escape_reach;
+    let hi_y = pad.y_nm + max_escape_reach;
+    if !clamp_fallback && (hi_x < grid.origin_x_nm || hi_y < grid.origin_y_nm) {
+        return Vec::new();
+    }
+    let gx0_i = ((pad.x_nm - max_escape_reach - grid.origin_x_nm) / grid.pitch_nm).max(0);
+    let gy0_i = ((pad.y_nm - max_escape_reach - grid.origin_y_nm) / grid.pitch_nm).max(0);
+    let gx1_i = if hi_x < grid.origin_x_nm {
+        -1
+    } else {
+        ((hi_x - grid.origin_x_nm) / grid.pitch_nm + 1).min(grid.width as i64 - 1)
+    };
+    let gy1_i = if hi_y < grid.origin_y_nm {
+        -1
+    } else {
+        ((hi_y - grid.origin_y_nm) / grid.pitch_nm + 1).min(grid.height as i64 - 1)
+    };
+    if !clamp_fallback && (gx0_i > gx1_i || gy0_i > gy1_i) {
+        return Vec::new();
+    }
 
+    let mut cands = Vec::new();
+    if gx0_i <= gx1_i && gy0_i <= gy1_i {
+        let (gx0, gx1) = (gx0_i as usize, gx1_i as usize);
+        let (gy0, gy1) = (gy0_i as usize, gy1_i as usize);
         let cid = if pad.net_id > 0 {
             board.net(pad.net_id).class_id
         } else {
@@ -101,16 +118,27 @@ pub(crate) fn build_tap_ports(
             layer_cands.truncate(16);
             cands.extend(layer_cands);
         }
+    }
 
-        if cands.is_empty() {
-            let (cx, cy) = grid.nm_to_cell_clamped(pad.x_nm, pad.y_nm);
-            for l in 0..grid.layers {
-                if (pad.layer_mask & (1u64 << l)) != 0 {
-                    cands.push(TapPort::plain(cx, cy, l, 0));
-                }
+    if cands.is_empty() && clamp_fallback {
+        let (cx, cy) = grid.nm_to_cell_clamped(pad.x_nm, pad.y_nm);
+        for l in 0..grid.layers {
+            if (pad.layer_mask & (1u64 << l)) != 0 {
+                cands.push(TapPort::plain(cx, cy, l, 0));
             }
         }
-        ports.push(cands);
+    }
+    cands
+}
+
+pub(crate) fn build_tap_ports(
+    board: &BoardIR,
+    grid: &RoutingGrid,
+    drc: &mut DrcEngine,
+) -> Vec<Vec<TapPort>> {
+    let mut ports = Vec::with_capacity(board.pads.len());
+    for pad in &board.pads {
+        ports.push(build_pad_tap_ports(board, grid, drc, pad, true));
     }
     ports
 }

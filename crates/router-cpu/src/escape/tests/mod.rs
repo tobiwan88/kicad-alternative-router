@@ -2,6 +2,7 @@ mod arrays;
 mod assign;
 mod row_jogs;
 mod splice;
+mod thermal_cost;
 
 use super::{augment_tap_ports, AccessGeom, AugmentCtx};
 use crate::phase6::{AccessMode, Phase6Config, Phase6Stats};

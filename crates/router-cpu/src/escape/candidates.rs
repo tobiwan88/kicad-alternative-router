@@ -163,6 +163,7 @@ pub(crate) fn pad_candidates(
     arr: &PadArray,
     slot: usize,
     allow_via_in_pad: bool,
+    score_thermals: bool,
 ) -> Vec<Candidate> {
     let Some(pad) = arr.pad_ids.get(slot).and_then(|&id| board.pads.get(id)) else {
         return Vec::new();
@@ -176,21 +177,27 @@ pub(crate) fn pad_candidates(
     };
     offsets.sort_by_key(|o| (o.cost, quadrant(o.dx, o.dy), o.dx, o.dy));
 
-    let mut kept: Vec<Candidate> = Vec::new();
+    let has_outer = score_thermals && super::thermal_cost::has_outer_thermal_pours(board);
+    let (pool_cap, quad_cap) = if has_outer {
+        (MAX_CANDIDATES * 3, MAX_PER_QUADRANT * 2)
+    } else {
+        (MAX_CANDIDATES, MAX_PER_QUADRANT)
+    };
+    let mut kept: Vec<(u8, i64, i64, Candidate)> = Vec::new();
     let mut per_quadrant = [0usize; 4];
     for off in &offsets {
-        if kept.len() == MAX_CANDIDATES {
+        if kept.len() == pool_cap {
             break;
         }
         let q = quadrant(off.dx, off.dy);
-        if per_quadrant[q as usize] == MAX_PER_QUADRANT {
+        if per_quadrant[q as usize] == quad_cap {
             continue;
         }
         let Some(geom) = access_geom(board, pad, off) else {
             break;
         };
         let v = &geom.via;
-        let crowded = kept.iter().any(|k| {
+        let crowded = kept.iter().any(|(_, _, _, k)| {
             let o = &k.geom.via;
             ((o.x_nm - v.x_nm) as f64).hypot((o.y_nm - v.y_nm) as f64) < spacing
         });
@@ -203,13 +210,38 @@ pub(crate) fn pad_candidates(
             && (allow_via_in_pad || !is_via_in_smd_pad(board, v.x_nm, v.y_nm, v.diameter_nm));
         if legal {
             per_quadrant[q as usize] += 1;
-            kept.push(Candidate {
-                geom,
-                cost: off.cost,
-                #[cfg(test)]
-                quadrant: q,
-            });
+            let surcharge = if has_outer {
+                super::thermal_cost::spoke_surcharge(board, pad, &geom)
+            } else {
+                0
+            };
+            kept.push((
+                q,
+                off.dx,
+                off.dy,
+                Candidate {
+                    geom,
+                    cost: off.cost.saturating_add(surcharge),
+                    #[cfg(test)]
+                    quadrant: q,
+                },
+            ));
         }
     }
-    kept
+    if !has_outer {
+        return kept.into_iter().map(|(_, _, _, c)| c).collect();
+    }
+    kept.sort_by_key(|&(q, dx, dy, ref c)| (c.cost, q, dx, dy));
+    let mut final_kept = Vec::with_capacity(MAX_CANDIDATES);
+    let mut final_quad = [0usize; 4];
+    for (q, _, _, cand) in kept {
+        if final_kept.len() == MAX_CANDIDATES {
+            break;
+        }
+        if final_quad[q as usize] < MAX_PER_QUADRANT {
+            final_quad[q as usize] += 1;
+            final_kept.push(cand);
+        }
+    }
+    final_kept
 }

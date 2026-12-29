@@ -30,8 +30,6 @@ pub(crate) fn stamp_committed_into_dyn(
 ) {
     let dgen = scratch.next_dyn_gen();
     let pitch = grid.pitch_nm;
-    let w = grid.width;
-    let h = grid.height;
 
     for seg in drc.segs.iter().flatten() {
         if seg.net_id == task.net_id {
@@ -40,15 +38,18 @@ pub(crate) fn stamp_committed_into_dyn(
         let (r_wire, r_via) =
             seg_clearance_radii(board, task, seg, shrink_nm, scratch.exact_stamps);
         let r_max = r_wire.max(r_via);
-        let gx0 = (((seg.ax_nm.min(seg.bx_nm) - r_max - grid.origin_x_nm) / pitch).max(0)) as usize;
-        let gy0 = (((seg.ay_nm.min(seg.by_nm) - r_max - grid.origin_y_nm) / pitch).max(0)) as usize;
-        let gx1 = (((seg.ax_nm.max(seg.bx_nm) + r_max - grid.origin_x_nm) / pitch + 1)
-            .min(w as i64 - 1)) as usize;
-        let gy1 = (((seg.ay_nm.max(seg.by_nm) + r_max - grid.origin_y_nm) / pitch + 1)
-            .min(h as i64 - 1)) as usize;
-        if gx0 > gx1 || gy0 > gy1 {
+        let (Some((gx0, gx1)), Some((gy0, gy1))) = (
+            grid.span_x(
+                seg.ax_nm.min(seg.bx_nm) - r_max,
+                seg.ax_nm.max(seg.bx_nm) + r_max,
+            ),
+            grid.span_y(
+                seg.ay_nm.min(seg.by_nm) - r_max,
+                seg.ay_nm.max(seg.by_nm) + r_max,
+            ),
+        ) else {
             continue;
-        }
+        };
         for y in gy0..=gy1 {
             let yn = grid.origin_y_nm + y as i64 * pitch;
             for x in gx0..=gx1 {
@@ -70,13 +71,12 @@ pub(crate) fn stamp_committed_into_dyn(
         }
         let (r_wire, r_via) = via_clearance_radii(board, task, v, shrink_nm, scratch.exact_stamps);
         let r_max = r_wire.max(r_via);
-        let gx0 = (((v.x_nm - r_max - grid.origin_x_nm) / pitch).max(0)) as usize;
-        let gy0 = (((v.y_nm - r_max - grid.origin_y_nm) / pitch).max(0)) as usize;
-        let gx1 = (((v.x_nm + r_max - grid.origin_x_nm) / pitch + 1).min(w as i64 - 1)) as usize;
-        let gy1 = (((v.y_nm + r_max - grid.origin_y_nm) / pitch + 1).min(h as i64 - 1)) as usize;
-        if gx0 > gx1 || gy0 > gy1 {
+        let (Some((gx0, gx1)), Some((gy0, gy1))) = (
+            grid.span_x(v.x_nm - r_max, v.x_nm + r_max),
+            grid.span_y(v.y_nm - r_max, v.y_nm + r_max),
+        ) else {
             continue;
-        }
+        };
         for y in gy0..=gy1 {
             let yn = grid.origin_y_nm + y as i64 * pitch;
             for x in gx0..=gx1 {

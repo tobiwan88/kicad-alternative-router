@@ -2,6 +2,7 @@ mod bridge;
 pub(crate) mod candidates;
 mod chain;
 mod crossing;
+mod fine_roi;
 #[cfg(test)]
 mod fixtures;
 pub(crate) mod foreign;
@@ -41,6 +42,7 @@ pub struct WindowOptConfig {
     pub window_soft_cross: bool,
     pub window_merge_chains: bool,
     pub window_net_evict: bool,
+    pub window_fine_pitch: bool,
     pub window_v2: bool,
 }
 
@@ -58,6 +60,7 @@ impl Default for WindowOptConfig {
             window_soft_cross: false,
             window_merge_chains: false,
             window_net_evict: false,
+            window_fine_pitch: false,
             window_v2: false,
         }
     }
@@ -152,6 +155,7 @@ pub(crate) struct WindowCtx<'a> {
     pub window_soft_cross: bool,
     pub window_merge_chains: bool,
     pub window_net_evict: bool,
+    pub window_fine_pitch: bool,
     pub window_v2: Option<&'a oracle::WindowOracle>,
     pub t0: Instant,
     pub max_elapsed_ms: u64,
@@ -177,6 +181,7 @@ impl<'a> WindowCtx<'a> {
             window_soft_cross: false,
             window_merge_chains: false,
             window_net_evict: false,
+            window_fine_pitch: false,
             window_v2,
             t0: Instant::now(),
             max_elapsed_ms: 10_000,
@@ -235,6 +240,7 @@ pub(crate) fn run_window_optimizer(
         window_soft_cross: config.window_soft_cross,
         window_merge_chains: config.window_merge_chains,
         window_net_evict: config.window_net_evict,
+        window_fine_pitch: config.window_fine_pitch,
         window_v2: cache.as_ref(),
         t0: start,
         max_elapsed_ms: config.max_elapsed_ms,
@@ -256,6 +262,40 @@ pub(crate) fn run_window_optimizer(
         );
         if accepted {
             stats.windows_accepted += 1;
+        }
+    }
+    if config.window_fine_pitch && best.open_components > 0 {
+        if let Some(ref cache) = cache {
+            let remaining = discover_hot_windows(board, grid, drc, focus_windows, ranker);
+            for window in remaining
+                .iter()
+                .filter(|w| w.kind == "open")
+                .take(config.max_windows)
+            {
+                if start.elapsed().as_millis() as u64 >= config.max_elapsed_ms {
+                    break;
+                }
+                let Some(task) = window
+                    .src_pad_ids
+                    .first()
+                    .zip(window.dst_pad_ids.first())
+                    .and_then(|(&s0, &d0)| {
+                        metal_dispatch::synth_task_for_pads(board, window.net_id, s0, d0)
+                    })
+                else {
+                    continue;
+                };
+                let fine = fine_roi::FineRoi {
+                    ctx,
+                    cache,
+                    hot: window,
+                    stats: &mut stats,
+                    best: &mut best,
+                };
+                if fine.solve(drc, metal_backend.as_deref_mut(), &scratch, task) {
+                    stats.windows_accepted += 1;
+                }
+            }
         }
     }
     stats.windows_scanned = stats.windows_attempted;

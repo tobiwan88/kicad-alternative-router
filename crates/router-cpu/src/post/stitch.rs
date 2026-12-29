@@ -75,12 +75,12 @@ pub(crate) fn stitch_small_outer_pours(
             })
             .cloned()
             .collect();
-        let gx0 = (((p.bbox_nm.0 - grid.origin_x_nm) / grid.pitch_nm).max(0)) as usize;
-        let gy0 = (((p.bbox_nm.1 - grid.origin_y_nm) / grid.pitch_nm).max(0)) as usize;
-        let gx1 = (((p.bbox_nm.2 - grid.origin_x_nm) / grid.pitch_nm + 1)
-            .min(grid.width as i64 - 1)) as usize;
-        let gy1 = (((p.bbox_nm.3 - grid.origin_y_nm) / grid.pitch_nm + 1)
-            .min(grid.height as i64 - 1)) as usize;
+        let (Some((gx0, gx1)), Some((gy0, gy1))) = (
+            grid.span_x(p.bbox_nm.0, p.bbox_nm.2),
+            grid.span_y(p.bbox_nm.1, p.bbox_nm.3),
+        ) else {
+            continue;
+        };
 
         for anchor in pth_pads {
             // Skip only if a same-net via already sits nearby inside `p` with clear copper path.

@@ -30,7 +30,7 @@ fn staggered_via_blocks_all_axial_sites_but_leaves_one_jog() {
         cells: vec![(0, 0), (-1, 0)],
     };
     let mut drc = DrcEngine::new(&b);
-    let mut sites = pad_candidates(&b, &mut drc, &arr, 0, false);
+    let mut sites = pad_candidates(&b, &mut drc, &arr, 0, false, false);
     assert_eq!(sites.len(), 3);
     let blocker = grid_core::ViaIR {
         net_id: 2,

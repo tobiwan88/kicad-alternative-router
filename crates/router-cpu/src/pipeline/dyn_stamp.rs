@@ -149,12 +149,12 @@ pub(crate) fn stamp_committed_into_dyn_roi(
     let stamp = |(ax, ay, bx, by, layer, rw, rv): (i64, i64, i64, i64, Option<usize>, i64, i64),
                  sc: &mut AStarScratch| {
         let r_max = rw.max(rv);
-        let gx0 = (((ax.min(bx) - r_max - grid.origin_x_nm) / grid.pitch_nm).max(0)) as usize;
-        let gy0 = (((ay.min(by) - r_max - grid.origin_y_nm) / grid.pitch_nm).max(0)) as usize;
-        let gx1 = (((ax.max(bx) + r_max - grid.origin_x_nm) / grid.pitch_nm + 1)
-            .min(grid.width as i64 - 1)) as usize;
-        let gy1 = (((ay.max(by) + r_max - grid.origin_y_nm) / grid.pitch_nm + 1)
-            .min(grid.height as i64 - 1)) as usize;
+        let (Some((gx0, gx1)), Some((gy0, gy1))) = (
+            grid.span_x(ax.min(bx) - r_max, ax.max(bx) + r_max),
+            grid.span_y(ay.min(by) - r_max, ay.max(by) + r_max),
+        ) else {
+            return;
+        };
         let (ix0, iy0, ix1, iy1) = (gx0.max(wx0), gy0.max(wy0), gx1.min(wx1), gy1.min(wy1));
         if ix0 > ix1 || iy0 > iy1 {
             return;

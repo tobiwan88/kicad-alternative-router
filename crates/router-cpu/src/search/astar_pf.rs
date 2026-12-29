@@ -74,16 +74,18 @@ pub(crate) fn astar_pathfinder(
     seeder.stamp_port_goals(scratch, ggen);
     let (target_x, target_y) = seeder.target();
 
-    let gx0 = (((task.bbox_nm.0.saturating_sub(bbox_slack_nm) - grid.origin_x_nm) / grid.pitch_nm)
-        .max(0)) as usize;
-    let gy0 = (((task.bbox_nm.1.saturating_sub(bbox_slack_nm) - grid.origin_y_nm) / grid.pitch_nm)
-        .max(0)) as usize;
-    let gx1 = (((task.bbox_nm.2.saturating_add(bbox_slack_nm) - grid.origin_x_nm) / grid.pitch_nm
-        + 1)
-    .min(grid.width as i64 - 1)) as usize;
-    let gy1 = (((task.bbox_nm.3.saturating_add(bbox_slack_nm) - grid.origin_y_nm) / grid.pitch_nm
-        + 1)
-    .min(grid.height as i64 - 1)) as usize;
+    let (Some((gx0, gx1)), Some((gy0, gy1))) = (
+        grid.span_x(
+            task.bbox_nm.0.saturating_sub(bbox_slack_nm),
+            task.bbox_nm.2.saturating_add(bbox_slack_nm),
+        ),
+        grid.span_y(
+            task.bbox_nm.1.saturating_sub(bbox_slack_nm),
+            task.bbox_nm.3.saturating_add(bbox_slack_nm),
+        ),
+    ) else {
+        return None;
+    };
 
     let gen = scratch.next_gen();
     let pi = grid.net_to_profile[(task.net_id as usize - 1).min(grid.net_to_profile.len() - 1)];

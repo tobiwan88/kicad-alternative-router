@@ -103,7 +103,33 @@ fn make_circle_stamp(radius_cells: i32) -> Vec<(i32, i32)> {
     pts
 }
 
+#[inline]
+fn span_cells(
+    lo_nm: i64,
+    hi_nm: i64,
+    origin_nm: i64,
+    pitch_nm: i64,
+    dim: usize,
+) -> Option<(usize, usize)> {
+    if dim == 0 || hi_nm < origin_nm {
+        return None;
+    }
+    let i0 = ((lo_nm - origin_nm) / pitch_nm).max(0);
+    let i1 = ((hi_nm - origin_nm) / pitch_nm + 1).min(dim as i64 - 1);
+    (i0 <= i1).then_some((i0 as usize, i1 as usize))
+}
+
 impl RoutingGrid {
+    #[inline]
+    pub fn span_x(&self, lo_nm: i64, hi_nm: i64) -> Option<(usize, usize)> {
+        span_cells(lo_nm, hi_nm, self.origin_x_nm, self.pitch_nm, self.width)
+    }
+
+    #[inline]
+    pub fn span_y(&self, lo_nm: i64, hi_nm: i64) -> Option<(usize, usize)> {
+        span_cells(lo_nm, hi_nm, self.origin_y_nm, self.pitch_nm, self.height)
+    }
+
     pub fn build(board: &BoardIR, pitch_nm: i64) -> Self {
         Self::build_at(
             board,
@@ -118,18 +144,42 @@ impl RoutingGrid {
         Self::build_spec(board, spec)
     }
 
-    fn build_spec(board: &BoardIR, spec: GridSpec) -> Self {
+    pub fn build_roi(
+        board: &BoardIR,
+        origin_nm: (i64, i64),
+        pitch_nm: i64,
+        width: usize,
+        height: usize,
+        max_total_cells: usize,
+    ) -> Option<Self> {
         let layers = board.num_layers();
-        let (pitch_nm, origin_x_nm, origin_y_nm, width, height, plane_cells, total_cells) =
+        if pitch_nm < 25_000 || width < 2 || height < 2 || layers == 0 {
+            return None;
+        }
+        let plane = width.checked_mul(height)?;
+        let total = plane.checked_mul(layers)?;
+        if total > max_total_cells {
+            return None;
+        }
+        Some(Self::build_dims(
+            board,
+            origin_nm.0,
+            origin_nm.1,
+            pitch_nm,
+            width,
+            height,
+        ))
+    }
+
+    fn build_spec(board: &BoardIR, spec: GridSpec) -> Self {
+        let (pitch_nm, origin_x_nm, origin_y_nm, width, height) =
             match checked_grid_dims(board, spec) {
-                Some((w, h, total)) => (
+                Some((w, h, _)) => (
                     spec.pitch_nm.max(1),
                     spec.origin_nm.0,
                     spec.origin_nm.1,
                     w,
                     h,
-                    w * h,
-                    total,
                 ),
                 None => {
                     let fb = GridSpec {
@@ -137,27 +187,27 @@ impl RoutingGrid {
                         origin_nm: (board.bbox_nm.0, board.bbox_nm.1),
                     };
                     match checked_grid_dims(board, fb) {
-                        Some((w, h, total)) => (
-                            fb.pitch_nm.max(1),
-                            fb.origin_nm.0,
-                            fb.origin_nm.1,
-                            w,
-                            h,
-                            w * h,
-                            total,
-                        ),
-                        None => (
-                            fb.pitch_nm.max(1),
-                            fb.origin_nm.0,
-                            fb.origin_nm.1,
-                            1,
-                            1,
-                            1,
-                            layers.max(1),
-                        ),
+                        Some((w, h, _)) => {
+                            (fb.pitch_nm.max(1), fb.origin_nm.0, fb.origin_nm.1, w, h)
+                        }
+                        None => (fb.pitch_nm.max(1), fb.origin_nm.0, fb.origin_nm.1, 1, 1),
                     }
                 }
             };
+        Self::build_dims(board, origin_x_nm, origin_y_nm, pitch_nm, width, height)
+    }
+
+    fn build_dims(
+        board: &BoardIR,
+        origin_x_nm: i64,
+        origin_y_nm: i64,
+        pitch_nm: i64,
+        width: usize,
+        height: usize,
+    ) -> Self {
+        let layers = board.num_layers();
+        let plane_cells = width * height;
+        let total_cells = plane_cells * layers.max(1);
 
         let mut static_obs_bits = vec![0u64; total_cells.div_ceil(64)];
         let mut via_block_bits = vec![0u64; plane_cells.div_ceil(64)];
@@ -254,15 +304,24 @@ impl RoutingGrid {
             let pad_w = min_track_half + ko_clr;
             let pad_v = min_via_r + ko_clr;
             let pad_max = pad_w.max(pad_v);
-            let gx0 = (((ko.bbox_nm.0 - pad_max - origin_x_nm) / pitch_nm).max(0)) as usize;
-            let gy0 = (((ko.bbox_nm.1 - pad_max - origin_y_nm) / pitch_nm).max(0)) as usize;
-            let gx1 = (((ko.bbox_nm.2 + pad_max - origin_x_nm) / pitch_nm + 1)
-                .min(width as i64 - 1)) as usize;
-            let gy1 = (((ko.bbox_nm.3 + pad_max - origin_y_nm) / pitch_nm + 1)
-                .min(height as i64 - 1)) as usize;
-            if gx0 > gx1 || gy0 > gy1 {
+            let Some((gx0, gx1)) = span_cells(
+                ko.bbox_nm.0 - pad_max,
+                ko.bbox_nm.2 + pad_max,
+                origin_x_nm,
+                pitch_nm,
+                width,
+            ) else {
                 continue;
-            }
+            };
+            let Some((gy0, gy1)) = span_cells(
+                ko.bbox_nm.1 - pad_max,
+                ko.bbox_nm.3 + pad_max,
+                origin_y_nm,
+                pitch_nm,
+                height,
+            ) else {
+                continue;
+            };
             for y in gy0..=gy1 {
                 let yn = origin_y_nm + y as i64 * pitch_nm;
                 for x in gx0..=gx1 {
@@ -315,15 +374,24 @@ impl RoutingGrid {
                     .max(clearance_hole)
                     .max(clearance_hole_cu)
                     .max(max_via_r);
-            let gx0 = (((pad.x_nm - pad_r - origin_x_nm) / pitch_nm).max(0)) as usize;
-            let gy0 = (((pad.y_nm - pad_r - origin_y_nm) / pitch_nm).max(0)) as usize;
-            let gx1 =
-                (((pad.x_nm + pad_r - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
-            let gy1 =
-                (((pad.y_nm + pad_r - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
-            if gx0 > gx1 || gy0 > gy1 {
+            let Some((gx0, gx1)) = span_cells(
+                pad.x_nm - pad_r,
+                pad.x_nm + pad_r,
+                origin_x_nm,
+                pitch_nm,
+                width,
+            ) else {
                 continue;
-            }
+            };
+            let Some((gy0, gy1)) = span_cells(
+                pad.y_nm - pad_r,
+                pad.y_nm + pad_r,
+                origin_y_nm,
+                pitch_nm,
+                height,
+            ) else {
+                continue;
+            };
             for y in gy0..=gy1 {
                 let yn = origin_y_nm + y as i64 * pitch_nm;
                 for x in gx0..=gx1 {
@@ -368,14 +436,16 @@ impl RoutingGrid {
         // 4. Populate `plane_net` map (planes are sorted smallest-area first, so first hit wins!).
         for p in &board.planes {
             let l = p.layer_idx;
-            let gx0 = (((p.bbox_nm.0 - origin_x_nm) / pitch_nm).max(0)) as usize;
-            let gy0 = (((p.bbox_nm.1 - origin_y_nm) / pitch_nm).max(0)) as usize;
-            let gx1 = (((p.bbox_nm.2 - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
-            let gy1 =
-                (((p.bbox_nm.3 - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
-            if gx0 > gx1 || gy0 > gy1 {
+            let Some((gx0, gx1)) =
+                span_cells(p.bbox_nm.0, p.bbox_nm.2, origin_x_nm, pitch_nm, width)
+            else {
                 continue;
-            }
+            };
+            let Some((gy0, gy1)) =
+                span_cells(p.bbox_nm.1, p.bbox_nm.3, origin_y_nm, pitch_nm, height)
+            else {
+                continue;
+            };
             for y in gy0..=gy1 {
                 let yn = origin_y_nm + y as i64 * pitch_nm;
                 for x in gx0..=gx1 {
@@ -402,15 +472,24 @@ impl RoutingGrid {
                 continue;
             }
             let reach = pad.bound_r_nm + edge_margin as i64;
-            let gx0 = (((pad.x_nm - reach - origin_x_nm) / pitch_nm).max(0)) as usize;
-            let gy0 = (((pad.y_nm - reach - origin_y_nm) / pitch_nm).max(0)) as usize;
-            let gx1 =
-                (((pad.x_nm + reach - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1)) as usize;
-            let gy1 =
-                (((pad.y_nm + reach - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1)) as usize;
-            if gx0 > gx1 || gy0 > gy1 {
+            let Some((gx0, gx1)) = span_cells(
+                pad.x_nm - reach,
+                pad.x_nm + reach,
+                origin_x_nm,
+                pitch_nm,
+                width,
+            ) else {
                 continue;
-            }
+            };
+            let Some((gy0, gy1)) = span_cells(
+                pad.y_nm - reach,
+                pad.y_nm + reach,
+                origin_y_nm,
+                pitch_nm,
+                height,
+            ) else {
+                continue;
+            };
             for y in gy0..=gy1 {
                 let yn = origin_y_nm + y as i64 * pitch_nm;
                 for x in gx0..=gx1 {
@@ -568,15 +647,24 @@ impl RoutingGrid {
                     + via_r.max(track_half)
                     + pad_clr.max(pad_ihc)
                     + if pi == 0 { prox_extra as i64 } else { 0 };
-                let gx0 = (((pad.x_nm - reach - origin_x_nm) / pitch_nm).max(0)) as usize;
-                let gy0 = (((pad.y_nm - reach - origin_y_nm) / pitch_nm).max(0)) as usize;
-                let gx1 = (((pad.x_nm + reach - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1))
-                    as usize;
-                let gy1 = (((pad.y_nm + reach - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1))
-                    as usize;
-                if gx0 > gx1 || gy0 > gy1 {
+                let Some((gx0, gx1)) = span_cells(
+                    pad.x_nm - reach,
+                    pad.x_nm + reach,
+                    origin_x_nm,
+                    pitch_nm,
+                    width,
+                ) else {
                     continue;
-                }
+                };
+                let Some((gy0, gy1)) = span_cells(
+                    pad.y_nm - reach,
+                    pad.y_nm + reach,
+                    origin_y_nm,
+                    pitch_nm,
+                    height,
+                ) else {
+                    continue;
+                };
                 let owner_val = if pad.net_id == 0 {
                     u32::MAX
                 } else {
@@ -677,17 +765,27 @@ impl RoutingGrid {
                 let r_wire = (seg.width_nm / 2 + track_half + seg_clr).max(0);
                 let r_via = (seg.width_nm / 2 + via_r + seg_clr).max(0);
                 let r_max = r_wire.max(r_via);
-                let gx0 =
-                    (((seg.ax_nm.min(seg.bx_nm) - r_max - origin_x_nm) / pitch_nm).max(0)) as usize;
-                let gy0 =
-                    (((seg.ay_nm.min(seg.by_nm) - r_max - origin_y_nm) / pitch_nm).max(0)) as usize;
-                let gx1 = (((seg.ax_nm.max(seg.bx_nm) + r_max - origin_x_nm) / pitch_nm + 1)
-                    .min(width as i64 - 1)) as usize;
-                let gy1 = (((seg.ay_nm.max(seg.by_nm) + r_max - origin_y_nm) / pitch_nm + 1)
-                    .min(height as i64 - 1)) as usize;
-                if gx0 > gx1 || gy0 > gy1 || seg.layer_idx >= layers {
+                if seg.layer_idx >= layers {
                     continue;
                 }
+                let Some((gx0, gx1)) = span_cells(
+                    seg.ax_nm.min(seg.bx_nm) - r_max,
+                    seg.ax_nm.max(seg.bx_nm) + r_max,
+                    origin_x_nm,
+                    pitch_nm,
+                    width,
+                ) else {
+                    continue;
+                };
+                let Some((gy0, gy1)) = span_cells(
+                    seg.ay_nm.min(seg.by_nm) - r_max,
+                    seg.ay_nm.max(seg.by_nm) + r_max,
+                    origin_y_nm,
+                    pitch_nm,
+                    height,
+                ) else {
+                    continue;
+                };
                 let rw_f = r_wire as f64 + 500.0;
                 let rv_f = r_via as f64 + 500.0;
                 for y in gy0..=gy1 {
@@ -732,15 +830,20 @@ impl RoutingGrid {
                             + board.hole_clearance_for_net(v.net_id).max(hole_clr_prof),
                     );
                 let r_max = r_wire.max(r_via);
-                let gx0 = (((v.x_nm - r_max - origin_x_nm) / pitch_nm).max(0)) as usize;
-                let gy0 = (((v.y_nm - r_max - origin_y_nm) / pitch_nm).max(0)) as usize;
-                let gx1 = (((v.x_nm + r_max - origin_x_nm) / pitch_nm + 1).min(width as i64 - 1))
-                    as usize;
-                let gy1 = (((v.y_nm + r_max - origin_y_nm) / pitch_nm + 1).min(height as i64 - 1))
-                    as usize;
-                if gx0 > gx1 || gy0 > gy1 {
+                let Some((gx0, gx1)) =
+                    span_cells(v.x_nm - r_max, v.x_nm + r_max, origin_x_nm, pitch_nm, width)
+                else {
                     continue;
-                }
+                };
+                let Some((gy0, gy1)) = span_cells(
+                    v.y_nm - r_max,
+                    v.y_nm + r_max,
+                    origin_y_nm,
+                    pitch_nm,
+                    height,
+                ) else {
+                    continue;
+                };
                 let rw_f = r_wire as f64 + 500.0;
                 let rv_f = r_via as f64 + 500.0;
                 let tl = v.top_layer.min(layers.saturating_sub(1));

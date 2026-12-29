@@ -8,6 +8,7 @@ mod ports;
 mod row_jogs;
 mod shield;
 mod splice;
+mod thermal_cost;
 
 #[cfg(test)]
 pub(crate) mod tests;

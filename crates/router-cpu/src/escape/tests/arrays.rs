@@ -10,7 +10,7 @@ use grid_core::pad_to_point_dist;
 fn all_candidates(board: &BoardIR, arr: &PadArray) -> Vec<Vec<Candidate>> {
     let mut drc = DrcEngine::new(board);
     (0..arr.pad_ids.len())
-        .map(|s| pad_candidates(board, &mut drc, arr, s, false))
+        .map(|s| pad_candidates(board, &mut drc, arr, s, false, false))
         .collect()
 }
 
@@ -229,8 +229,9 @@ fn skips_plated_and_unconnected_pads_and_respects_via_in_pad() {
     let mut b = board(4, (450_000, 200_000), ball_grid(5, 1_000_000, 450_000));
     let arr = only_array(&b, ArrayKind::Area);
     // 0.9 mm balls leave no room between them; only a via in the ball can fit.
-    let sites =
-        |b: &BoardIR, slot, vip| pad_candidates(b, &mut DrcEngine::new(b), &arr, slot, vip).len();
+    let sites = |b: &BoardIR, slot, vip| {
+        pad_candidates(b, &mut DrcEngine::new(b), &arr, slot, vip, false).len()
+    };
     assert_eq!(sites(&b, 12, false), 0);
     assert!(sites(&b, 12, true) > 0);
     b.pads[12].drill_nm = 300_000;
