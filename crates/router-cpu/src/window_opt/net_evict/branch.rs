@@ -61,6 +61,24 @@ pub(crate) fn connected_mutable_branch(
     seed_sids: &[usize],
     seed_vids: &HashSet<usize>,
 ) -> (Vec<usize>, Vec<usize>) {
+    connected_mutable_branch_capped(
+        drc,
+        blocker_net,
+        seed_sids,
+        seed_vids,
+        MAX_BRANCH_SEGS,
+        MAX_BRANCH_VIAS,
+    )
+}
+
+pub(crate) fn connected_mutable_branch_capped(
+    drc: &DrcEngine,
+    blocker_net: NetId,
+    seed_sids: &[usize],
+    seed_vids: &HashSet<usize>,
+    max_segs: usize,
+    max_vias: usize,
+) -> (Vec<usize>, Vec<usize>) {
     let all_sids: Vec<usize> = (drc.fixed_seg_count..drc.segs.len())
         .filter(|&sid| {
             drc.segs[sid]
@@ -103,7 +121,7 @@ pub(crate) fn connected_mutable_branch(
         }
     }
     while let Some(node) = q.pop_front() {
-        if vis_s.len() > MAX_BRANCH_SEGS || vis_v.len() > MAX_BRANCH_VIAS {
+        if vis_s.len() > max_segs || vis_v.len() > max_vias {
             break;
         }
         match node {

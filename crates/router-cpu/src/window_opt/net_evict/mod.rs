@@ -2,7 +2,9 @@ mod branch;
 mod plane_guard;
 mod reconnect;
 
-pub(crate) use self::branch::{connected_mutable_branch, MAX_BRANCH_SEGS, MAX_BRANCH_VIAS};
+pub(crate) use self::branch::{
+    connected_mutable_branch, connected_mutable_branch_capped, MAX_BRANCH_SEGS, MAX_BRANCH_VIAS,
+};
 use self::plane_guard::{accept_with_plane_guard, ReplayArgs};
 use self::reconnect::reconnect_blocker;
 use super::{

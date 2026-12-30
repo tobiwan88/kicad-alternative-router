@@ -1,14 +1,17 @@
 mod cage;
 pub(super) mod early;
+mod escape_diag;
 pub(crate) mod escape_repair;
 #[cfg(test)]
 mod escape_repair_tests;
+#[cfg(test)]
+mod escape_repair_v2_tests;
+mod escape_step;
 mod escape_tx;
 mod mask;
 mod probe;
 pub(crate) mod route;
 mod shift;
-
 use crate::{
     config::RouterConfig,
     geometry::connectivity::{ContactMode, NetPartition},
@@ -32,6 +35,7 @@ impl Retry<'_> {
             cfg: self.cfg,
             constraints: self.constraints,
             via_cost: self.via_cost,
+            main: None,
         }
     }
 
@@ -50,7 +54,6 @@ impl Retry<'_> {
             || d.vias.iter().flatten().any(|v| v.net_id == n)
             || NetPartition::of(b, d, n, ContactMode::Exact).len() != 2)
     }
-
     pub fn run(
         &self,
         d: &mut DrcEngine,

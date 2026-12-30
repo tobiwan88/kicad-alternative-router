@@ -1,86 +1,96 @@
-use super::cage::{build_blocker_trials, collect_cage_blockers, net_width};
-use super::escape_tx::{
-    add_validated, collect_evicted, reconnect_evicted, record_recovered, PITCHES,
-};
-use super::route::{search_local_roi_fast, LocalRouteCtx};
+use super::cage::{build_blocker_trials, collect_cage_blockers, collect_targets};
+use super::escape_diag::{avoid_zones_for_pads, record_recovered, TargetDiag};
+use super::escape_step::{route_pair_step, try_direct_pair, Step};
+use super::escape_tx::{collect_evicted, reconnect_evicted, EvictedNet};
+use super::route::LocalRouteCtx;
 use crate::{
     geometry::connectivity::{ContactMode, NetPartition},
-    plane::{make_pair_task, ordered_open_pairs, PlaneGuard},
+    plane::{make_pair_task, PlaneGuard},
     types::RouteTask,
 };
 use drc_check::{edit::DrcTxn, DrcEngine};
-use grid_core::NetId;
 use std::collections::BTreeMap;
 
-const MAX_TARGETS: usize = 16;
-const MAX_TOTAL_TRIALS: usize = 24;
+const MAX_TOTAL_TRIALS: usize = 64;
 
-fn try_direct_pair(
-    ctx: &LocalRouteCtx<'_>,
-    d: &mut DrcEngine,
-    guard: &mut Option<PlaneGuard>,
-    target: (NetId, i64, usize, usize, i64),
-    before: &NetPartition,
-) -> (Option<NetPartition>, usize) {
-    let (n, w, src, dst, dist) = target;
-    let task = make_pair_task(ctx.board, n, w, (src, dst, dist));
-    let mut closed = 0usize;
-    for pitch in [75_000, 100_000] {
-        match search_local_roi_fast(ctx, d, &task, dst, pitch, !ctx.cfg.allow_via_in_pad) {
-            Ok((segs, vias)) => {
-                let pg = guard.get_or_insert_with(|| {
-                    PlaneGuard::capture_with(ctx.board, d, ctx.cfg.phase6.plane_guard_mode())
-                });
-                let mut tx = DrcTxn::begin(d);
-                if add_validated(ctx, &mut tx, n, segs, vias) {
-                    let after = NetPartition::of(ctx.board, tx.query(), n, ContactMode::Exact);
-                    if after.preserves(before)
-                        && after.len() < before.len()
-                        && pg.preserved(ctx.board, tx.query())
-                    {
-                        tx.commit();
-                        *guard = None;
-                        return (Some(after), 0);
-                    }
-                }
-                return (None, closed);
-            }
-            Err(("grid_limit", _)) => continue,
-            Err((_, v)) => {
-                closed = v;
-                break;
-            }
-        }
-    }
-    (None, closed)
+struct TrialSpec<'a> {
+    t_task: &'a RouteTask,
+    endpoints: [usize; 2],
+    anchor_pad: usize,
+    dst_pad: usize,
+    before: &'a NetPartition,
+    evicted: &'a [EvictedNet],
+    pg: &'a PlaneGuard,
 }
 
-fn collect_targets(
+fn try_joint_trial(
     ctx: &LocalRouteCtx<'_>,
-    d: &DrcEngine,
-) -> Vec<(usize, i64, NetId, i64, usize, usize)> {
+    tx: &mut DrcTxn<'_, '_>,
+    s: &TrialSpec<'_>,
+    t_max_v: &mut usize,
+) -> Result<(NetPartition, &'static str), String> {
     let b = ctx.board;
-    let explicit_prot = crate::window_opt::protected_nets(ctx.constraints);
-    let mut targets = Vec::new();
-    for net in &b.nets {
-        let n = net.id;
-        if n == 0 || explicit_prot.contains(&n) || b.planes.iter().any(|p| p.net_id == n) {
-            continue;
-        }
-        let Some(w) = net_width(b, ctx.constraints, n) else {
-            continue;
+    let anchor_xy = (b.pads[s.anchor_pad].x_nm, b.pads[s.anchor_pad].y_nm);
+    let sp_ev = tx.savepoint();
+    let base_step = Step {
+        task: s.t_task,
+        dst: s.dst_pad,
+        before: s.before,
+        avoid: &[],
+        prefix: "t",
+    };
+    let (t_res, tv) = route_pair_step(ctx, tx, &base_step);
+    *t_max_v = (*t_max_v).max(tv);
+    let after = t_res?;
+    let r1 = s
+        .evicted
+        .iter()
+        .find_map(|ev| reconnect_evicted(ctx, tx, ev, anchor_xy, &[]).err());
+    let (mut last_err, fail_pads) = match r1 {
+        None => match s.pg.regression(b, tx.query()) {
+            None => return Ok((after, "connected")),
+            Some(r) => return Err(format!("plane:{r}")),
+        },
+        Some(err) => err,
+    };
+    if let Some((b_src, b_dst)) = fail_pads {
+        tx.rollback_to(sp_ev);
+        let avoid_b = avoid_zones_for_pads(b, &[b_src, b_dst]);
+        let st = Step {
+            avoid: &avoid_b,
+            ..base_step
         };
-        let part = NetPartition::of(b, d, n, ContactMode::Exact);
-        if part.len() < 2 {
-            continue;
-        }
-        if let Some((pa, pb, dist)) = ordered_open_pairs(b, &part, 1).into_iter().next() {
-            targets.push((part.len(), dist, n, w, pa, pb));
+        if let Ok(a) = route_pair_step(ctx, tx, &st).0 {
+            if s.evicted
+                .iter()
+                .all(|ev| reconnect_evicted(ctx, tx, ev, anchor_xy, &[]).is_ok())
+            {
+                match s.pg.regression(b, tx.query()) {
+                    None => return Ok((a, "avoid_b connected")),
+                    Some(r) => last_err = format!("plane:{r}"),
+                }
+            }
         }
     }
-    targets.sort_unstable();
-    targets.truncate(MAX_TARGETS);
-    targets
+    tx.rollback_to(sp_ev);
+    let t_pads: &[usize] = if s.evicted.len() > 1 {
+        &s.endpoints
+    } else {
+        std::slice::from_ref(&s.anchor_pad)
+    };
+    let avoid_t = avoid_zones_for_pads(b, t_pads);
+    if s.evicted
+        .iter()
+        .all(|ev| reconnect_evicted(ctx, tx, ev, anchor_xy, &avoid_t).is_ok())
+    {
+        if let Ok(a) = route_pair_step(ctx, tx, &base_step).0 {
+            match s.pg.regression(b, tx.query()) {
+                None => return Ok((a, "swap_order connected")),
+                Some(r) => last_err = format!("plane:{r}"),
+            }
+        }
+    }
+    Err(last_err)
 }
 
 pub(crate) fn run_escape_repair(
@@ -90,114 +100,97 @@ pub(crate) fn run_escape_repair(
     report: &mut BTreeMap<String, String>,
 ) -> Vec<usize> {
     let b = ctx.board;
-    let mut blocker_prot = crate::window_opt::protected_nets(ctx.constraints);
-    blocker_prot.extend(crate::window_opt::inferred_sensitive(b));
-    let mut recovered = Vec::new();
-    let mut guard: Option<PlaneGuard> = None;
-    let mut total_trials = 0usize;
-    for (_, dist, n, w, pa, pb) in collect_targets(ctx, d) {
+    let mut prot = crate::window_opt::protected_nets(ctx.constraints);
+    prot.extend(crate::window_opt::inferred_sensitive(b));
+    let (mut recovered, mut guard, mut total_trials) = (Vec::new(), None, 0usize);
+    let targets = collect_targets(b, ctx.constraints, d);
+    let per_target = if targets.len() <= 8 { 6 } else { 4 };
+    for (_, dist, n, w, pa, pb) in targets {
         let name = b.net(n).name.clone();
         let before = NetPartition::of(b, d, n, ContactMode::Exact);
         if before.len() < 2 {
             continue;
         }
-        let (done, closed_a) = try_direct_pair(ctx, d, &mut guard, (n, w, pa, pb, dist), &before);
+        let (done, ca, da) = try_direct_pair(ctx, d, &mut guard, (n, w, pa, pb, dist), &before);
         if let Some(after) = done {
             record_recovered(tasks, n, &after, &mut recovered);
             report.insert(name, "direct connected".into());
             continue;
         }
-        let closed_b = if closed_a > 2_000 {
-            let (done_b, cb) = try_direct_pair(ctx, d, &mut guard, (n, w, pb, pa, dist), &before);
+        let (cb, dir_reason) = if ca > 2_000 {
+            let (done_b, cb, db) =
+                try_direct_pair(ctx, d, &mut guard, (n, w, pb, pa, dist), &before);
             if let Some(after) = done_b {
                 record_recovered(tasks, n, &after, &mut recovered);
                 report.insert(name, "direct connected".into());
                 continue;
             }
-            cb
+            (cb, format!("{da}|{db}"))
         } else {
-            usize::MAX
+            (usize::MAX, da)
         };
-        let endpoints = if closed_a <= closed_b {
-            [pa, pb]
-        } else {
-            [pb, pa]
-        };
-        let seeds = collect_cage_blockers(b, d, ctx.constraints, n, endpoints, &blocker_prot);
+        let endpoints = if ca <= cb { [pa, pb] } else { [pb, pa] };
+        let seeds = collect_cage_blockers(b, d, ctx.constraints, n, endpoints, &prot);
         if seeds.is_empty() {
             report.insert(name, "no_blockers".into());
             continue;
         }
-        let mut connected = false;
-        for (anchor_pad, trial_seeds) in build_blocker_trials(&seeds) {
+        let (mut diag, mut connected) = (TargetDiag::new(dir_reason, seeds.len()), false);
+        for (anchor_pad, trial_seeds) in build_blocker_trials(&seeds, endpoints, per_target) {
             if total_trials >= MAX_TOTAL_TRIALS {
+                diag.inc("budget");
                 break;
             }
-            let Some(evicted) = collect_evicted(ctx, d, &trial_seeds) else {
-                continue;
+            let evicted = match collect_evicted(ctx, d, &trial_seeds) {
+                Ok(v) => v,
+                Err(e) => {
+                    diag.inc(e);
+                    continue;
+                }
             };
             total_trials += 1;
+            diag.trials += 1;
             let pg = guard.get_or_insert_with(|| {
                 PlaneGuard::capture_with(b, d, ctx.cfg.phase6.plane_guard_mode())
             });
             let dst_pad = if anchor_pad == pa { pb } else { pa };
-            let anchor_xy = (b.pads[anchor_pad].x_nm, b.pads[anchor_pad].y_nm);
+            let t_task = make_pair_task(b, n, w, (anchor_pad, dst_pad, dist));
             let mut tx = DrcTxn::begin(d);
             for ev in &evicted {
-                for &sid in &ev.seg_ids {
+                ev.seg_ids.iter().for_each(|&sid| {
                     tx.remove_segment(sid);
-                }
-                for &vid in &ev.via_ids {
+                });
+                ev.via_ids.iter().for_each(|&vid| {
                     tx.remove_via(vid);
-                }
+                });
             }
-            let t_task = make_pair_task(b, n, w, (anchor_pad, dst_pad, dist));
-            let after_opt = PITCHES.into_iter().find_map(|pitch| {
-                let (segs, vias) = search_local_roi_fast(
-                    ctx,
-                    tx.query(),
-                    &t_task,
-                    dst_pad,
-                    pitch,
-                    !ctx.cfg.allow_via_in_pad,
-                )
-                .ok()?;
-                let sp = tx.savepoint();
-                if !add_validated(ctx, &mut tx, n, segs, vias) {
-                    tx.rollback_to(sp);
-                    return None;
+            let spec = TrialSpec {
+                t_task: &t_task,
+                endpoints: [pa, pb],
+                anchor_pad,
+                dst_pad,
+                before: &before,
+                evicted: &evicted,
+                pg,
+            };
+            match try_joint_trial(ctx, &mut tx, &spec, &mut diag.t_max_v) {
+                Ok((after, tag)) => {
+                    let names: Vec<_> = evicted
+                        .iter()
+                        .map(|e| b.net(e.net_id).name.clone())
+                        .collect();
+                    tx.commit();
+                    guard = None;
+                    record_recovered(tasks, n, &after, &mut recovered);
+                    report.insert(name.clone(), format!("evicted=[{}] {tag}", names.join(",")));
+                    connected = true;
+                    break;
                 }
-                let after = NetPartition::of(b, tx.query(), n, ContactMode::Exact);
-                if after.preserves(&before) && after.len() < before.len() {
-                    Some(after)
-                } else {
-                    tx.rollback_to(sp);
-                    None
-                }
-            });
-            let Some(after) = after_opt else { continue };
-            if evicted
-                .iter()
-                .all(|ev| reconnect_evicted(ctx, &mut tx, ev, anchor_xy))
-                && pg.preserved(b, tx.query())
-            {
-                let names: Vec<_> = evicted
-                    .iter()
-                    .map(|e| b.net(e.net_id).name.clone())
-                    .collect();
-                tx.commit();
-                guard = None;
-                record_recovered(tasks, n, &after, &mut recovered);
-                report.insert(
-                    name.clone(),
-                    format!("evicted=[{}] connected", names.join(",")),
-                );
-                connected = true;
-                break;
+                Err(e) => diag.inc(e),
             }
         }
         if !connected {
-            report.insert(name, "evict_failed".into());
+            report.insert(name, diag.format_failed());
         }
     }
     recovered

@@ -129,6 +129,7 @@ pub(crate) fn reconnect_split_planes(ctx: &ReconnectCtx<'_>, d: &mut DrcEngine) 
         cfg: ctx.cfg,
         constraints: ctx.constraints,
         via_cost: ctx.via_cost.max(2_000),
+        main: None,
     };
     let (mut attempts, mut reconnected) = (0, 0);
     for net in &b.nets {

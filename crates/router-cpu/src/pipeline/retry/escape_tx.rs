@@ -1,5 +1,8 @@
 use super::cage::{net_width, BlockerSeed};
-use super::route::{search_local_roi_fast, LocalRouteCtx};
+use super::escape_diag::closest_same_group_pair;
+use super::escape_step::{route_pair_step, Step};
+use super::mask::AvoidZone;
+use super::route::LocalRouteCtx;
 use crate::{
     geometry::connectivity::{ContactMode, NetPartition},
     plane::make_pair_task,
@@ -7,15 +10,15 @@ use crate::{
         add_unique_vias, is_through_via_def, validate_candidate_copper, CandidatePolicy,
         PadViaPolicy,
     },
-    types::{RouteTask, TaskGoal},
-    window_opt::{connected_mutable_branch, MAX_BRANCH_SEGS, MAX_BRANCH_VIAS},
+    window_opt::connected_mutable_branch_capped,
 };
 use drc_check::{edit::DrcTxn, DrcEngine};
 use grid_core::{NetId, SegmentIR, ViaIR};
 use std::collections::HashMap;
 
 const MAX_RECONNECT_STEPS: usize = 4;
-pub(super) const PITCHES: [i64; 3] = [75_000, 100_000, 125_000];
+const ESCAPE_MAX_SEGS: usize = 64;
+const ESCAPE_MAX_VIAS: usize = 16;
 
 pub(super) struct EvictedNet {
     pub net_id: NetId,
@@ -25,13 +28,14 @@ pub(super) struct EvictedNet {
     pub via_ids: Vec<usize>,
 }
 
-fn repair_policy(allow_via_in_pad: bool) -> CandidatePolicy {
+fn repair_policy(allow_vip: bool) -> CandidatePolicy {
+    let pad_via = if allow_vip {
+        PadViaPolicy::Allow
+    } else {
+        PadViaPolicy::ForbidSmd
+    };
     CandidatePolicy {
-        pad_via: if allow_via_in_pad {
-            PadViaPolicy::Allow
-        } else {
-            PadViaPolicy::ForbidOwnPad
-        },
+        pad_via,
         allow_existing_via_reuse: true,
         count_fixed_vias_in_budget: true,
     }
@@ -43,76 +47,48 @@ pub(super) fn add_validated(
     net_id: NetId,
     segs: Vec<SegmentIR>,
     vias: Vec<ViaIR>,
-) -> bool {
-    let policy = repair_policy(ctx.cfg.allow_via_in_pad);
-    if vias
-        .iter()
-        .any(|v| !is_through_via_def(ctx.board, v.via_def_idx))
-        || validate_candidate_copper(
-            ctx.board,
-            ctx.constraints,
-            tx.query(),
-            net_id,
-            &segs,
-            &vias,
-            policy,
-        )
-        .is_err()
-    {
-        return false;
+) -> Result<(), &'static str> {
+    let (b, pol) = (ctx.board, repair_policy(ctx.cfg.allow_via_in_pad));
+    if vias.iter().any(|v| !is_through_via_def(b, v.via_def_idx)) {
+        return Err("span");
     }
+    validate_candidate_copper(b, ctx.constraints, tx.query(), net_id, &segs, &vias, pol)?;
     for s in segs {
-        if tx
-            .query()
-            .segs
-            .iter()
-            .flatten()
+        let dup = tx.query().segs.iter().flatten();
+        if !dup
+            .clone()
             .any(|o| crate::pipeline::ripup::seg_matches(o, &s))
         {
-            continue;
+            tx.add_segment(s);
         }
-        tx.add_segment(s);
     }
     add_unique_vias(tx, &vias);
-    true
-}
-
-pub(super) fn record_recovered(
-    tasks: &[RouteTask],
-    n: NetId,
-    after: &NetPartition,
-    out: &mut Vec<usize>,
-) {
-    for (tid, t) in tasks.iter().enumerate() {
-        let TaskGoal::Pad(dst) = t.goal else { continue };
-        if t.net_id == n
-            && after
-                .groups()
-                .iter()
-                .any(|g| g.contains(&t.src_pad_id) && g.contains(&dst))
-        {
-            out.push(tid);
-        }
-    }
+    Ok(())
 }
 
 pub(super) fn collect_evicted(
     ctx: &LocalRouteCtx<'_>,
     d: &DrcEngine,
     trial_seeds: &[&BlockerSeed],
-) -> Option<Vec<EvictedNet>> {
+) -> Result<Vec<EvictedNet>, &'static str> {
+    let (ms, mv) = (ESCAPE_MAX_SEGS, ESCAPE_MAX_VIAS);
     trial_seeds
         .iter()
         .map(|s| {
-            let (seg_ids, via_ids) = connected_mutable_branch(d, s.net_id, &s.seg_ids, &s.via_ids);
-            let ok = !(seg_ids.is_empty() && via_ids.is_empty())
-                && seg_ids.len() <= MAX_BRANCH_SEGS
-                && via_ids.len() <= MAX_BRANCH_VIAS;
-            let width_nm = net_width(ctx.board, ctx.constraints, s.net_id)?;
-            ok.then(|| EvictedNet {
+            let (seg_ids, via_ids) =
+                connected_mutable_branch_capped(d, s.net_id, &s.seg_ids, &s.via_ids, ms, mv);
+            if seg_ids.is_empty() && via_ids.is_empty() {
+                return Err("b_empty");
+            }
+            if seg_ids.len() > ms || via_ids.len() > mv {
+                return Err("b_cap");
+            }
+            let width_nm = net_width(ctx.board, ctx.constraints, s.net_id).ok_or("b_width")?;
+            let before = NetPartition::of(ctx.board, d, s.net_id, ContactMode::Exact);
+            Ok(EvictedNet {
                 net_id: s.net_id,
                 width_nm,
-                before: NetPartition::of(ctx.board, d, s.net_id, ContactMode::Exact),
+                before,
                 seg_ids,
                 via_ids,
             })
@@ -125,50 +101,29 @@ pub(super) fn reconnect_evicted(
     tx: &mut DrcTxn<'_, '_>,
     ev: &EvictedNet,
     anchor_xy: (i64, i64),
-) -> bool {
+    avoid: &[AvoidZone],
+) -> Result<(), (String, Option<(usize, usize)>)> {
     let b = ctx.board;
-    let mut target_group = HashMap::new();
+    let mut tg = HashMap::new();
     for (gi, g) in ev.before.groups().iter().enumerate() {
-        for &pid in g {
-            target_group.insert(pid, gi);
-        }
+        g.iter().for_each(|&pid| {
+            tg.insert(pid, gi);
+        });
     }
+    let d_a = |pid: usize| {
+        let p = &b.pads[pid];
+        (p.x_nm.abs_diff(anchor_xy.0) as u128).pow(2)
+            + (p.y_nm.abs_diff(anchor_xy.1) as u128).pow(2)
+    };
     for _ in 0..MAX_RECONNECT_STEPS {
         let cur = NetPartition::of(b, tx.query(), ev.net_id, ContactMode::Exact);
         if cur == ev.before {
-            return true;
+            return Ok(());
         }
-        let groups = cur.groups();
-        let mut best: Option<(u128, usize, usize)> = None;
-        for (gi, ga) in groups.iter().enumerate() {
-            for gb in &groups[gi + 1..] {
-                for &pa in ga {
-                    let Some(&tg) = target_group.get(&pa) else {
-                        continue;
-                    };
-                    for &pb in gb {
-                        if target_group.get(&pb) != Some(&tg) {
-                            continue;
-                        }
-                        let (a, z) = (&b.pads[pa], &b.pads[pb]);
-                        let d2 = (a.x_nm.abs_diff(z.x_nm) as u128).pow(2)
-                            + (a.y_nm.abs_diff(z.y_nm) as u128).pow(2);
-                        if best.is_none_or(|(bd, ..)| d2 < bd) {
-                            best = Some((d2, pa, pb));
-                        }
-                    }
-                }
-            }
-        }
-        let Some((d2, pa, pb)) = best else {
-            return false;
+        let Some((d2, pa, pb)) = closest_same_group_pair(b, &cur, &tg) else {
+            return Err(("r_pair".into(), None));
         };
-        let dist_anchor = |pid: usize| {
-            let p = &b.pads[pid];
-            (p.x_nm.abs_diff(anchor_xy.0) as u128).pow(2)
-                + (p.y_nm.abs_diff(anchor_xy.1) as u128).pow(2)
-        };
-        let (src, dst) = if dist_anchor(pa) <= dist_anchor(pb) {
+        let (src, dst) = if d_a(pa) <= d_a(pb) {
             (pa, pb)
         } else {
             (pb, pa)
@@ -179,31 +134,19 @@ pub(super) fn reconnect_evicted(
             ev.width_nm,
             (src, dst, (d2 as f64).sqrt() as i64),
         );
-        let ok = PITCHES.into_iter().any(|pitch| {
-            let Ok((segs, vias)) = search_local_roi_fast(
-                ctx,
-                tx.query(),
-                &task,
-                dst,
-                pitch,
-                !ctx.cfg.allow_via_in_pad,
-            ) else {
-                return false;
-            };
-            let sp = tx.savepoint();
-            if !add_validated(ctx, tx, ev.net_id, segs, vias) {
-                tx.rollback_to(sp);
-                return false;
-            }
-            if NetPartition::of(b, tx.query(), ev.net_id, ContactMode::Exact).len() >= cur.len() {
-                tx.rollback_to(sp);
-                return false;
-            }
-            true
-        });
-        if !ok {
-            return false;
+        let step = Step {
+            task: &task,
+            dst,
+            before: &cur,
+            avoid,
+            prefix: "r",
+        };
+        if let Err(e) = route_pair_step(ctx, tx, &step).0 {
+            return Err((e, Some((src, dst))));
         }
     }
-    NetPartition::of(b, tx.query(), ev.net_id, ContactMode::Exact) == ev.before
+    let fin = NetPartition::of(b, tx.query(), ev.net_id, ContactMode::Exact);
+    (fin == ev.before)
+        .then_some(())
+        .ok_or_else(|| ("r_steps".into(), None))
 }

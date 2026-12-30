@@ -1,9 +1,42 @@
+use crate::{
+    geometry::connectivity::{ContactMode, NetPartition},
+    plane::ordered_open_pairs,
+};
 use drc_check::DrcEngine;
 use grid_core::{contact::pad_seg_gap_nm, pad_to_point_dist, BoardIR, CompiledConstraints, NetId};
 use std::collections::{BTreeMap, HashSet};
 
 const ESCAPE_RADIUS_NM: i64 = 1_250_000;
 const MAX_BLOCKER_PADS: usize = 6;
+const MAX_TARGETS: usize = 16;
+
+pub(super) fn collect_targets(
+    b: &BoardIR,
+    c: &CompiledConstraints,
+    d: &DrcEngine,
+) -> Vec<(usize, i64, NetId, i64, usize, usize)> {
+    let explicit_prot = crate::window_opt::protected_nets(c);
+    let mut targets = Vec::new();
+    for net in &b.nets {
+        let n = net.id;
+        if n == 0 || explicit_prot.contains(&n) || b.planes.iter().any(|p| p.net_id == n) {
+            continue;
+        }
+        let Some(w) = net_width(b, c, n) else {
+            continue;
+        };
+        let part = NetPartition::of(b, d, n, ContactMode::Exact);
+        if part.len() < 2 {
+            continue;
+        }
+        if let Some((pa, pb, dist)) = ordered_open_pairs(b, &part, 1).into_iter().next() {
+            targets.push((part.len(), dist, n, w, pa, pb));
+        }
+    }
+    targets.sort_unstable();
+    targets.truncate(MAX_TARGETS);
+    targets
+}
 
 pub(super) struct BlockerSeed {
     pub net_id: NetId,
@@ -111,15 +144,34 @@ pub(super) fn collect_cage_blockers(
     seeds
 }
 
-pub(super) fn build_blocker_trials(seeds: &[BlockerSeed]) -> Vec<(usize, Vec<&BlockerSeed>)> {
-    let mut out: Vec<(usize, Vec<&BlockerSeed>)> =
-        seeds.iter().take(4).map(|s| (s.pad_id, vec![s])).collect();
+pub(super) fn build_blocker_trials<'a>(
+    seeds: &'a [BlockerSeed],
+    endpoints: [usize; 2],
+    limit: usize,
+) -> Vec<(usize, Vec<&'a BlockerSeed>)> {
+    let mut out: Vec<(usize, Vec<&'a BlockerSeed>)> = Vec::new();
+    let mut single_nets = HashSet::new();
+    let first_a = seeds.iter().find(|s| s.pad_id == endpoints[0]);
+    let first_b = seeds.iter().find(|s| s.pad_id == endpoints[1]);
+    for s in [first_a, first_b].into_iter().flatten().chain(seeds.iter()) {
+        if out.len() >= 3 {
+            break;
+        }
+        if single_nets.insert(s.net_id) {
+            out.push((s.pad_id, vec![s]));
+        }
+    }
+    if let (Some(sa), Some(sb)) = (first_a, first_b) {
+        if sa.net_id != sb.net_id {
+            out.push((endpoints[0], vec![sa, sb]));
+        }
+    }
     let lim = seeds.len().min(5);
     let mut pairs = 0usize;
-    for i in 0..lim {
+    'outer: for i in 0..lim {
         for j in (i + 1)..lim {
             if pairs >= 2 {
-                return out;
+                break 'outer;
             }
             if seeds[i].pad_id == seeds[j].pad_id {
                 out.push((seeds[i].pad_id, vec![&seeds[i], &seeds[j]]));
@@ -127,5 +179,6 @@ pub(super) fn build_blocker_trials(seeds: &[BlockerSeed]) -> Vec<(usize, Vec<&Bl
             }
         }
     }
+    out.truncate(limit);
     out
 }

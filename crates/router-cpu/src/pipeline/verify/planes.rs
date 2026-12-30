@@ -71,6 +71,7 @@ pub(super) fn finish_planes(
             cfg: args.cfg,
             constraints: args.constraints,
             via_cost: args.via_cost,
+            main: Some((args.grid, args.tap_ports)),
         };
         recovered.extend(super::super::retry::escape_repair::run_escape_repair(
             &ctx,

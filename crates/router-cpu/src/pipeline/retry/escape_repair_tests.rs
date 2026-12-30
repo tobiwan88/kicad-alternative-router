@@ -59,6 +59,7 @@ fn run(b: &BoardIR, d: &mut DrcEngine) -> (Vec<usize>, BTreeMap<String, String>)
         cfg: &cfg,
         constraints: &c,
         via_cost: 500,
+        main: None,
     };
     let mut rep = BTreeMap::new();
     (run_escape_repair(&ctx, d, &tasks, &mut rep), rep)
@@ -103,10 +104,12 @@ fn seed(d: &mut DrcEngine, tracks: &[(NetId, i64)], with_via: bool) {
         });
     }
 }
-fn check_rollback(b: &BoardIR, d: &mut DrcEngine) {
+fn check_rollback(b: &BoardIR, d: &mut DrcEngine) -> BTreeMap<String, String> {
     let before = format!("{:?} {:?}", d.segs, d.vias);
-    assert!(run(b, d).0.is_empty());
+    let (rec, rep) = run(b, d);
+    assert!(rec.is_empty());
     assert_eq!(format!("{:?} {:?}", d.segs, d.vias), before);
+    rep
 }
 
 #[test]
@@ -165,7 +168,11 @@ fn unroutable_blocker_rolls_back_atomically() {
     let mut d = DrcEngine::new(&b);
     seed(&mut d, &[(2, 5_800_000)], false);
     assert!(d.check_all().is_empty());
-    check_rollback(&b, &mut d);
+    let rep = check_rollback(&b, &mut d);
+    assert!(
+        rep["signal"].starts_with("evict_failed") && rep["signal"].contains("r_"),
+        "{rep:?}"
+    );
 }
 #[test]
 fn plane_split_regression_rolls_back_atomically() {
@@ -192,7 +199,11 @@ fn plane_split_regression_rolls_back_atomically() {
     let mut d = DrcEngine::new(&b);
     seed(&mut d, &[(2, 5_800_000)], false);
     assert!(Islands::build(&b, &d, 3).len() == 1 && d.check_all().is_empty());
-    check_rollback(&b, &mut d);
+    let rep = check_rollback(&b, &mut d);
+    assert!(
+        rep["signal"].starts_with("evict_failed") && rep["signal"].contains("plane:"),
+        "{rep:?}"
+    );
     assert_eq!((part(&b, &d, 1), Islands::build(&b, &d, 3).len()), (2, 1));
 }
 #[test]
@@ -236,15 +247,12 @@ fn add_validated_skips_overlapping_same_net_segment() {
         cfg: &cfg,
         constraints: &c,
         via_cost: 500,
+        main: None,
     };
     let mut tx = drc_check::edit::DrcTxn::begin(&mut d);
-    assert!(super::escape_tx::add_validated(
-        &ctx,
-        &mut tx,
-        1,
-        vec![overlap, fresh],
-        vec![]
-    ));
+    assert!(
+        super::escape_tx::add_validated(&ctx, &mut tx, 1, vec![overlap, fresh], vec![]).is_ok()
+    );
     tx.commit();
     assert_eq!(d.segs.iter().flatten().count(), 2);
 }
