@@ -4,7 +4,7 @@ mod geom;
 mod segment;
 #[cfg(test)]
 mod tests;
-mod via;
+pub(crate) mod via;
 
 pub(crate) use adapter::try_shove_route_txn;
 use drc_check::edit::DrcTxn;

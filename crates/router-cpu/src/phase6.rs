@@ -19,6 +19,14 @@ pub struct StampParts {
     pub boundary: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThermalDogbone {
+    Off,
+    Minimum,
+    Fixed,
+    Expanded,
+}
+
 #[derive(Debug, Clone)]
 pub struct Phase6Config {
     pub access: AccessMode,
@@ -38,6 +46,7 @@ pub struct Phase6Config {
     pub window_merge_chains: bool,
     pub window_net_evict: bool,
     pub window_fine_pitch: bool,
+    pub layer_swap_2l: bool,
     pub grid_snap: bool,
     pub soft_probe: bool,
     pub spur_prune: bool,
@@ -50,7 +59,16 @@ pub struct Phase6Config {
     pub hs_pairs: bool,
     pub tuning_delay: bool,
     pub plane_islands: bool,
+    pub plane_contacted_only: bool,
+    pub plane_reconnect: bool,
     pub thermal_exit_cost: u16,
+    pub thermal_dogbone: ThermalDogbone,
+    pub trace_thermals: bool,
+    pub thermal_relief: bool,
+    pub thermal_anchor: bool,
+    pub thermal_bridge: bool,
+    pub retry_unrouted: bool,
+    pub early_net: Option<String>,
     pub skip_island_stitching: bool,
     pub snap_tracks: bool,
     pub shove_depth: u8,
@@ -77,6 +95,7 @@ impl Default for Phase6Config {
             window_merge_chains: false,
             window_net_evict: false,
             window_fine_pitch: false,
+            layer_swap_2l: false,
             grid_snap: true,
             soft_probe: true,
             spur_prune: true,
@@ -89,8 +108,17 @@ impl Default for Phase6Config {
             hs_pairs: false,
             tuning_delay: false,
             thermal_exit_cost: 0,
+            thermal_dogbone: ThermalDogbone::Off,
+            trace_thermals: false,
+            thermal_relief: false,
+            thermal_anchor: false,
+            thermal_bridge: false,
+            retry_unrouted: false,
+            early_net: None,
             skip_island_stitching: false,
             plane_islands: true,
+            plane_contacted_only: false,
+            plane_reconnect: false,
             snap_tracks: true,
             shove_depth: 3,
             window_v2: true,
@@ -112,6 +140,14 @@ impl StampParts {
 impl Phase6Config {
     pub fn stamps(&self) -> StampParts {
         self.stamp_parts.resolve(self.exact_stamps)
+    }
+
+    pub(crate) fn plane_guard_mode(&self) -> crate::plane::GuardMode {
+        if self.plane_contacted_only {
+            crate::plane::GuardMode::ContactedCopper
+        } else {
+            crate::plane::GuardMode::AllFragments
+        }
     }
 
     pub const fn off() -> Self {
@@ -138,6 +174,7 @@ impl Phase6Config {
             window_merge_chains: false,
             window_net_evict: false,
             window_fine_pitch: false,
+            layer_swap_2l: false,
             grid_snap: false,
             soft_probe: false,
             spur_prune: false,
@@ -150,8 +187,17 @@ impl Phase6Config {
             hs_pairs: false,
             tuning_delay: false,
             thermal_exit_cost: 0,
+            thermal_dogbone: ThermalDogbone::Off,
+            trace_thermals: false,
+            thermal_relief: false,
+            thermal_anchor: false,
+            thermal_bridge: false,
+            retry_unrouted: false,
+            early_net: None,
             skip_island_stitching: false,
             plane_islands: false,
+            plane_contacted_only: false,
+            plane_reconnect: false,
             snap_tracks: false,
             shove_depth: 0,
             window_v2: false,
@@ -169,11 +215,35 @@ impl Phase6Config {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Phase6Stats {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermal_trace: Option<Vec<crate::ThermalObservation>>,
+    #[serde(default)]
+    pub relief_detours: usize,
+    #[serde(default)]
+    pub thermal_anchors: usize,
+    #[serde(default)]
+    pub thermal_bridges: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub early_result: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub early_trial: Option<crate::plane::trial::Trial>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub unrouted_retries: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub anchor_rejections: std::collections::BTreeMap<String, usize>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub joint_rejections: std::collections::BTreeMap<String, usize>,
+    #[serde(default)]
+    pub relief_rejections: std::collections::BTreeMap<String, usize>,
     pub arrays: usize,
     pub access_pads: usize,
     pub assigned: usize,
     pub unassigned: usize,
     pub access_vias_used: usize,
+    #[serde(default)]
+    pub thermal_penalized_candidates: usize,
+    #[serde(default)]
+    pub thermal_assignment_at_risk: Option<u32>,
     pub p2_static_blocked: usize,
     pub p2_capped: usize,
     pub p2_over_limit: usize,
@@ -206,4 +276,6 @@ pub struct Phase6Stats {
     pub shove_ok: usize,
     #[serde(default)]
     pub plane_islands_stitched: usize,
+    #[serde(default)]
+    pub plane_reconnects: usize,
 }

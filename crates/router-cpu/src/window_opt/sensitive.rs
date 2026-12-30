@@ -2,7 +2,7 @@ use grid_core::{BoardIR, CompiledConstraints, NetId};
 use std::collections::HashSet;
 
 // Names are evidence for protecting existing copper, not a source of skew or gap rules.
-pub(super) fn inferred_sensitive(board: &BoardIR) -> HashSet<NetId> {
+pub(crate) fn inferred_sensitive(board: &BoardIR) -> HashSet<NetId> {
     let names: HashSet<_> = grid_core::detect_auto_diff_pairs(board)
         .into_iter()
         .flat_map(|pair| [pair.pos, pair.neg])

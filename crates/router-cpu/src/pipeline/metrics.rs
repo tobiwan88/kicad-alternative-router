@@ -124,6 +124,7 @@ pub(crate) fn run_window_opt(args: WindowOptArgs<'_, '_>) -> WindowOptOut {
         window_merge_chains: cfg.phase6.window_merge_chains,
         window_net_evict: cfg.phase6.window_net_evict,
         window_fine_pitch: cfg.phase6.window_fine_pitch,
+        plane_contacted_only: cfg.phase6.plane_contacted_only,
         window_v2: cfg.phase6.window_v2,
         max_windows: if task_count >= 400 { 24 } else { 12 },
         max_elapsed_ms: if task_count >= 400 {

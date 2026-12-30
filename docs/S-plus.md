@@ -134,3 +134,49 @@ Waves 7.4–7.5 served as constructive physical existence proofs: they demonstra
 - **Wave 8.1:** Added overflow-safe cropped sub-grid construction (`RoutingGrid::build_roi`, `span_x`/`span_y`) and monotone Coarse-First, Fine-Second fine-pitch (`50–75 µm`) window retries (`--p6-window-fine-pitch`, `window_opt/fine_roi.rs`). On `crabby_1s` (`split_plane_8`), fine-pitch window solving closed an additional open (`fine_roi_accepted: 1`, `4` opens, `0` drill overlaps, `19.5 s`), while preserving `11` and `10` opens (`0` DRC, `0` overlaps) on `antmicro_ddr5_testbed` (`split_m1_fast` and `metal_assisted_dogbone`).
 - **Wave 8.2:** Added outer-pour thermal-spoke dogbone candidate scoring (`escape/thermal_cost.rs`), gated on `--thermal-exit-cost > 0` so default `crabby_1s` thermal error counts do not regress while thermal-spoke tuning proceeds.
 - **Wave 8.3:** Expanded 2-layer via elimination (`post/via_elim_2l.rs`) with `6 mm` detour slack, partial via reduction (`N -> <N`), two-sweep ordering, and `NetPartition::preserves` Steiner connectivity guards. Remaining `tier1_2layer` vias (`27` vs `12` Freerouting) are 2-net layer-swap pairs (`F.Cu <-> B.Cu` mutual crossings), identifying **joint 2-net layer-swap polish** as Wave 8.4.
+
+### Waves 8.4–8.5 — [paired experiments](../benchmarks/reports/wave84.md)
+
+Keep two-layer swaps and both thermal dogbone experiments opt-in. The bounded swap saved two vias on the small DSN at over twice the process time. Both thermal variants split previously connected pad groups. For same-router experiments, run the KiCad Python pad and thermal identity audit alongside the count audit. Reject newly separated groups and newly starved sites even when aggregate counts improve. Next isolate loss of a required, physically usable spoke before changing the access assignment.
+
+### Wave 8.6 — [minimum thermal spoke experiment](../benchmarks/reports/wave86.md)
+
+Keep the minimum-spoke heuristic experimental. On the fixed strategy, all three control pairs had identical copper and failed clean pass. Before adding further assignment penalties, trace actual routed exits and compare predicted versus KiCad-reported pad and zone identities. Separate blocked spokes from spokes ending in isolated islands.
+
+### Wave 8.7 — [thermal site diagnosis](../benchmarks/reports/wave87.md)
+
+Use optional post-selection thermal traces for diagnosis only. Both strategies created a new fault on a previously supported through pad, with a different failure mechanism per strategy. Prioritize this class of regression separately from existing static deficits. Never subtract inherited findings from clean-pass counts.
+
+### Wave 8.8 — [transactional thermal detours](../benchmarks/reports/wave88.md)
+
+Keep short trace detours experimental. The real controls preserved all copper and accepted no changes. Prioritize a via or short bridge from an isolated spoke island to independently supported copper. Require the exact target identity to disappear after refill without losing existing pad groups.
+
+### Wave 8.9 — [independent thermal anchors](../benchmarks/reports/wave89.md)
+
+Keep the via pass experimental. A lower predicted fault count bought an unnecessary via in the first pilot. Requiring a through-hole thermal without spare spokes avoided this change. Neither control cleared a KiCad finding. Classify combinations of actual blockers before widening the search or moving foreign copper. Retain the identity and partition checks from Wave 8.8.
+
+The blocker audit found eight positions with just one trace obstructing the via. Test an atomic detour and via together on eligible single-trace cases. Reject either edit on its own if the combined guard fails.
+
+### Wave 8.10 — [joint trace and via repair](../benchmarks/reports/wave810.md)
+
+A local detour cleared the proposed via only by colliding with other copper. Protect inferred pairs and clocks before spending the repair budget. Both strategies still have the same open between two front pads on /USB_PG_N. Diagnose access generation, escape assignment and whole-path failure for unrouted two-pad nets. For isolated ground thermals, test a same-layer bridge with no foreign-net displacement. Require pad and thermal identity checks after refill.
+
+### Wave 8.11 — [two-pad retries and thermal bridges](../benchmarks/reports/wave811.md)
+
+Keep both passes experimental. The identical-grid directional tests on both strategies point to a local escape bottleneck. Compare each endpoint against fixed copper alone before committing any new priority rule. Identify exits lost to later copper by net and pad identity. Preserve paired-signal protection and compare both KiCad pad partitions and thermal identities after refill.
+
+### Wave 8.12 — [fixed-copper probes and early routing](../benchmarks/reports/wave812.md)
+
+Early whole-net routing is experimental. It displaced a neighboring via exit and lost pad groups. For /USB_PG_N, distinguish new unconnected fill fragments from splits affecting terminals or existing vias before revising any guard. Compare candidate geometry on a disposable board after KiCad refill. Keep the current protection until verified. For adjacent signal pads, test joint exit choices before committing long traces.
+
+### Wave 8.13 — [contacted-copper plane guard](../benchmarks/reports/wave813.md)
+
+Replaying the rejected `/USB_PG_N` trial on a disposable board confirmed zero KiCad zone, thermal, drill, or geometric regressions (`216 -> 215` opens). Opt-in `--p6-plane-contacted-only` (`GuardMode::ContactedCopper`, default off) ignores uncontacted fill fragments while keeping thermal-site, pad-partition, contacted-group-count, and surviving via/segment cluster checks intact. Without early seeding, both portfolio and `split_plane_6` controls matched Wave 8.7 with zero net, lock, thermal, or zone changes. With `--p6-early-net=/USB_PG_N`, seeding passed `ContactedCopper`, but later routing lost `/CHG_GATE`, `/CHG_OUT`, and `/VBAT` (`3 -> 4` opens) and added three `J4.1` `/CELL_NEG` thermal errors (`4 -> 7`). Keep both switches experimental and investigate local escape reservation or post-route repair instead of unilateral early seeding.
+
+### Wave 8.14 — [KISS/lean refactor and split-plane trace reconnect](../benchmarks/reports/wave814.md)
+
+Refactored `pipeline/verify`, `plane/guard`, `plane/anchor`, `pipeline/retry`, `window_opt/net_evict`, and `plane/tests*` into single-responsibility modules all `<= 200` LOC (26 files including `plane/reconnect.rs` at 199 LOC), deduplicating local ROI search into `pipeline/retry/route.rs`. Opt-in `--p6-plane-reconnect` (default off) changed only `/VBAT_IN` on `crabby_1s` (`lost=[]`, `locks={}`, `changed_zones={}`), left `crabby_face` clean and identical (`CP=True`, `0` reconnects), dropped `split_plane_6` thermal errors `5 -> 4`, and reduced portfolio opens `3 -> 2` while unmasking `J4.2`'s two existing isolated-island thermal errors (`4 -> 6`). Keep experimental; Wave 8.15 targets the `plane/thermal.rs` `outer + width/2` overshoot bug on wide spokes (which caused Rust to predict `0` spokes on `J4.2` even when unrouted).
+
+### Wave 8.15 — [wide-spoke thermal accuracy](../benchmarks/reports/wave815.md)
+
+Fixed wide-spoke `min_extension_nm.max(width / 2)` overshoot and edge-clearance double-counting in `plane/thermal.rs` (196 LOC; all 11 checked thermal/test files `<= 199` LOC, `plane/raster.rs` untouched). All baseline controls (`crabby_1s` portfolio/`split_plane_6`, `crabby_face` `CP=True`, and `port_reconnect`) matched prior waves with zero lost pads, lock changes, thermal diffs, zone diffs, or copper diffs, while predicted thermal risk dropped `46 -> 44` (portfolio) and `35 -> 33` (`split_plane_6`). On `split_plane_6`, `J4.2 F.Cu` now matches KiCad uniquely as `isolated` (`static=3, routed=2`) and `J4.2 In2.Cu` predicts connected (`4/4`), stopping the spurious Wave 8.14 `fixed_reconnect` edit (`reconn: 1 -> 0`). Keep `--p6-plane-reconnect` experimental and off by default; remaining model gaps for Wave 8.16 are `Raster::new`'s `300 µm` opening over-erosion at `min_thickness_nm = 250_000` (`plane/raster.rs`) and `ThermalSupport::finish_pour` skipping single-pad pours connected via cross-layer vias (`plane/support.rs`).

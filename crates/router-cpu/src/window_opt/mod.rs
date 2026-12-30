@@ -15,6 +15,7 @@ mod path_audit;
 mod plane_drop;
 mod raster;
 mod sensitive;
+pub(crate) use sensitive::{inferred_sensitive, protected_nets};
 mod v2;
 
 use candidates::discover_hot_windows;
@@ -43,6 +44,7 @@ pub struct WindowOptConfig {
     pub window_merge_chains: bool,
     pub window_net_evict: bool,
     pub window_fine_pitch: bool,
+    pub plane_contacted_only: bool,
     pub window_v2: bool,
 }
 
@@ -61,6 +63,7 @@ impl Default for WindowOptConfig {
             window_merge_chains: false,
             window_net_evict: false,
             window_fine_pitch: false,
+            plane_contacted_only: false,
             window_v2: false,
         }
     }
@@ -156,6 +159,7 @@ pub(crate) struct WindowCtx<'a> {
     pub window_merge_chains: bool,
     pub window_net_evict: bool,
     pub window_fine_pitch: bool,
+    pub plane_contacted_only: bool,
     pub window_v2: Option<&'a oracle::WindowOracle>,
     pub t0: Instant,
     pub max_elapsed_ms: u64,
@@ -182,6 +186,7 @@ impl<'a> WindowCtx<'a> {
             window_merge_chains: false,
             window_net_evict: false,
             window_fine_pitch: false,
+            plane_contacted_only: false,
             window_v2,
             t0: Instant::now(),
             max_elapsed_ms: 10_000,
@@ -241,6 +246,7 @@ pub(crate) fn run_window_optimizer(
         window_merge_chains: config.window_merge_chains,
         window_net_evict: config.window_net_evict,
         window_fine_pitch: config.window_fine_pitch,
+        plane_contacted_only: config.plane_contacted_only,
         window_v2: cache.as_ref(),
         t0: start,
         max_elapsed_ms: config.max_elapsed_ms,

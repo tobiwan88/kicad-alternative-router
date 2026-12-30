@@ -24,6 +24,7 @@ pub use config::{BackendMode, ConstraintReport, RouteMetrics, RouteResult, Route
 pub use diff_pair::DiffPairResult;
 pub use length_match::{LengthMatchResult, NetLengthEntry};
 pub use phase6::{AccessMode, Phase6Config, Phase6Stats};
+pub use plane::trace::ThermalObservation;
 pub use portfolio::{route_board, route_board_with_constraints, route_board_with_policy};
 pub use window_opt::{FocusWindow, WindowOptConfig, WindowOptStats};
 

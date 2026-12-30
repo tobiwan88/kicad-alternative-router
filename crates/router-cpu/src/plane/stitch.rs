@@ -73,12 +73,7 @@ pub(crate) fn stitch_orphan_islands(
                 if !legal_stitch(b, d, &via, allow_via_in_pad) {
                     continue;
                 }
-                if !allow_spoke_overlap
-                    && map.envelopes.iter().any(|s| {
-                        grid_core::geom::dist_pt_seg(x, y, s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm)
-                            < ((s.width_nm + via.diameter_nm) / 2) as f64
-                    })
-                {
+                if !allow_spoke_overlap && map.overlaps_spoke(&via) {
                     continue;
                 }
                 d.add_via(via);
@@ -100,4 +95,13 @@ pub(crate) fn stitch_orphan_islands(
 }
 fn groups_complete(groups: &mut Dsu, main: usize, count: usize) -> bool {
     (0..count).all(|i| groups.find(i) == groups.find(main))
+}
+
+impl Islands {
+    pub(super) fn overlaps_spoke(&self, via: &ViaIR) -> bool {
+        self.envelopes.iter().any(|s| {
+            grid_core::geom::dist_pt_seg(via.x_nm, via.y_nm, s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm)
+                < (s.width_nm as f64 + via.diameter_nm as f64) / 2.0
+        })
+    }
 }

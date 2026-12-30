@@ -179,6 +179,9 @@ fn window_experiments_are_independent_and_opt_in() {
     assert!(merge.window_merge_chains && !merge.window_soft_cross && !merge.window_net_evict);
     let evict = config(&["prog", "--p6-window-net-evict"]);
     assert!(evict.window_net_evict && !evict.window_merge_chains && !evict.window_fine_pitch);
+    assert!(!baseline.layer_swap_2l);
+    assert!(config(&["prog", "--p6-layer-swap-2l"]).layer_swap_2l);
+    assert!(TestCli::try_parse_from(["prog", "--p6-layer-swap-2l", "--p6-off"]).is_err());
     let fine = config(&["prog", "--p6-window-fine-pitch"]);
     assert!(fine.window_fine_pitch && !fine.window_net_evict);
     assert!(TestCli::try_parse_from(["prog", "--p6-window-fine-pitch", "--p6-off"]).is_err());
@@ -242,4 +245,49 @@ fn wave6c_flags_parse() {
     assert!(cfg.snap_tracks);
     assert_eq!(cfg.shove_depth, 3);
     assert!(cfg.window_v2);
+}
+
+#[test]
+fn thermal_dogbone_is_independent_of_grid_reservation() {
+    assert_eq!(config(&["prog"]).thermal_dogbone, ThermalDogbone::Off);
+    assert_eq!(
+        config(&["prog", "--thermal-dogbone=fixed"]).thermal_dogbone,
+        ThermalDogbone::Fixed
+    );
+    let dogbone = config(&["prog", "--thermal-dogbone"]);
+    assert_eq!(dogbone.thermal_dogbone, ThermalDogbone::Expanded);
+    assert_eq!(dogbone.thermal_exit_cost, 0);
+    let combined = config(&["prog", "--thermal-exit-cost=80"]);
+    assert_eq!(combined.thermal_dogbone, ThermalDogbone::Expanded);
+    assert_eq!(combined.thermal_exit_cost, 80);
+    assert!(TestCli::try_parse_from(["prog", "--p6-off", "--thermal-dogbone"]).is_err());
+}
+
+#[test]
+fn early_net_requires_explicit_opt_in() {
+    assert_eq!(config(&["prog"]).early_net, None);
+    assert_eq!(
+        config(&["prog", "--p6-early-net=/signal"])
+            .early_net
+            .as_deref(),
+        Some("/signal")
+    );
+    assert!(TestCli::try_parse_from(["prog", "--p6-early-net=/signal", "--p6-off"]).is_err());
+}
+
+#[test]
+fn plane_contacted_only_is_opt_in() {
+    assert!(!config(&["prog"]).plane_contacted_only);
+    assert!(config(&["prog", "--p6-plane-contacted-only"]).plane_contacted_only);
+    assert!(TestCli::try_parse_from(["prog", "--p6-plane-contacted-only", "--p6-off"]).is_err());
+}
+
+#[test]
+fn plane_reconnect_is_opt_in() {
+    assert!(!config(&["prog"]).plane_reconnect);
+    assert!(config(&["prog", "--p6-plane-reconnect"]).plane_reconnect);
+    assert!(TestCli::try_parse_from(["prog", "--p6-plane-reconnect", "--p6-off"]).is_err());
+    assert!(
+        TestCli::try_parse_from(["prog", "--p6-plane-reconnect", "--no-island-stitching"]).is_err()
+    );
 }

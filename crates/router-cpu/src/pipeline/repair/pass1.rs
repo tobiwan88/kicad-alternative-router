@@ -192,7 +192,11 @@ pub(crate) fn initial_commit(
     let xtalk = ctx.xtalk();
     let tap_ports = ctx.tap_ports;
     let mut pending: Vec<usize> = Vec::new();
+    super::super::retry::early::seed(ctx, state);
     for tid in 0..ctx.tasks.len() {
+        if state.committed[tid].is_some() {
+            continue;
+        }
         let mut done = false;
         if let Some(gpath) = &pf_paths[tid] {
             if let Some((segs, vias)) = path_to_geometry(

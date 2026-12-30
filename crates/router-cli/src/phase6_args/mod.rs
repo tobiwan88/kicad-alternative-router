@@ -1,8 +1,15 @@
 #[cfg(test)]
 mod tests;
 
-use router_cpu::phase6::StampParts;
+use router_cpu::phase6::{StampParts, ThermalDogbone};
 use router_cpu::{AccessMode, Phase6Config};
+
+#[derive(clap::ValueEnum, Debug, Clone, Copy)]
+enum DogboneArg {
+    Minimum,
+    Fixed,
+    Expanded,
+}
 
 #[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
 enum StampPart {
@@ -35,12 +42,39 @@ pub struct Phase6Args {
     /// Soft cost for crossing locally constrained thermal spokes.
     #[arg(long, default_value_t = 0, conflicts_with = "off")]
     thermal_exit_cost: u16,
+    /// Score thermal spokes during dogbone selection without adding grid costs.
+    #[arg(long, value_enum, num_args=0..=1, require_equals=true, default_missing_value="expanded", conflicts_with = "off")]
+    thermal_dogbone: Option<DogboneArg>,
+    /// Compare static and final thermal spokes after portfolio selection.
+    #[arg(long, conflicts_with = "off")]
+    trace_thermals: bool,
+    /// Try short 45-degree detours around newly starved through-hole pads.
+    #[arg(long, conflicts_with = "off")]
+    thermal_relief: bool,
+    /// Connect isolated outer thermal spokes to independently anchored copper.
+    #[arg(long, conflicts_with_all = ["off","skip_island_stitching"])]
+    thermal_anchor: bool,
+    /// Connect isolated thermal islands on their existing layer.
+    #[arg(long="p6-thermal-bridge", conflicts_with_all=["off","skip_island_stitching"])]
+    thermal_bridge: bool,
+    /// Retry empty two-pad signal nets on a fine local grid.
+    #[arg(long = "p6-retry-unrouted", conflicts_with = "off")]
+    retry_unrouted: bool,
+    /// Attempt one previously blocked two-pad signal before ordinary commits.
+    #[arg(long = "p6-early-net", conflicts_with = "off", require_equals = true)]
+    early_net: Option<String>,
     /// Select a single named policy arm for a controlled run.
     #[arg(long = "policy-arm")]
     policy_arm: Option<String>,
     /// Retain the island model but omit orphan stitch vias.
     #[arg(long = "no-island-stitching", conflicts_with = "off")]
     skip_island_stitching: bool,
+    /// Ignore newly detached uncontacted fill fragments in the plane guard.
+    #[arg(long = "p6-plane-contacted-only", conflicts_with = "off")]
+    plane_contacted_only: bool,
+    /// Reconnect split plane pad components with DRC-clean traces after stitching.
+    #[arg(long = "p6-plane-reconnect", conflicts_with_all = ["off", "skip_island_stitching"])]
+    plane_reconnect: bool,
     #[arg(long = "p6-off", conflicts_with = "dru_hs", default_value_t = false)]
     pub off: bool,
     #[arg(long = "p6-access", value_enum, default_value_t = AccessArg::Assigned)]
@@ -100,6 +134,9 @@ pub struct Phase6Args {
     /// Retry unresolved open V2 windows on a cropped fine-pitch (50-75 um) sub-grid.
     #[arg(long = "p6-window-fine-pitch", conflicts_with = "off")]
     pub window_fine_pitch: bool,
+    /// Try bounded two-layer crossing swaps after via elimination.
+    #[arg(long = "p6-layer-swap-2l", conflicts_with = "off")]
+    pub layer_swap_2l: bool,
     #[arg(
         long = "p6-grid-snap",
         default_value_t = true,
@@ -233,6 +270,7 @@ impl From<&Phase6Args> for Phase6Config {
             window_merge_chains: args.window_merge_chains,
             window_net_evict: args.window_net_evict,
             window_fine_pitch: args.window_fine_pitch,
+            layer_swap_2l: args.layer_swap_2l,
             row_jogs: args.rows && args.row_jogs,
             grid_snap: args.grid_snap,
             soft_probe: args.soft_probe,
@@ -246,7 +284,22 @@ impl From<&Phase6Args> for Phase6Config {
             hs_pairs: args.hs_pairs,
             tuning_delay: args.tuning_delay,
             plane_islands: args.plane_islands,
+            plane_contacted_only: args.plane_contacted_only,
+            plane_reconnect: args.plane_reconnect,
             thermal_exit_cost: args.thermal_exit_cost,
+            trace_thermals: args.trace_thermals,
+            thermal_relief: args.thermal_relief,
+            thermal_anchor: args.thermal_anchor,
+            thermal_bridge: args.thermal_bridge,
+            retry_unrouted: args.retry_unrouted,
+            early_net: args.early_net.clone(),
+            thermal_dogbone: match args.thermal_dogbone {
+                Some(DogboneArg::Minimum) => ThermalDogbone::Minimum,
+                Some(DogboneArg::Fixed) => ThermalDogbone::Fixed,
+                Some(DogboneArg::Expanded) => ThermalDogbone::Expanded,
+                None if args.thermal_exit_cost > 0 => ThermalDogbone::Expanded,
+                None => ThermalDogbone::Off,
+            },
             skip_island_stitching: args.skip_island_stitching,
             snap_tracks: args.snap_tracks,
             shove_depth: args.shove_depth,

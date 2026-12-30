@@ -13,14 +13,11 @@ pub(crate) fn reserve_thermal_exits(
     }
     let targeted = focus.iter().any(|f| f.kind == "starved_thermal");
     let drc = DrcEngine::new(board);
-    for plane in board
-        .planes
-        .iter()
-        .filter(|p| p.net_id != 0 && !p.is_inner && p.layer_idx < 64)
-    {
-        let mut raster = None;
-        for pad in board.pads.iter().filter(|pad| pad.net_id == plane.net_id) {
-            let selected = if targeted {
+    visit_sites(
+        board,
+        &drc,
+        |pad| {
+            if targeted {
                 focus.iter().any(|f| {
                     let (x0, y0, x1, y1) = f.bbox_nm;
                     f.kind == "starved_thermal"
@@ -31,23 +28,43 @@ pub(crate) fn reserve_thermal_exits(
             } else {
                 let local = board.pad_thermal(pad);
                 local.thermal_bridge_width_nm.is_some() || local.thermal_gap_nm.is_some()
-            };
-            if !selected
+            }
+        },
+        |plane, site| {
+            let margin = plane.clearance_nm.max(board.rules.min_clearance_nm)
+                + board.rules.default_track_width_nm / 2;
+            for (_, ray) in site.spokes {
+                reserve_ray(grid, &ray, margin, cost);
+            }
+        },
+    );
+}
+
+pub(super) fn visit_sites(
+    board: &BoardIR,
+    drc: &DrcEngine,
+    select: impl Fn(&grid_core::PadIR) -> bool,
+    mut visit: impl FnMut(&grid_core::PlaneIR, ThermalSite),
+) {
+    for plane in board
+        .planes
+        .iter()
+        .filter(|p| p.net_id != 0 && !p.is_inner && p.layer_idx < 64)
+    {
+        let mut raster = None;
+        for pad in board.pads.iter().filter(|pad| pad.net_id == plane.net_id) {
+            if !select(pad)
                 || pad.layer_mask & (1 << plane.layer_idx) == 0
                 || board.effective_zone_connection(pad, plane) != ZoneConnection::Thermal
                 || !grid_core::geom::point_in_polygon(pad.x_nm, pad.y_nm, &plane.polygon_nm)
             {
                 continue;
             }
-            let Some(r) = raster.get_or_insert_with(|| Raster::new(board, &drc, plane)) else {
+            let Some(r) = raster.get_or_insert_with(|| Raster::new(board, drc, plane)) else {
                 break;
             };
-            let site = ThermalSite::new(board, &drc, plane, pad, r);
-            let margin = plane.clearance_nm.max(board.rules.min_clearance_nm)
-                + board.rules.default_track_width_nm / 2;
-            for (_, ray) in site.spokes {
-                reserve_ray(grid, &ray, margin, cost);
-            }
+            let site = ThermalSite::new(board, drc, plane, pad, r);
+            visit(plane, site);
         }
     }
 }

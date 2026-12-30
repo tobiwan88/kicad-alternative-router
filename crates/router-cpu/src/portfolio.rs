@@ -390,6 +390,9 @@ pub fn route_board_with_constraints(
     });
 
     let (_, mut winner) = arm_results.into_iter().next().expect("at least one arm");
+    if cfg.phase6.trace_thermals {
+        winner.metrics.phase6.thermal_trace = Some(crate::plane::trace::compare(board, &winner));
+    }
     winner.metrics.portfolio_arms_run = n_arms;
     winner.metrics.policy_provider = policy.provider.clone();
     winner.metrics.policy_fallback = fallback_reason;

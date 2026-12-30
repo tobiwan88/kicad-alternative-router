@@ -8,9 +8,9 @@ use super::AccessGeom;
 use super::AccessPort;
 use super::AssignInput;
 use super::Candidate;
-use crate::phase6::AccessMode;
 use crate::phase6::Phase6Config;
 use crate::phase6::Phase6Stats;
+use crate::phase6::{AccessMode, ThermalDogbone};
 use crate::types::profile_index;
 use crate::types::TapPort;
 use drc_check::DrcEngine;
@@ -276,6 +276,8 @@ pub(crate) fn augment_tap_ports(
         .filter(|a| a.kind != ArrayKind::Rows || ctx.cfg.rows)
         .collect();
     stats.arrays = arrays.len();
+    let budget = (ctx.cfg.thermal_dogbone == ThermalDogbone::Minimum && !arrays.is_empty())
+        .then(|| crate::plane::SpokeBudget::build(ctx.board, drc));
     let mut slots: Vec<&PadIR> = Vec::new();
     let mut cands: Vec<Vec<Candidate>> = Vec::new();
     let mut groups: Vec<[usize; 2]> = Vec::new();
@@ -291,10 +293,23 @@ pub(crate) fn augment_tap_ports(
                     arr,
                     slot,
                     ctx.allow_via_in_pad,
-                    ctx.cfg.thermal_exit_cost > 0,
+                    ctx.cfg.thermal_dogbone == ThermalDogbone::Expanded,
                 );
                 if ctx.cfg.row_jogs && arr.kind == ArrayKind::Rows {
                     super::row_jogs::append(ctx.board, drc, pad, &mut sites);
+                }
+                if let Some(budget) = &budget {
+                    for site in &mut sites {
+                        let count = budget.starved_by(ctx.board, &site.geom.segs, &site.geom.via);
+                        stats.thermal_penalized_candidates += usize::from(count > 0);
+                        site.cost = site.cost.saturating_add(
+                            count.saturating_mul(super::thermal_cost::SPOKE_BLOCK_PENALTY),
+                        );
+                    }
+                    sites.sort_by_key(|s| s.cost);
+                }
+                if ctx.cfg.thermal_dogbone == ThermalDogbone::Fixed {
+                    super::thermal_cost::rerank(ctx.board, pad, &mut sites);
                 }
                 sites
             } else {
@@ -312,6 +327,13 @@ pub(crate) fn augment_tap_ports(
     } else {
         vec![None; cands.len()]
     };
+    if let Some(budget) = budget.filter(|_| assign) {
+        let chosen = winners.iter().zip(&cands).filter_map(|(winner, sites)| {
+            let geom = &sites[(*winner)?].geom;
+            Some((geom.segs.as_slice(), &geom.via))
+        });
+        stats.thermal_assignment_at_risk = Some(budget.starved_by_group(ctx.board, chosen));
+    }
     let plan = EscapePlan::build(ctx, &arrays, &slots, &cands, &winners);
     let plain_cols: Vec<HashSet<(usize, usize)>> = slots
         .iter()

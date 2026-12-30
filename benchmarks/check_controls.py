@@ -11,7 +11,16 @@ COUNTS = ("overlapping_drills", "drc_errors_total", "starved_thermal_errors", "u
 
 def audit(doc, manifest):
     mode = doc["mode"]
-    ref = {"dsn": "freerouting_v2_6", "defaults": "off"}[mode]
+    fixed = f"--policy-arm={doc.get('policy_arm', '')}"
+    candidate, ref, expected = {
+        "thermal-minimum": ("dogbone", "default", {"default": [fixed], "dogbone": [fixed, "--thermal-dogbone=minimum"]}),
+        "thermal-fixed": ("dogbone", "default", {"default": [fixed], "dogbone": [fixed, "--thermal-dogbone=fixed"]}),
+        "thermal": ("dogbone", "default", {"default": [fixed], "dogbone": [fixed, "--thermal-dogbone"]}),
+        "dsn": ("default", "freerouting_v2_6", {"default": [], "freerouting_v2_6": ["-mp", "10"]}),
+        "defaults": ("default", "off", {"default": [], "off": ["--p6-off"]}),
+        "swap": ("swap", "default", {"default": [], "swap": ["--p6-layer-swap-2l"]}),
+        "swap-dsn": ("swap", "default", {"default": [], "swap": ["--p6-layer-swap-2l"]}),
+    }[mode]
     boards = manifest["prepared_input_sha256"]
     repeats = doc["repeats"]
     if not boards or type(repeats) is not int or repeats < 3:
@@ -19,8 +28,7 @@ def audit(doc, manifest):
     if any(not inputs.get("unrouted.dsn") or not inputs.get("unrouted.kicad_pcb")
            for inputs in boards.values()):
         raise ValueError("missing input hashes")
-    expected = ["-mp", "10"] if mode == "dsn" else ["--p6-off"]
-    if doc["arms"] != {"default": [], ref: expected}:
+    if doc["arms"] != expected:
         raise ValueError("unexpected control arms")
     if not manifest.get("router_bin_sha256") or (mode == "dsn" and not doc.get("freerouting_sha256")):
         raise ValueError("missing executable identity")
@@ -34,6 +42,10 @@ def audit(doc, manifest):
         result = row["result"]
         if result["status"] != "ok" or result.get("returncode") != 0:
             raise ValueError(f"{key} failed ({result['status']})")
+        if candidate == "dogbone" and (not doc.get("policy_arm") or
+                                  result["router_meta"]["winning_arm"] != doc["policy_arm"] or
+                                  result["router_meta"]["portfolio_arms_run"] != 1):
+            raise ValueError(f"wrong policy arm {key}")
         m = result["eval"]["metrics"]
         wall = result["router_wall_s"]
         if type(wall) not in (float, int) or not math.isfinite(wall) or wall <= 0:
@@ -50,7 +62,7 @@ def audit(doc, manifest):
     for board in boards:
         arms = {a: [data[board, i, a] for i in range(repeats)] for a in doc["arms"]}
         worse = set()
-        for (new, _), (old, _) in zip(arms["default"], arms[ref]):
+        for (new, _), (old, _) in zip(arms[candidate], arms[ref]):
             worse.update(k for k in COUNTS if new[k] > old[k])
             if new["drc_errors_total"] - new["starved_thermal_errors"] > (
                 old["drc_errors_total"] - old["starved_thermal_errors"]
@@ -60,7 +72,7 @@ def audit(doc, manifest):
         passes = {a: sum(m["clean_pass"] for m, _ in rows) for a, rows in arms.items()}
         summary[board] = dict(regressions=sorted(worse), clean_passes=passes,
                               median_seconds=medians, clean_speedup=(
-                                  medians[ref] / medians["default"]
+                                  medians[ref] / medians[candidate]
                                   if min(passes.values()) == repeats else None))
     return summary
 

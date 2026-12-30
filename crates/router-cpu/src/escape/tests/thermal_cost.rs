@@ -42,6 +42,21 @@ fn outer_pour_spoke_surcharge_prefers_dogbone_away_from_neighbor_thermal_ray() {
         pad_ids: vec![0, 1],
     };
     let mut drc = DrcEngine::new(&b);
+    let mut fixed = pad_candidates(&b, &mut drc, &arr, 0, false, false);
+    let coords = |sites: &[crate::escape::Candidate]| {
+        let mut points: Vec<_> = sites
+            .iter()
+            .map(|s| (s.geom.via.x_nm, s.geom.via.y_nm))
+            .collect();
+        points.sort_unstable();
+        points
+    };
+    let original = coords(&fixed);
+    let cost: u64 = fixed.iter().map(|s| u64::from(s.cost)).sum();
+    crate::escape::thermal_cost::rerank(&b, &b.pads[0], &mut fixed);
+    assert_eq!(coords(&fixed), original);
+    assert!(fixed.iter().map(|s| u64::from(s.cost)).sum::<u64>() > cost);
+    assert!(fixed.windows(2).all(|p| p[0].cost <= p[1].cost));
     let cands = pad_candidates(&b, &mut drc, &arr, 0, false, true);
     assert!(!cands.is_empty());
     assert!(

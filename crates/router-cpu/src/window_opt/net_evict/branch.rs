@@ -1,7 +1,7 @@
 use drc_check::DrcEngine;
 use grid_core::{
-    geom::{dist_pt_seg, dist_seg_seg, point_in_polygon},
-    BoardIR, NetId, SegmentIR, ViaIR,
+    geom::{dist_pt_seg, dist_seg_seg},
+    NetId, SegmentIR, ViaIR,
 };
 use std::collections::{BTreeSet, HashSet, VecDeque};
 
@@ -156,29 +156,4 @@ pub(super) fn connected_mutable_branch(
         }
     }
     (vis_s.into_iter().collect(), vis_v.into_iter().collect())
-}
-
-pub(super) fn touched_inner_plane_nets(
-    board: &BoardIR,
-    segs_a: &[SegmentIR],
-    segs_b: &[SegmentIR],
-) -> BTreeSet<NetId> {
-    let mut out = BTreeSet::new();
-    for s in segs_a.iter().chain(segs_b.iter()) {
-        let (mx, my) = ((s.ax_nm + s.bx_nm) / 2, (s.ay_nm + s.by_nm) / 2);
-        for p in &board.planes {
-            if p.is_inner
-                && p.layer_idx == s.layer_idx
-                && p.net_id != s.net_id
-                && mx >= p.bbox_nm.0
-                && mx <= p.bbox_nm.2
-                && my >= p.bbox_nm.1
-                && my <= p.bbox_nm.3
-                && point_in_polygon(mx, my, &p.polygon_nm)
-            {
-                out.insert(p.net_id);
-            }
-        }
-    }
-    out
 }

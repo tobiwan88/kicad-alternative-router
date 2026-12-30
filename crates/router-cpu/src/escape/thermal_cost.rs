@@ -1,11 +1,12 @@
 use super::AccessGeom;
+use crate::plane::{spoke_rays, thermal_gap_nm};
 use grid_core::{
     geom::{dist_pt_seg, dist_seg_seg, point_in_polygon},
-    pad_to_point_dist, BoardIR, PadIR, PlaneIR, ZoneConnection,
+    pad_to_point_dist, BoardIR, PadIR, ZoneConnection,
 };
 
 const OWN_MOAT_PENALTY: u32 = 550_000;
-const SPOKE_BLOCK_PENALTY: u32 = 420_000;
+pub(super) const SPOKE_BLOCK_PENALTY: u32 = 420_000;
 const MULTI_SPOKE_BONUS: u32 = 450_000;
 const NEIGHBOR_SCAN_NM: i64 = 2_500_000;
 
@@ -13,80 +14,16 @@ pub(super) fn has_outer_thermal_pours(board: &BoardIR) -> bool {
     board.planes.iter().any(|p| !p.is_inner && p.net_id != 0)
 }
 
-fn thermal_gap_nm(board: &BoardIR, pad: &PadIR, plane: &PlaneIR) -> i64 {
-    board
-        .pad_thermal(pad)
-        .thermal_gap_nm
-        .filter(|&v| v > 0)
-        .unwrap_or(if plane.thermal_gap_nm > 0 {
-            plane.thermal_gap_nm
-        } else {
-            250_000
-        })
-}
-
-fn thermal_width_nm(board: &BoardIR, pad: &PadIR, plane: &PlaneIR) -> i64 {
-    board
-        .pad_thermal(pad)
-        .thermal_bridge_width_nm
-        .filter(|&v| v > 0)
-        .unwrap_or(if plane.thermal_bridge_width_nm > 0 {
-            plane.thermal_bridge_width_nm
-        } else {
-            200_000
-        })
-}
-
-fn radial_extent(pad: &PadIR, dx: f64, dy: f64, offset: i64) -> i64 {
-    let mut lo = 0;
-    let mut hi = pad.bound_r_nm.saturating_add(offset).saturating_add(2);
-    while hi - lo > 1 {
-        let mid = lo + (hi - lo) / 2;
-        let x = pad.x_nm.saturating_add((dx * mid as f64).round() as i64);
-        let y = pad.y_nm.saturating_add((dy * mid as f64).round() as i64);
-        if pad_to_point_dist(pad, x, y) <= offset as f64 {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
+pub(super) fn rerank(board: &BoardIR, pad: &PadIR, sites: &mut [super::Candidate]) {
+    if !has_outer_thermal_pours(board) {
+        return;
     }
-    lo
-}
-
-fn spoke_rays(board: &BoardIR, pad: &PadIR, plane: &PlaneIR) -> ([(i64, i64, i64, i64); 4], i64) {
-    let local = board.pad_thermal(pad);
-    let width = thermal_width_nm(board, pad, plane);
-    let gap = thermal_gap_nm(board, pad, plane);
-    let angle = local
-        .thermal_spoke_angle_deg
-        .unwrap_or_default()
-        .rem_euclid(90.0);
-    let (sin, cos) = (-pad.angle_deg - angle).to_radians().sin_cos();
-    let dirs = [
-        (cos, sin, pad.hx_nm),
-        (-cos, -sin, pad.hx_nm),
-        (-sin, cos, pad.hy_nm),
-        (sin, -cos, pad.hy_nm),
-    ];
-    let mut out = [(0i64, 0i64, 0i64, 0i64); 4];
-    for (slot, (dx, dy, axis)) in out.iter_mut().zip(dirs) {
-        let (half, outer) = if angle == 0.0 {
-            (axis, axis.saturating_add(gap))
-        } else {
-            (
-                radial_extent(pad, dx, dy, 0),
-                radial_extent(pad, dx, dy, gap),
-            )
-        };
-        let reach = outer.saturating_add(width / 2);
-        *slot = (
-            pad.x_nm + (dx * half as f64).round() as i64,
-            pad.y_nm + (dy * half as f64).round() as i64,
-            pad.x_nm + (dx * reach as f64).round() as i64,
-            pad.y_nm + (dy * reach as f64).round() as i64,
-        );
+    for site in sites.iter_mut() {
+        site.cost = site
+            .cost
+            .saturating_add(spoke_surcharge(board, pad, &site.geom));
     }
-    (out, width)
+    sites.sort_by_key(|s| s.cost);
 }
 
 pub(super) fn spoke_surcharge(board: &BoardIR, pad: &PadIR, geom: &AccessGeom) -> u32 {
@@ -112,9 +49,11 @@ pub(super) fn spoke_surcharge(board: &BoardIR, pad: &PadIR, geom: &AccessGeom) -
             if pad_to_point_dist(pad, v.x_nm, v.y_nm) < (v.diameter_nm / 2 + gap / 2) as f64 {
                 pen = pen.saturating_add(OWN_MOAT_PENALTY);
             }
-            let (rays, width) = spoke_rays(board, pad, p);
+            let rays = spoke_rays(board, pad, p, 0);
             let mut own_hits = 0u32;
-            for (ax, ay, bx, by) in rays {
+            for ray in rays {
+                let (ax, ay, bx, by, width) =
+                    (ray.ax_nm, ray.ay_nm, ray.bx_nm, ray.by_nm, ray.width_nm);
                 if dist_pt_seg(v.x_nm, v.y_nm, ax, ay, bx, by)
                     < ((v.diameter_nm + width) / 2) as f64
                 {
@@ -149,12 +88,14 @@ pub(super) fn spoke_surcharge(board: &BoardIR, pad: &PadIR, geom: &AccessGeom) -
                 {
                     continue;
                 }
-                let (rays, width) = spoke_rays(board, q, p);
+                let rays = spoke_rays(board, q, p, 0);
                 let clr = board
                     .pair_clearance_nm(q.net_id, pad.net_id)
                     .max(p.clearance_nm);
                 let mut blocked = 0u32;
-                for (ax, ay, bx, by) in rays {
+                for ray in rays {
+                    let (ax, ay, bx, by, width) =
+                        (ray.ax_nm, ray.ay_nm, ray.bx_nm, ray.by_nm, ray.width_nm);
                     let via_hit = if q.net_id != pad.net_id {
                         dist_pt_seg(v.x_nm, v.y_nm, ax, ay, bx, by)
                             < (clr + (v.diameter_nm + width) / 2) as f64

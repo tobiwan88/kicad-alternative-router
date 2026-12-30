@@ -1,8 +1,10 @@
+pub(crate) mod layer_swap_2l;
 pub(crate) mod relocate;
 pub(crate) mod stitch;
 pub(crate) mod thermal_risk;
 pub(crate) mod via_elim_2l;
 
+pub(crate) use layer_swap_2l::{polish_2l_layer_swaps, Swap2lCtx};
 pub(crate) use relocate::{polish_via_in_pad_thermals, relocate_smd_via_in_pads};
 pub(crate) use stitch::stitch_small_outer_pours;
 pub(crate) use thermal_risk::{

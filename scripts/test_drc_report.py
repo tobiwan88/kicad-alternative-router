@@ -25,3 +25,16 @@ class DrcReport(unittest.TestCase):
 
     def test_complete_zero_report_is_clean(self):
         self.assertTrue(self.read_report({"violations": [], "unconnected_items": []})["clean_pass"])
+
+    def test_initial_search_preserves_experiment_flags_without_sidecar_url(self):
+        from argparse import Namespace
+        args = Namespace(backend="auto", policy="heuristic", portfolio=0, threads=0,
+                         max_iter=8, no_window_opt=False, router_arg=[
+                             "--p6-window-merge-chains", "--policy-arm", "fixed",
+                             "--thermal-dogbone=fixed", "--sidecar-url=https://private"])
+        info = route.initial_search_settings(args)
+        self.assertEqual(info["max_iter"], 8)
+        self.assertEqual(info["search_flags"], ["--p6-window-merge-chains",
+                                                "--policy-arm=fixed", "--thermal-dogbone=fixed"])
+        self.assertEqual(info["unrecorded_router_tokens"], 1)
+        self.assertNotIn("private", json.dumps(info))

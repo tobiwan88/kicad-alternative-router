@@ -179,10 +179,12 @@ pub(crate) fn legal_stitch(
     via: &ViaIR,
     allow_via_in_pad: bool,
 ) -> bool {
-    drc.is_via_legal(via, None)
-        && (allow_via_in_pad
-            || !board.pads.iter().any(|pad| {
-                pad.net_id == via.net_id
-                    && pad_to_point_dist(pad, via.x_nm, via.y_nm) <= (via.diameter_nm / 2) as f64
-            }))
+    drc.is_via_legal(via, None) && (allow_via_in_pad || !touches_own_pad(board, via))
+}
+
+pub(crate) fn touches_own_pad(board: &BoardIR, via: &ViaIR) -> bool {
+    board.pads.iter().any(|pad| {
+        pad.net_id == via.net_id
+            && pad_to_point_dist(pad, via.x_nm, via.y_nm) <= (via.diameter_nm / 2) as f64
+    })
 }

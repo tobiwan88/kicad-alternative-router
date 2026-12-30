@@ -1,3 +1,4 @@
+pub(crate) mod retry;
 use crate::config::BackendMode;
 use crate::config::RouteResult;
 use crate::config::RouterConfig;

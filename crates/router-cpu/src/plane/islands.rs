@@ -16,16 +16,26 @@ pub(crate) struct Islands {
     pub contacts: Vec<(usize, usize)>,
     pub overlaps: Vec<(usize, usize)>,
     pub(super) envelopes: Vec<SegmentIR>,
-    pub starved: usize,
+    // Plane index disambiguates different pours touching the same through pad.
+    pub starved_sites: std::collections::BTreeSet<(usize, usize)>,
 }
 impl Islands {
     pub fn len(&self) -> usize {
         self.parts.len()
     }
     pub fn build(b: &BoardIR, d: &DrcEngine, n: NetId) -> Self {
+        Self::observe(b, d, n, |_, _, _| {})
+    }
+
+    pub(super) fn observe(
+        b: &BoardIR,
+        d: &DrcEngine,
+        n: NetId,
+        mut record: impl FnMut(usize, usize, &ThermalSite),
+    ) -> Self {
         let mut out = Self::default();
         let mut support = ThermalSupport::default();
-        for p in b.planes.iter().filter(|p| p.net_id == n) {
+        for (plane_idx, p) in b.planes.iter().enumerate().filter(|(_, p)| p.net_id == n) {
             let Some(mut r) = Raster::new(b, d, p) else {
                 continue;
             };
@@ -48,10 +58,11 @@ impl Islands {
                     }
                     _ => {
                         let site = ThermalSite::new(b, d, p, pad, &r);
+                        record(plane_idx, pid, &site);
                         if site.starved() {
-                            out.starved += 1;
+                            out.starved_sites.insert((plane_idx, pid));
                         } else if out.parts.len() > first_part + 1 {
-                            support.record(out.contacts.len(), &site);
+                            support.record(out.contacts.len(), &site, (plane_idx, pid));
                         }
                         for (id, ray) in site.spokes {
                             out.contacts.push((pi, id));
@@ -90,7 +101,8 @@ impl Islands {
             }
             out.pours.push((p.layer_idx, r));
         }
-        out.starved += support.isolated_count(&out, d, n);
+        let isolated = support.isolated_sites(&out, d, n);
+        out.starved_sites.extend(isolated);
         out
     }
     fn label(&mut self, r: &mut Raster) {

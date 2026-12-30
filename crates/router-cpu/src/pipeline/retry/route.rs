@@ -1,0 +1,171 @@
+use super::mask;
+use crate::{
+    config::RouterConfig,
+    geometry::connectivity::{ContactMode, NetPartition},
+    plane::PlaneGuard,
+    tasks::build_pad_tap_ports,
+    types::{AStarScratch, RouteTask},
+};
+use drc_check::{edit::DrcTxn, DrcEngine};
+use grid_core::{BoardIR, CompiledConstraints, NetId, RoutingGrid, SegmentIR, ViaIR};
+
+pub(crate) struct LocalRouteCtx<'a> {
+    pub board: &'a BoardIR,
+    pub cfg: &'a RouterConfig,
+    pub constraints: &'a CompiledConstraints,
+    pub via_cost: u32,
+}
+
+pub(crate) fn search_local_roi(
+    ctx: &LocalRouteCtx<'_>,
+    d: &mut DrcEngine,
+    t: &RouteTask,
+    dst: usize,
+    pitch: i64,
+    mask_pad_vias: bool,
+    status: &mut String,
+) -> Result<(Vec<SegmentIR>, Vec<ViaIR>), &'static str> {
+    let b = ctx.board;
+    let a = &b.pads[t.src_pad_id];
+    let z = &b.pads[dst];
+    let margin = 4_000_000;
+    let dim = |x: i64, y: i64| {
+        usize::try_from(x.abs_diff(y).checked_add(2 * margin)? / pitch as u64 + 2).ok()
+    };
+    let origin = (
+        a.x_nm
+            .min(z.x_nm)
+            .checked_sub(margin as i64)
+            .ok_or("bounds")?,
+        a.y_nm
+            .min(z.y_nm)
+            .checked_sub(margin as i64)
+            .ok_or("bounds")?,
+    );
+    let mut grid = RoutingGrid::build_roi(
+        b,
+        origin,
+        pitch,
+        dim(a.x_nm, z.x_nm).ok_or("bounds")?,
+        dim(a.y_nm, z.y_nm).ok_or("bounds")?,
+        1_200_000,
+    )
+    .ok_or("grid_limit")?;
+    if mask_pad_vias && t.via_dia_nm > 0 {
+        mask::exclude_pad_vias(b, &mut grid, t.net_id, t.via_dia_nm);
+    }
+    let mut taps = vec![Vec::new(); b.pads.len()];
+    for pid in [t.src_pad_id, dst] {
+        taps[pid] = build_pad_tap_ports(b, &grid, d, &b.pads[pid], false);
+    }
+    *status = format!("ports={}/{}", taps[t.src_pad_id].len(), taps[dst].len());
+    if taps[t.src_pad_id].is_empty() || taps[dst].is_empty() {
+        return Err("no_ports");
+    }
+    let mut scratch = AStarScratch::new(grid.total_cells(), grid.width * grid.height);
+    let stamps = ctx.cfg.phase6.stamps();
+    scratch.exact_stamps = stamps.radii;
+    scratch.strict_boundary = stamps.boundary;
+    scratch.release_start = stamps.start;
+    let route = super::super::repair::route_attempt(
+        b,
+        &grid,
+        d,
+        t,
+        &taps,
+        &mut scratch,
+        ctx.constraints,
+        ctx.cfg,
+        ctx.via_cost,
+        2,
+        8,
+        0,
+        0,
+        crate::search::smd_pen_for_round(ctx.cfg.allow_via_in_pad, 8),
+        false,
+        0,
+        None,
+    );
+    let Some((segments, vias, _)) = route else {
+        let visited = scratch
+            .closed_gen
+            .iter()
+            .filter(|&&g| g != 0 && g == scratch.gen)
+            .count();
+        status.push_str(&format!(" closed={visited}"));
+        return Err("search_or_drc");
+    };
+    Ok((segments, vias))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn commit_traced(
+    ctx: &LocalRouteCtx<'_>,
+    d: &mut DrcEngine,
+    net_id: NetId,
+    pitch: i64,
+    segments: Vec<SegmentIR>,
+    vias: Vec<ViaIR>,
+    status: &mut String,
+    trace: Option<&mut Option<crate::plane::trial::Trial>>,
+) -> Result<(), &'static str> {
+    let b = ctx.board;
+    let start = (d.segs.len(), d.vias.len());
+    let guard = PlaneGuard::capture_with(b, d, ctx.cfg.phase6.plane_guard_mode());
+    let mut tx = DrcTxn::begin(d);
+    for s in segments {
+        tx.add_segment(s);
+    }
+    for v in vias {
+        if !b
+            .via_defs
+            .get(v.via_def_idx)
+            .is_some_and(|def| b.layers.iter().all(|l| def.layers.contains(&l.name)))
+        {
+            return Err("span");
+        }
+        if !ctx.cfg.allow_via_in_pad && crate::post::stitch::touches_own_pad(b, &v) {
+            return Err("pad_overlap");
+        }
+        if !tx.query().is_via_legal(&v, None) || crate::plane::coincident(tx.query(), &v) {
+            return Err("drill");
+        }
+        tx.add_via(v);
+    }
+    if NetPartition::of(b, tx.query(), net_id, ContactMode::Exact).len() != 1 {
+        return Err("disconnected");
+    }
+    if let Some(reason) = guard.regression(b, tx.query()) {
+        status.push_str(&format!(" {reason}"));
+        if let Some(out) = trace {
+            use crate::plane::trial::{snapshot, Track, Trial};
+            let after = snapshot(b, tx.query());
+            let segments = tx.query().segs[start.0..]
+                .iter()
+                .flatten()
+                .map(|s| Track {
+                    layer: b.layers[s.layer_idx].name.clone(),
+                    segment: s.clone(),
+                })
+                .collect();
+            let vias = tx.query().vias[start.1..]
+                .iter()
+                .flatten()
+                .cloned()
+                .collect();
+            drop(tx);
+            *out = Some(Trial {
+                net: b.net(net_id).name.clone(),
+                pitch_nm: pitch,
+                reason,
+                segments,
+                vias,
+                before: snapshot(b, d),
+                after,
+            });
+        }
+        return Err("plane");
+    }
+    tx.commit();
+    Ok(())
+}

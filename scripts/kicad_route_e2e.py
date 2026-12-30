@@ -184,6 +184,24 @@ def find_router_bin(explicit: str | None) -> Path:
     )
 
 
+def initial_search_settings(args):
+    """Record search controls separately from retry metrics and private sidecar settings."""
+    flags = []
+    skipped = 0
+    values = iter(args.router_arg)
+    for token in values:
+        name, sep, value = token.partition("=")
+        if name in ("--policy-arm", "--thermal-exit-cost"):
+            flags.append(name + "=" + (value if sep else next(values, "")))
+        elif name.startswith(("--p6-", "--p6c-")) or name in ("--thermal-dogbone", "--trace-thermals", "--thermal-relief", "--thermal-anchor"):
+            flags.append(token)
+        else:
+            skipped += 1
+    return dict(backend=args.backend, policy=args.policy, portfolio=args.portfolio,
+                threads=args.threads, max_iter=args.max_iter, window_opt=not args.no_window_opt,
+                search_flags=flags, unrecorded_router_tokens=skipped)
+
+
 def run_drc(pcb_path: Path, drc_json: Path, refill: bool, overlaps: list[dict[str, Any]]) -> dict[str, Any]:
     cmd = [str(KICAD_CLI), "pcb", "drc"]
     if refill:
@@ -989,6 +1007,7 @@ def main() -> int:
         "blocked_in_place": blocked_in_place,
         "strip_mode": strip_mode,
         "dsn_only": args.dsn_only,
+        "initial_search": initial_search_settings(args),
         "route_wall_ms": route_wall_ms,
         "total_e2e_ms": total_e2e_ms,
         "stats": stats,

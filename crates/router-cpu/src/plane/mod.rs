@@ -1,3 +1,20 @@
+mod bridge;
+pub(crate) mod trial;
+pub(crate) use bridge::bridge_isolated;
+mod anchor;
+mod anchor_sites;
+mod joint;
+pub(crate) use anchor::anchor_isolated;
+pub(crate) use anchor_sites::coincident;
+mod guard;
+mod reconnect;
+mod relief;
+pub(crate) use reconnect::{reconnect_split_planes, ReconnectCtx};
+pub(crate) use relief::repair;
+mod minimum;
+pub(crate) mod trace;
+pub(crate) use guard::{GuardMode, PlaneGuard};
+pub(crate) use minimum::SpokeBudget;
 mod reserve;
 pub(crate) use reserve::reserve_thermal_exits;
 mod islands;
@@ -10,3 +27,13 @@ mod thermal;
 
 pub(crate) use islands::Islands;
 pub(crate) use stitch::stitch_orphan_islands;
+pub(crate) use thermal::{gap as thermal_gap_nm, spoke_rays};
+
+fn protected_copper(
+    b: &grid_core::BoardIR,
+    c: &grid_core::CompiledConstraints,
+) -> std::collections::HashSet<grid_core::NetId> {
+    let mut protected = crate::window_opt::protected_nets(c);
+    protected.extend(crate::window_opt::inferred_sensitive(b));
+    protected
+}

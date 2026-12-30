@@ -48,7 +48,7 @@ pub(super) fn candidates(v: &ViaIR, causes: &[Copper], b: &BoardIR, max: i64) ->
     out.into_iter().map(|(_, v)| v).collect()
 }
 
-pub(super) fn attached(
+pub(crate) fn attached(
     drc: &DrcEngine,
     v: &ViaIR,
 ) -> Result<Vec<(usize, SegmentIR, bool)>, ShoveFail> {
@@ -74,7 +74,7 @@ pub(super) fn attached(
     Ok(ends)
 }
 
-pub(super) fn follow(
+pub(crate) fn follow(
     b: &BoardIR,
     s: &SegmentIR,
     a: bool,
