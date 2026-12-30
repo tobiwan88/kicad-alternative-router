@@ -174,7 +174,7 @@ fn wide_diagonal_spokes_survive_minor_polygon_corner_clip_when_core_fits() {
     );
     let set_zone = |b: &mut BoardIR, y0: i64| {
         let p = &mut b.planes[0];
-        p.min_thickness_nm = 200_000;
+        p.min_thickness_nm = 250_000;
         p.clearance_nm = 220_000;
         p.bbox_nm = (cx - 1_900_000, y0, cx + 1_700_000, cy + 4_800_000);
         p.polygon_nm = vec![

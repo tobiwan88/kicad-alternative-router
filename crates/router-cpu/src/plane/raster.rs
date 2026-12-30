@@ -14,6 +14,8 @@ pub(super) struct Raster {
 }
 pub(super) const COPPER: usize = usize::MAX;
 
+pub(super) use super::raster_grid::choose_grid;
+
 impl Raster {
     pub fn new(board: &BoardIR, drc: &DrcEngine, p: &PlaneIR) -> Option<Self> {
         let (x, y, right, bottom) = p.bbox_nm;
@@ -26,34 +28,27 @@ impl Raster {
         } else {
             150_000
         };
-        let mut pitch = (thickness / 3).clamp(25_000, 75_000);
-        let (width, len) = loop {
-            let width = ((w - 1) / pitch + 1) as usize;
-            let height = ((h - 1) / pitch + 1) as usize;
-            if let Some(len) = width.checked_mul(height).filter(|&n| n <= 1_048_576) {
-                break (width, len);
-            }
-            pitch = pitch.checked_mul(2)?;
-        };
+        let (pitch, width, len, size) = choose_grid(w, h, thickness)?;
         let mut r = Self {
             origin: (x, y),
             width,
             pitch,
             cells: vec![0; len],
         };
+        let edge = board.rules.min_copper_edge_clearance_nm as f64;
         for i in 0..len {
             let (a, b) = r.point(i);
-            if point_in_polygon(a, b, &p.polygon_nm)
-                && (board.outline_nm.is_empty()
-                    || (point_in_polygon(a, b, &board.outline_nm)
-                        && dist_pt_polygon_boundary(a, b, &board.outline_nm)
-                            >= board.rules.min_copper_edge_clearance_nm as f64))
+            if !point_in_polygon(a, b, &p.polygon_nm) {
+                continue;
+            }
+            if board.outline_nm.is_empty()
+                || (point_in_polygon(a, b, &board.outline_nm)
+                    && dist_pt_polygon_boundary(a, b, &board.outline_nm) >= edge)
             {
                 r.cells[i] = COPPER;
             }
         }
         r.subtract(board, drc, p);
-        let size = ((thickness - 1) / pitch + 1) as usize;
         if size > 1 {
             // A cell survives iff covered by a fully copper square of minimum width.
             for (stride, restore) in [(1, false), (width, false), (width, true), (1, true)] {
@@ -133,8 +128,7 @@ impl Raster {
         }
     }
     fn subtract(&mut self, b: &BoardIR, d: &DrcEngine, p: &PlaneIR) {
-        let l = p.layer_idx;
-        let mask = 1u64 << l;
+        let (l, mask) = (p.layer_idx, 1u64 << p.layer_idx);
         let clr = |n| b.pair_clearance_nm(p.net_id, n).max(p.clearance_nm);
         for s in d
             .segs
@@ -154,12 +148,11 @@ impl Raster {
                 && (v.top_layer.min(v.bottom_layer)..=v.top_layer.max(v.bottom_layer)).contains(&l)
         }) {
             let (a, c) = (v.x_nm, v.y_nm);
-            self.cut(
-                (a, c, a, c),
-                (clr(v.net_id) + v.diameter_nm / 2)
-                    .max(b.rules.min_hole_clearance_nm + v.drill_nm / 2),
-                |x, y| (x as f64 - a as f64).hypot(y as f64 - c as f64),
-            );
+            let m = (clr(v.net_id) + v.diameter_nm / 2)
+                .max(b.rules.min_hole_clearance_nm + v.drill_nm / 2);
+            self.cut((a, c, a, c), m, |x, y| {
+                (x as f64 - a as f64).hypot(y as f64 - c as f64)
+            });
         }
         for pad in b.pads.iter().filter(|a| a.layer_mask & mask != 0) {
             let (a, c, r) = (pad.x_nm, pad.y_nm, pad.bound_r_nm);
@@ -184,16 +177,14 @@ impl Raster {
             .iter()
             .filter(|k| k.layer_mask & mask != 0 && (k.block_tracks || k.is_board_cutout))
         {
-            let margin = if k.is_board_cutout {
+            let edge = if k.is_board_cutout {
                 b.rules.min_copper_edge_clearance_nm
             } else {
                 0
             };
-            self.cut(k.bbox_nm, margin.max(k.clearance_nm), |x, y| {
-                match k.circle {
-                    Some((a, c, r)) => (x as f64 - a as f64).hypot(y as f64 - c as f64) - r as f64,
-                    None => dist_pt_polygon_with_holes(x, y, &k.polygon_nm, &k.holes_nm),
-                }
+            self.cut(k.bbox_nm, edge.max(k.clearance_nm), |x, y| match k.circle {
+                Some((a, c, r)) => (x as f64 - a as f64).hypot(y as f64 - c as f64) - r as f64,
+                None => dist_pt_polygon_with_holes(x, y, &k.polygon_nm, &k.holes_nm),
             });
         }
         for q in b

@@ -138,6 +138,7 @@ mod anchor;
 mod bridge;
 mod guard;
 mod joint;
+mod raster_tests;
 mod reconnect;
 mod reconnect_guards;
 mod relief;
