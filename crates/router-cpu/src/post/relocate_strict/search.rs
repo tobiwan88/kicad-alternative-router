@@ -229,9 +229,9 @@ pub(super) fn try_fine_roi(
             if (p.x_nm - src.x_nm).abs().max((p.y_nm - src.y_nm).abs()) > 12_000_000 {
                 return None;
             }
-            (Some(p), 2_500_000i64)
+            (Some(p), 2_000_000i64)
         }
-        TaskGoal::PlaneDrop { .. } => (None, 2_000_000i64),
+        TaskGoal::PlaneDrop { .. } => (None, 1_500_000i64),
     };
     let x0 = dst
         .map_or(src.x_nm, |p| src.x_nm.min(p.x_nm))
@@ -256,7 +256,7 @@ pub(super) fn try_fine_roi(
         ) else {
             continue;
         };
-        let Some(mut roi) = RoutingGrid::build_roi(b, (x0, y0), pitch, w, h, 300_000) else {
+        let Some(mut roi) = RoutingGrid::build_roi(b, (x0, y0), pitch, w, h, 180_000) else {
             continue;
         };
         exclude_smd_pad_vias(b, &mut roi, req.task.via_dia_nm);

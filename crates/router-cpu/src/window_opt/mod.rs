@@ -40,6 +40,7 @@ pub struct WindowOptConfig {
     pub max_windows: usize,
     pub max_elapsed_ms: u64,
     pub allow_via_in_pad: bool,
+    pub forbid_new_smd_vip: bool,
     pub alternate_bend: bool,
     pub window_pin_vias: bool,
     pub window_guard_pairs: bool,
@@ -59,6 +60,7 @@ impl Default for WindowOptConfig {
             max_windows: 12,
             max_elapsed_ms: 1800,
             allow_via_in_pad: false,
+            forbid_new_smd_vip: false,
             alternate_bend: false,
             window_pin_vias: false,
             window_guard_pairs: false,
@@ -156,6 +158,7 @@ pub(crate) struct WindowCtx<'a> {
     pub tap_ports: &'a [Vec<TapPort>],
     pub constraints: &'a CompiledConstraints,
     pub allow_via_in_pad: bool,
+    pub forbid_new_smd_vip: bool,
     pub alternate_bend: bool,
     pub window_pin_vias: bool,
     pub window_soft_cross: bool,
@@ -183,6 +186,7 @@ impl<'a> WindowCtx<'a> {
             tap_ports,
             constraints,
             allow_via_in_pad: false,
+            forbid_new_smd_vip: false,
             alternate_bend: false,
             window_pin_vias: false,
             window_soft_cross: false,
@@ -236,13 +240,14 @@ pub(crate) fn run_window_optimizer(
     let mut metal_backend = metal_backend;
     let cache = config
         .window_v2
-        .then(|| oracle::WindowOracle::new(board, drc));
+        .then(|| oracle::WindowOracle::new_with(board, drc, config.forbid_new_smd_vip));
     let ctx = WindowCtx {
         board,
         grid,
         tap_ports,
         constraints,
         allow_via_in_pad: config.allow_via_in_pad,
+        forbid_new_smd_vip: config.forbid_new_smd_vip,
         alternate_bend: config.alternate_bend,
         window_pin_vias: config.window_pin_vias,
         window_soft_cross: config.window_soft_cross,

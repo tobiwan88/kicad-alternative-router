@@ -1,10 +1,15 @@
 use super::{
     raster::{Raster, COPPER},
+    raster_static::{max_via_drill_excess, StaticRaster},
     support::ThermalSupport,
     thermal::ThermalSite,
 };
 use drc_check::DrcEngine;
 use grid_core::{geom::point_in_polygon, BoardIR, NetId, SegmentIR, ZoneConnection};
+use std::collections::HashMap;
+
+#[derive(Default)]
+pub(super) struct RasterCache(HashMap<usize, Option<StaticRaster>>);
 
 pub(super) struct PlaneIsland {
     pub area: f64,
@@ -24,21 +29,55 @@ impl Islands {
         self.parts.len()
     }
     pub fn build(b: &BoardIR, d: &DrcEngine, n: NetId) -> Self {
-        Self::observe(b, d, n, |_, _, _| {})
+        Self::observe_with(b, d, n, None, |_, _, _| {})
+    }
+
+    pub(super) fn build_cached(
+        b: &BoardIR,
+        d: &DrcEngine,
+        n: NetId,
+        cache: &mut RasterCache,
+    ) -> Self {
+        Self::observe_with(b, d, n, Some(cache), |_, _, _| {})
     }
 
     pub(super) fn observe(
         b: &BoardIR,
         d: &DrcEngine,
         n: NetId,
+        record: impl FnMut(usize, usize, &ThermalSite),
+    ) -> Self {
+        Self::observe_with(b, d, n, None, record)
+    }
+
+    fn observe_with(
+        b: &BoardIR,
+        d: &DrcEngine,
+        n: NetId,
+        mut cache: Option<&mut RasterCache>,
         mut record: impl FnMut(usize, usize, &ThermalSite),
     ) -> Self {
         let mut out = Self::default();
         let mut support = ThermalSupport::default();
+        let drill_excess = max_via_drill_excess(d);
+        let mut ids = Vec::new();
         for (plane_idx, p) in b.planes.iter().enumerate().filter(|(_, p)| p.net_id == n) {
-            let Some(mut r) = Raster::new(b, d, p) else {
+            let local_static;
+            let base = match cache.as_deref_mut() {
+                Some(c) => {
+                    c.0.entry(plane_idx)
+                        .or_insert_with(|| StaticRaster::new(b, p))
+                        .as_ref()
+                }
+                None => {
+                    local_static = StaticRaster::new(b, p);
+                    local_static.as_ref()
+                }
+            };
+            let Some(base) = base else {
                 continue;
             };
+            let mut r = Raster::from_static(base, b, d, p, drill_excess, &mut ids);
             let first_part = out.parts.len();
             out.label(&mut r);
             let part_range = first_part..out.parts.len();
@@ -57,7 +96,8 @@ impl Islands {
                         }
                     }
                     _ => {
-                        let site = ThermalSite::new(b, d, p, pad, &r);
+                        let site =
+                            ThermalSite::new_indexed(b, d, p, pad, &r, base.max_clr, &mut ids);
                         record(plane_idx, pid, &site);
                         if site.starved() {
                             out.starved_sites.insert((plane_idx, pid));

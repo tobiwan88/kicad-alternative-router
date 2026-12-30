@@ -135,6 +135,7 @@ pub(crate) fn run_window_opt(args: WindowOptArgs<'_, '_>) -> WindowOptOut {
             1800
         },
         allow_via_in_pad: cfg.allow_via_in_pad,
+        forbid_new_smd_vip: !cfg.allow_via_in_pad && cfg.phase6.strict_smd_relocate,
     };
     let wo_stats = crate::window_opt::run_window_optimizer(
         board,

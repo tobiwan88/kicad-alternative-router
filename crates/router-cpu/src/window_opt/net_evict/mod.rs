@@ -40,7 +40,7 @@ fn accept_txn(
         cache.accept(ctx.board, txn.query(), touched, Some(hot_net), best_score)
     } else {
         let cand = evaluate_board_oracle(ctx.board, txn.query(), ctx.constraints);
-        if cand.is_strictly_better(best_score) {
+        if cand.accepts(best_score, ctx.forbid_new_smd_vip) {
             *best_score = cand;
             true
         } else {

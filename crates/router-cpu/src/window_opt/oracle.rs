@@ -21,6 +21,11 @@ impl OracleScore {
     pub fn is_strictly_better(&self, other: &Self) -> bool {
         self < other
     }
+
+    pub fn accepts(&self, best: &Self, forbid_new_smd_vip: bool) -> bool {
+        (!forbid_new_smd_vip || self.small_smd_vip <= best.small_smd_vip)
+            && self.is_strictly_better(best)
+    }
 }
 
 fn seg_len_um(s: &SegmentIR) -> u64 {
@@ -171,16 +176,27 @@ impl NetScore {
     }
 }
 
-pub(crate) struct WindowOracle(RefCell<HashMap<NetId, NetScore>>);
+pub(crate) struct WindowOracle {
+    nets: RefCell<HashMap<NetId, NetScore>>,
+    forbid_new_smd_vip: bool,
+}
 impl WindowOracle {
+    #[cfg(test)]
     pub fn new(board: &BoardIR, drc: &DrcEngine) -> Self {
-        Self(RefCell::new(
-            board
-                .nets
-                .iter()
-                .map(|n| (n.id, NetScore::new(board, drc, n.id)))
-                .collect(),
-        ))
+        Self::new_with(board, drc, false)
+    }
+
+    pub fn new_with(board: &BoardIR, drc: &DrcEngine, forbid_new_smd_vip: bool) -> Self {
+        Self {
+            nets: RefCell::new(
+                board
+                    .nets
+                    .iter()
+                    .map(|n| (n.id, NetScore::new(board, drc, n.id)))
+                    .collect(),
+            ),
+            forbid_new_smd_vip,
+        }
     }
 
     pub fn accept(
@@ -191,7 +207,7 @@ impl WindowOracle {
         hot: Option<NetId>,
         best: &mut OracleScore,
     ) -> bool {
-        let mut cache = self.0.borrow_mut();
+        let mut cache = self.nets.borrow_mut();
         let mut score = *best;
         let mut updates = Vec::new();
         for id in touched {
@@ -234,7 +250,7 @@ impl WindowOracle {
             score,
             evaluate_board_oracle(board, drc, &CompiledConstraints::empty(board))
         );
-        if !score.is_strictly_better(best) {
+        if !score.accepts(best, self.forbid_new_smd_vip) {
             return false;
         }
         cache.extend(updates);

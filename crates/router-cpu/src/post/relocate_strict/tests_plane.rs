@@ -129,7 +129,7 @@ fn rollback_preserves_slot_ids_for_subsequent_contacted_copper_guard() {
         s2t: vec![],
         vo: vec![vec![0], vec![], vec![1]],
     };
-    assert_eq!(fx_ctrl.run(&tasks, GuardMode::ContactedCopper), 1);
+    assert_eq!(fx_ctrl.run(&tasks), 1);
     let moved_v2 = fx_ctrl
         .drc
         .vias
@@ -168,7 +168,7 @@ fn rollback_preserves_slot_ids_for_subsequent_contacted_copper_guard() {
         s2t: vec![],
         vo: vec![vec![0], vec![], vec![1]],
     };
-    assert_eq!(fx.run(&tasks, GuardMode::ContactedCopper), 0);
+    assert_eq!(fx.run(&tasks), 0);
     assert!(fx.drc.vias[v0].is_some());
     assert!(fx.drc.vias[v1_remote].is_some());
     assert!(fx.drc.vias[v2].is_some());
@@ -229,9 +229,6 @@ fn affected_plane_nets_covers_foreign_pour_clearance_over_2mm() {
         s2t: vec![],
         vo: vec![vec![0]],
     };
-    assert_eq!(
-        fx.run(&[drop_task_net(0, 1, 0, 2)], GuardMode::ContactedCopper),
-        0
-    );
+    assert_eq!(fx.run(&[drop_task_net(0, 1, 0, 2)]), 0);
     assert!(fx.drc.vias[v0].is_some());
 }

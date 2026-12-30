@@ -65,9 +65,8 @@ impl<'a, 'b, 'c> GuardCtx<'a, 'b, 'c> {
     }
 }
 pub(crate) fn tentative_accept(
-    board: &BoardIR,
+    ctx: WindowCtx<'_>,
     drc: &mut DrcEngine,
-    constraints: &CompiledConstraints,
     segs: &[SegmentIR],
     vias: &[ViaIR],
     best_score: &mut OracleScore,
@@ -75,8 +74,8 @@ pub(crate) fn tentative_accept(
     let pre_segs = drc.segs.len();
     let pre_vias = drc.vias.len();
     let (seg_ids, via_ids) = commit_geometry(drc, segs, vias);
-    let cand = evaluate_board_oracle(board, drc, constraints);
-    if cand.is_strictly_better(best_score) {
+    let cand = evaluate_board_oracle(ctx.board, drc, ctx.constraints);
+    if cand.accepts(best_score, ctx.forbid_new_smd_vip) {
         *best_score = cand;
         return true;
     }
@@ -465,7 +464,7 @@ pub(crate) fn try_foreign_reroute_stats(
                 )
             } else {
                 let cand = evaluate_board_oracle(board, drc, constraints);
-                if cand.is_strictly_better(best_score) {
+                if cand.accepts(best_score, ctx.forbid_new_smd_vip) {
                     *best_score = cand;
                     true
                 } else {

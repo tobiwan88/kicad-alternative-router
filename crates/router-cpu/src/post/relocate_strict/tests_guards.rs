@@ -2,7 +2,6 @@ use super::tests::{drop_task, keepout, plane, smd_pad, via_at, StrictFixture};
 use crate::{
     escape::{tests::board, AccessGeom, AccessPort},
     geometry::{connectivity::final_connectivity_rescue, remove_task_copper},
-    plane::GuardMode,
     post::is_via_in_smd_pad,
     tasks::build_tap_ports,
     types::{AStarScratch, CommittedTask, TapPort},
@@ -66,7 +65,7 @@ fn strict_relocate_excludes_smd_access_port_and_routes_off_pad() {
         s2t: vec![],
         vo: vec![vec![0]],
     };
-    assert_eq!(fx.run(&[drop_task(0, 0)], GuardMode::AllFragments), 1);
+    assert_eq!(fx.run(&[drop_task(0, 0)]), 1);
     assert!(fx.drc.vias.iter().flatten().all(|v| !is_via_in_smd_pad(
         &b,
         v.x_nm,
@@ -159,10 +158,7 @@ fn strict_relocate_records_owner_on_reused_existing_via() {
         s2t: vec![],
         vo: vec![vec![0], vec![1]],
     };
-    assert_eq!(
-        fx.run(&[drop_task(0, 0), drop_task(1, 1)], GuardMode::AllFragments),
-        1
-    );
+    assert_eq!(fx.run(&[drop_task(0, 0), drop_task(1, 1)]), 1);
     assert_eq!(fx.drc.vias.iter().flatten().count(), 1);
     assert!(fx.vo[v_off].contains(&0) && fx.vo[v_off].contains(&1));
     let ct1 = fx.committed[1].take().unwrap();
@@ -217,10 +213,7 @@ fn strict_relocate_counts_physical_shared_via_removal_only_once() {
         s2t: vec![],
         vo: vec![vec![0, 1]],
     };
-    assert_eq!(
-        fx1.run(&[drop_task(0, 0), drop_task(1, 1)], GuardMode::AllFragments),
-        0
-    );
+    assert_eq!(fx1.run(&[drop_task(0, 0), drop_task(1, 1)]), 0);
     assert!(fx1.drc.vias[vid1].is_some());
     assert_eq!(fx1.vo[vid1], vec![1]);
     assert!(fx1.committed[0]
@@ -258,10 +251,7 @@ fn strict_relocate_counts_physical_shared_via_removal_only_once() {
         s2t: vec![],
         vo: vec![vec![0, 1]],
     };
-    assert_eq!(
-        fx2.run(&[drop_task(0, 0), drop_task(1, 1)], GuardMode::AllFragments),
-        1
-    );
+    assert_eq!(fx2.run(&[drop_task(0, 0), drop_task(1, 1)]), 1);
     assert!(fx2.drc.vias.iter().flatten().all(|v| !is_via_in_smd_pad(
         &b2,
         v.x_nm,
@@ -317,10 +307,7 @@ fn strict_relocate_multi_via_task_counts_only_unshared_removed_smd_via() {
         s2t: vec![],
         vo: vec![vec![0], vec![0, 1]],
     };
-    assert_eq!(
-        fx.run(&[drop_task(0, 0), drop_task(1, 1)], GuardMode::AllFragments),
-        1
-    );
+    assert_eq!(fx.run(&[drop_task(0, 0), drop_task(1, 1)]), 1);
     assert!(fx.drc.vias[v_sole].is_none());
     assert!(fx.drc.vias[v_shared].is_some());
     assert_eq!(fx.vo[v_shared], vec![1]);

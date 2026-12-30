@@ -173,6 +173,95 @@ fn oracle_score_is_lexicographic() {
 }
 
 #[test]
+fn oracle_accepts_enforces_forbid_new_smd_vip() {
+    let base = OracleScore {
+        hard_drc: 0,
+        open_components: 1,
+        thermal_spoke_risk: 0,
+        inner_plane_cuts_um: 0,
+        small_smd_vip: 0,
+        acute_corners: 0,
+        signal_vias: 0,
+        total_wl_um: 1000,
+    };
+    let adds_vip = OracleScore {
+        open_components: 0,
+        small_smd_vip: 1,
+        total_wl_um: 500,
+        ..base
+    };
+    assert!(adds_vip.accepts(&base, false));
+    assert!(!adds_vip.accepts(&base, true));
+
+    let same_vip = OracleScore {
+        small_smd_vip: 1,
+        total_wl_um: 400,
+        ..adds_vip
+    };
+    assert!(same_vip.accepts(&adds_vip, false));
+    assert!(same_vip.accepts(&adds_vip, true));
+
+    let drops_vip = OracleScore {
+        small_smd_vip: 0,
+        total_wl_um: 400,
+        ..adds_vip
+    };
+    assert!(drops_vip.accepts(&adds_vip, false));
+    assert!(drops_vip.accepts(&adds_vip, true));
+}
+
+#[test]
+fn window_oracle_accept_rejects_new_smd_vip_when_enabled() {
+    let mut board = make_board(false);
+    board.nets.truncate(1);
+    board.pads.truncate(2);
+    board.pads[0].hx_nm = 200_000;
+    board.pads[0].hy_nm = 200_000;
+    board.pads[0].bound_r_nm = 200_000;
+    board.pads[0].layer_mask = 1;
+    board.pads[0].is_through_hole = false;
+    board.pads[1].hx_nm = 200_000;
+    board.pads[1].hy_nm = 200_000;
+    board.pads[1].bound_r_nm = 200_000;
+    board.pads[1].layer_mask = 2;
+    board.pads[1].is_through_hole = false;
+    let c = CompiledConstraints::empty(&board);
+    let mut drc = DrcEngine::new(&board);
+    let oracle_strict = oracle::WindowOracle::new_with(&board, &drc, true);
+    let oracle_soft = oracle::WindowOracle::new_with(&board, &drc, false);
+    let mut best = evaluate_board_oracle(&board, &mut drc, &c);
+    assert_eq!(best.open_components, 1);
+    assert_eq!(best.small_smd_vip, 0);
+
+    drc.add_via(grid_core::ViaIR {
+        net_id: 1,
+        x_nm: board.pads[0].x_nm,
+        y_nm: board.pads[0].y_nm,
+        diameter_nm: 400_000,
+        drill_nm: 200_000,
+        via_def_idx: 0,
+        top_layer: 0,
+        bottom_layer: 1,
+    });
+    drc.add_segment(SegmentIR {
+        net_id: 1,
+        layer_idx: 1,
+        width_nm: 200_000,
+        ax_nm: board.pads[0].x_nm,
+        ay_nm: board.pads[0].y_nm,
+        bx_nm: board.pads[1].x_nm,
+        by_nm: board.pads[1].y_nm,
+    });
+    let touched = std::collections::HashSet::from([1u32]);
+    let saved = best;
+    assert!(!oracle_strict.accept(&board, &mut drc, touched.clone(), None, &mut best));
+    assert_eq!(best, saved);
+    assert!(oracle_soft.accept(&board, &mut drc, touched, None, &mut best));
+    assert_eq!(best.open_components, 0);
+    assert_eq!(best.small_smd_vip, 1);
+}
+
+#[test]
 fn discover_finds_open_and_starved_thermal() {
     let board = make_board(true);
     let grid = RoutingGrid::build(&board, 250_000);

@@ -1,9 +1,7 @@
 use super::{relocate_smd_via_in_pads_strict, StrictRelocateCtx};
 use crate::{
-    config::RouterConfig,
     escape::tests::{ball_grid, board},
     geometry::connectivity::{final_connectivity_rescue, ContactMode, NetPartition},
-    plane::GuardMode,
     post::{is_via_in_smd_pad, stitch_small_outer_pours},
     tasks::build_tap_ports,
     types::{AStarScratch, CommittedTask, RouteTask, TapPort, TaskGoal},
@@ -104,17 +102,14 @@ pub(super) struct StrictFixture<'a> {
 }
 
 impl StrictFixture<'_> {
-    pub(super) fn run(&mut self, tasks: &[RouteTask], mode: GuardMode) -> usize {
+    pub(super) fn run(&mut self, tasks: &[RouteTask]) -> usize {
         let c = CompiledConstraints::empty(self.board);
-        let mut cfg = RouterConfig::default();
-        cfg.phase6.plane_contacted_only = mode == GuardMode::ContactedCopper;
         let ctx = StrictRelocateCtx {
             board: self.board,
             grid: self.grid,
             tasks,
             tap_ports: self.taps,
             constraints: &c,
-            cfg: &cfg,
             via_cost: 500,
             plane_layer_mult: 4,
         };
@@ -157,7 +152,7 @@ fn strict_relocate_moves_plane_drop_via_off_small_smd_pad() {
         s2t: vec![],
         vo: vec![vec![0]],
     };
-    assert_eq!(fx.run(&[drop_task(0, 0)], GuardMode::AllFragments), 1);
+    assert_eq!(fx.run(&[drop_task(0, 0)]), 1);
     assert!(fx.drc.vias.iter().flatten().all(|v| !is_via_in_smd_pad(
         &b,
         v.x_nm,
@@ -201,10 +196,7 @@ fn strict_relocate_rolls_back_and_keeps_shared_vias_unique() {
         s2t: vec![],
         vo: vec![vec![0, 1]],
     };
-    assert_eq!(
-        fx.run(&[drop_task(0, 0), drop_task(1, 1)], GuardMode::AllFragments),
-        0
-    );
+    assert_eq!(fx.run(&[drop_task(0, 0), drop_task(1, 1)]), 0);
     assert_eq!(fx.drc.vias.iter().flatten().count(), 1);
     assert_eq!(fx.vo[vid].len(), 2);
 }

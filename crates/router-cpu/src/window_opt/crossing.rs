@@ -295,7 +295,7 @@ impl Crossing<'_> {
                         }
                     } else {
                         let cand = evaluate_board_oracle(board, txn.query(), constraints);
-                        if cand.is_strictly_better(best_score) {
+                        if cand.accepts(best_score, ctx.forbid_new_smd_vip) {
                             *best_score = cand;
                             *stats
                                 .shove_diagnostics

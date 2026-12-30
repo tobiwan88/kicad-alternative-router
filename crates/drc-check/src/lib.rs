@@ -69,10 +69,10 @@ impl LayeredGrid {
 
     #[inline]
     fn range(&self, x0: i64, y0: i64, x1: i64, y1: i64) -> (usize, usize, usize, usize) {
-        let c0 = (((x0 - self.origin_x) / CELL_NM).max(0) as usize).min(self.cols - 1);
-        let r0 = (((y0 - self.origin_y) / CELL_NM).max(0) as usize).min(self.rows - 1);
-        let c1 = (((x1 - self.origin_x) / CELL_NM).max(0) as usize).min(self.cols - 1);
-        let r1 = (((y1 - self.origin_y) / CELL_NM).max(0) as usize).min(self.rows - 1);
+        let c0 = ((x0.saturating_sub(self.origin_x) / CELL_NM).max(0) as usize).min(self.cols - 1);
+        let r0 = ((y0.saturating_sub(self.origin_y) / CELL_NM).max(0) as usize).min(self.rows - 1);
+        let c1 = ((x1.saturating_sub(self.origin_x) / CELL_NM).max(0) as usize).min(self.cols - 1);
+        let r1 = ((y1.saturating_sub(self.origin_y) / CELL_NM).max(0) as usize).min(self.rows - 1);
         (c0, r0, c1, r1)
     }
 
@@ -380,6 +380,24 @@ impl<'a> DrcEngine<'a> {
                 id as u32,
             );
         }
+    }
+
+    pub fn query_segs_in_bbox(&self, layer: usize, bbox: (i64, i64, i64, i64), out: &mut Vec<u32>) {
+        if layer >= self.board.num_layers() || bbox.0 > bbox.2 || bbox.1 > bbox.3 {
+            out.clear();
+            return;
+        }
+        self.seg_grid
+            .query_unique(layer, bbox.0, bbox.1, bbox.2, bbox.3, out);
+    }
+
+    pub fn query_vias_in_bbox(&self, bbox: (i64, i64, i64, i64), out: &mut Vec<u32>) {
+        if self.board.num_layers() == 0 || bbox.0 > bbox.2 || bbox.1 > bbox.3 {
+            out.clear();
+            return;
+        }
+        self.via_grid
+            .query_unique(0, bbox.0, bbox.1, bbox.2, bbox.3, out);
     }
 
     /// Returns `Some((x, y, gap_nm))` if the segment (endpoints or midpoint outside the

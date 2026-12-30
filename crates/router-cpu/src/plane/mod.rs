@@ -23,6 +23,7 @@ pub(crate) use reserve::reserve_thermal_exits;
 mod islands;
 mod raster;
 mod raster_grid;
+mod raster_static;
 mod stitch;
 mod support;
 #[cfg(test)]

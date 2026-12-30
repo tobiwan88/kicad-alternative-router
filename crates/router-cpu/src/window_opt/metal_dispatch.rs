@@ -350,7 +350,7 @@ pub(crate) fn optimize_hot_window(
             stats.rejects.drc_conflict += 1;
             continue;
         }
-        if tentative_accept(board, drc, constraints, &segs, &vias, best_score) {
+        if tentative_accept(ctx, drc, &segs, &vias, best_score) {
             return true;
         }
         stats.rejects.oracle_rejected += 1;
@@ -363,7 +363,7 @@ pub(crate) fn optimize_hot_window(
             Some((segs, vias, _)) => {
                 if !super::foreign::GuardCtx::from_ctx(&ctx, drc, hot.net_id).ok(&segs, &vias) {
                     stats.rejects.drc_conflict += 1;
-                } else if tentative_accept(board, drc, constraints, &segs, &vias, best_score) {
+                } else if tentative_accept(ctx, drc, &segs, &vias, best_score) {
                     return true;
                 } else {
                     stats.rejects.oracle_rejected += 1;

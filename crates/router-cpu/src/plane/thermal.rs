@@ -95,6 +95,20 @@ impl ThermalSite {
         self.spokes.len() < self.minimum
     }
     pub fn new(board: &BoardIR, drc: &DrcEngine, p: &PlaneIR, pad: &PadIR, r: &Raster) -> Self {
+        let max_clr = super::raster_static::max_plane_clearance(board, p);
+        let mut ids = Vec::new();
+        Self::new_indexed(board, drc, p, pad, r, max_clr, &mut ids)
+    }
+
+    pub fn new_indexed(
+        board: &BoardIR,
+        drc: &DrcEngine,
+        p: &PlaneIR,
+        pad: &PadIR,
+        r: &Raster,
+        max_clr: i64,
+        ids: &mut Vec<u32>,
+    ) -> Self {
         let minimum = pos_or(p.thermal_min_spokes as i64, 2) as usize;
         let mut spokes = Vec::new();
         if board.effective_zone_connection(pad, p) != grid_core::ZoneConnection::Thermal {
@@ -104,7 +118,7 @@ impl ThermalSite {
         let probes = spoke_rays(board, pad, p, r.pitch + r.pitch / 2);
         // Diagonal cell centers can lag the sample point by 0.707*pitch vs cut's 0.5*pitch.
         for (ray, probe) in physical.into_iter().zip(probes) {
-            if !contained(board, p, &ray) || !clear(board, drc, p, &ray) {
+            if !contained(board, p, &ray) || !clear(board, drc, p, &ray, max_clr, ids) {
                 continue;
             }
             let id = r.at(ray.bx_nm, ray.by_nm).or_else(|| {
@@ -114,7 +128,7 @@ impl ThermalSite {
                     width_nm: 0,
                     ..probe
                 };
-                (contained(board, p, &tail) && clear(board, drc, p, &tail))
+                (contained(board, p, &tail) && clear(board, drc, p, &tail, max_clr, ids))
                     .then(|| r.at(probe.bx_nm, probe.by_nm))?
             });
             if let Some(id) = id {
@@ -155,12 +169,19 @@ fn contained(b: &BoardIR, p: &PlaneIR, s: &SegmentIR) -> bool {
             && (b.outline_nm.is_empty() || seg_in_poly(x0, y0, x1, y1, &b.outline_nm, edge))
     })
 }
-fn clear(b: &BoardIR, d: &DrcEngine, p: &PlaneIR, s: &SegmentIR) -> bool {
+fn clear(
+    b: &BoardIR,
+    d: &DrcEngine,
+    p: &PlaneIR,
+    s: &SegmentIR,
+    max_clr: i64,
+    ids: &mut Vec<u32>,
+) -> bool {
     let l = p.layer_idx;
     let edge = b.rules.min_copper_edge_clearance_nm;
     let (a, c, e, f) = (s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm);
     let clr = |n| b.pair_clearance_nm(p.net_id, n).max(p.clearance_nm);
-    !b.keepouts.iter().any(|k| {
+    let static_blocked = b.keepouts.iter().any(|k| {
         k.layer_mask & (1 << l) != 0 && (k.block_tracks || k.is_board_cutout) && {
             let distance = match k.circle {
                 Some((x, y, r)) => dist_pt_seg(x, y, a, c, e, f) - r as f64,
@@ -169,13 +190,13 @@ fn clear(b: &BoardIR, d: &DrcEngine, p: &PlaneIR, s: &SegmentIR) -> bool {
             let clearance = k.clearance_nm.max(if k.is_board_cutout { edge } else { 0 });
             distance < (s.width_nm / 2 + clearance) as f64
         }
-    }) && !b.planes.iter().any(|q| {
+    }) || b.planes.iter().any(|q| {
         q.layer_idx == l
             && q.net_id != p.net_id
             && q.priority > p.priority
             && dist_seg_polygon(a, c, e, f, &q.polygon_nm)
                 < (s.width_nm / 2 + clr(q.net_id).max(q.clearance_nm)) as f64
-    }) && !b.pads.iter().any(|q| {
+    }) || b.pads.iter().any(|q| {
         q.net_id != p.net_id
             && q.layer_mask & (1 << l) != 0
             && {
@@ -186,15 +207,44 @@ fn clear(b: &BoardIR, d: &DrcEngine, p: &PlaneIR, s: &SegmentIR) -> bool {
                     && q.y_nm <= c.max(f) + reach
             }
             && pad_seg_gap_nm(q, s) < clr(q.net_id).max(q.local_clearance_nm) as f64
-    }) && !d.segs.iter().flatten().any(|t| {
-        t.net_id != p.net_id
-            && t.layer_idx == l
-            && dist_seg_seg(a, c, e, f, t.ax_nm, t.ay_nm, t.bx_nm, t.by_nm)
-                < (clr(t.net_id) + (t.width_nm + s.width_nm) / 2) as f64
-    }) && !d.vias.iter().flatten().any(|v| {
-        v.net_id != p.net_id
-            && (v.top_layer.min(v.bottom_layer)..=v.top_layer.max(v.bottom_layer)).contains(&l)
-            && dist_pt_seg(v.x_nm, v.y_nm, a, c, e, f)
-                < (clr(v.net_id) + (v.diameter_nm + s.width_nm) / 2) as f64
+    });
+    if static_blocked {
+        return false;
+    }
+    let pad = max_clr.saturating_add(s.width_nm / 2).saturating_add(1);
+    let bbox = (
+        a.min(e).saturating_sub(pad),
+        c.min(f).saturating_sub(pad),
+        a.max(e).saturating_add(pad),
+        c.max(f).saturating_add(pad),
+    );
+    d.query_segs_in_bbox(l, bbox, ids);
+    if ids.iter().any(|&sid| {
+        d.segs
+            .get(sid as usize)
+            .and_then(Option::as_ref)
+            .is_some_and(|t| {
+                t.net_id != p.net_id
+                    && t.layer_idx == l
+                    && dist_seg_seg(a, c, e, f, t.ax_nm, t.ay_nm, t.bx_nm, t.by_nm)
+                        < clr(t.net_id).saturating_add(t.width_nm.saturating_add(s.width_nm) / 2)
+                            as f64
+            })
+    }) {
+        return false;
+    }
+    d.query_vias_in_bbox(bbox, ids);
+    !ids.iter().any(|&vid| {
+        d.vias
+            .get(vid as usize)
+            .and_then(Option::as_ref)
+            .is_some_and(|v| {
+                v.net_id != p.net_id
+                    && (v.top_layer.min(v.bottom_layer)..=v.top_layer.max(v.bottom_layer))
+                        .contains(&l)
+                    && dist_pt_seg(v.x_nm, v.y_nm, a, c, e, f)
+                        < clr(v.net_id).saturating_add(v.diameter_nm.saturating_add(s.width_nm) / 2)
+                            as f64
+            })
     })
 }

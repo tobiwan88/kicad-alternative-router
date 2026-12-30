@@ -10,7 +10,6 @@ pub(crate) use search::mark_smd_dead_access;
 use search::{accept_candidate, route_strict_seeded, try_fine_roi, AcceptReq};
 
 use crate::{
-    config::RouterConfig,
     geometry::{
         commit_geometry,
         connectivity::{ContactMode, NetPartition},
@@ -31,7 +30,6 @@ pub(crate) struct StrictRelocateCtx<'a> {
     pub tasks: &'a [RouteTask],
     pub tap_ports: &'a [Vec<TapPort>],
     pub constraints: &'a CompiledConstraints,
-    pub cfg: &'a RouterConfig,
     pub via_cost: u32,
     pub plane_layer_mult: u32,
 }
@@ -89,7 +87,7 @@ pub(crate) fn relocate_smd_via_in_pads_strict(
         }
         let before = NetPartition::of(b, drc, task.net_id, ContactMode::Exact);
         let pg = guard.get_or_insert_with(|| {
-            PlaneGuard::capture_with(b, drc, ctx.cfg.phase6.plane_guard_mode())
+            PlaneGuard::capture_with(b, drc, crate::plane::GuardMode::ContactedCopper)
         });
         let Some(ct) = committed[tid].take() else {
             continue;

@@ -52,7 +52,6 @@ pub(super) fn polish_pre_window(
             tasks: args.tasks,
             tap_ports: args.tap_ports,
             constraints: args.constraints,
-            cfg: args.cfg,
             via_cost: args.via_cost,
             plane_layer_mult: args.cfg.plane_layer_mult.max(4),
         };
