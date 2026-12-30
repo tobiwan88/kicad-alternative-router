@@ -3,6 +3,9 @@ use crate::{
     config::RouterConfig,
     geometry::connectivity::{ContactMode, NetPartition},
     plane::PlaneGuard,
+    post::via_guard::{
+        is_through_via_def, validate_candidate_copper, CandidatePolicy, PadViaPolicy,
+    },
     tasks::build_pad_tap_ports,
     types::{AStarScratch, RouteTask},
 };
@@ -98,41 +101,56 @@ pub(crate) fn search_local_roi(
     Ok((segments, vias))
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct CommitCandidate {
+    pub net_id: NetId,
+    pub pitch: i64,
+    pub segments: Vec<SegmentIR>,
+    pub vias: Vec<ViaIR>,
+}
+
 pub(super) fn commit_traced(
     ctx: &LocalRouteCtx<'_>,
     d: &mut DrcEngine,
-    net_id: NetId,
-    pitch: i64,
-    segments: Vec<SegmentIR>,
-    vias: Vec<ViaIR>,
+    cand: CommitCandidate,
     status: &mut String,
     trace: Option<&mut Option<crate::plane::trial::Trial>>,
 ) -> Result<(), &'static str> {
     let b = ctx.board;
     let start = (d.segs.len(), d.vias.len());
     let guard = PlaneGuard::capture_with(b, d, ctx.cfg.phase6.plane_guard_mode());
+    let policy = CandidatePolicy {
+        pad_via: if ctx.cfg.allow_via_in_pad {
+            PadViaPolicy::Allow
+        } else {
+            PadViaPolicy::ForbidOwnPad
+        },
+        allow_existing_via_reuse: false,
+        count_fixed_vias_in_budget: true,
+    };
     let mut tx = DrcTxn::begin(d);
-    for s in segments {
+    if cand
+        .vias
+        .iter()
+        .any(|v| !is_through_via_def(b, v.via_def_idx))
+    {
+        return Err("span");
+    }
+    validate_candidate_copper(
+        b,
+        ctx.constraints,
+        tx.query(),
+        cand.net_id,
+        &cand.segments,
+        &cand.vias,
+        policy,
+    )?;
+    for s in cand.segments {
         tx.add_segment(s);
     }
-    for v in vias {
-        if !b
-            .via_defs
-            .get(v.via_def_idx)
-            .is_some_and(|def| b.layers.iter().all(|l| def.layers.contains(&l.name)))
-        {
-            return Err("span");
-        }
-        if !ctx.cfg.allow_via_in_pad && crate::post::stitch::touches_own_pad(b, &v) {
-            return Err("pad_overlap");
-        }
-        if !tx.query().is_via_legal(&v, None) || crate::plane::coincident(tx.query(), &v) {
-            return Err("drill");
-        }
+    for v in cand.vias {
         tx.add_via(v);
     }
-    if NetPartition::of(b, tx.query(), net_id, ContactMode::Exact).len() != 1 {
+    if NetPartition::of(b, tx.query(), cand.net_id, ContactMode::Exact).len() != 1 {
         return Err("disconnected");
     }
     if let Some(reason) = guard.regression(b, tx.query()) {
@@ -155,8 +173,8 @@ pub(super) fn commit_traced(
                 .collect();
             drop(tx);
             *out = Some(Trial {
-                net: b.net(net_id).name.clone(),
-                pitch_nm: pitch,
+                net: b.net(cand.net_id).name.clone(),
+                pitch_nm: cand.pitch,
                 reason,
                 segments,
                 vias,

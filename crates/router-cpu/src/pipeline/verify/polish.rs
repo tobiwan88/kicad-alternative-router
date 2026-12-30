@@ -98,6 +98,7 @@ pub(super) fn polish_pre_window(
                 constraints: args.constraints,
                 exempt_nets: &protected,
                 smd_via_pen: args.smd_via_pen_pf,
+                allow_via_in_pad: args.cfg.allow_via_in_pad,
             };
             single + crate::post::polish_2l_layer_swaps(&swap_ctx, args.drc, args.main_scratch)
         } else {

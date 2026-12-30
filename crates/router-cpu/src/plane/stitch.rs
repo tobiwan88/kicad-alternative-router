@@ -1,6 +1,8 @@
 use super::Islands;
 use crate::{
-    geometry::connectivity::partition::island_roots, post::stitch::legal_stitch, types::Dsu,
+    geometry::connectivity::partition::island_roots,
+    post::via_guard::{is_through_via_def, remaining_plane_vias, validate_new_through_via},
+    types::Dsu,
 };
 use drc_check::DrcEngine;
 use grid_core::{BoardIR, CompiledConstraints, NetId, ViaIR};
@@ -13,18 +15,20 @@ pub(crate) fn stitch_orphan_islands(
     n: NetId,
     allow_via_in_pad: bool,
 ) -> usize {
-    if !c.is_via_allowed(n) || b.planes.iter().filter(|p| p.net_id == n).count() < 2 {
+    if b.num_layers() == 0
+        || !c.is_via_allowed(n)
+        || b.planes.iter().filter(|p| p.net_id == n).count() < 2
+    {
         return 0;
     }
     let idx = b.net(n).via_def_idx;
+    if !is_through_via_def(b, idx) {
+        return 0;
+    }
     let Some(vd) = b.via_defs.get(idx) else {
         return 0;
     };
-    let limit = c
-        .for_net(n)
-        .and_then(|nc| nc.max_vias)
-        .unwrap_or(usize::MAX)
-        .saturating_sub(d.vias.iter().flatten().filter(|v| v.net_id == n).count());
+    let limit = remaining_plane_vias(d, c, n);
     if limit == 0 {
         return 0;
     }
@@ -70,7 +74,7 @@ pub(crate) fn stitch_orphan_islands(
                     top_layer: 0,
                     bottom_layer: b.num_layers() - 1,
                 };
-                if !legal_stitch(b, d, &via, allow_via_in_pad) {
+                if validate_new_through_via(b, c, d, &via, allow_via_in_pad).is_err() {
                     continue;
                 }
                 if !allow_spoke_overlap && map.overlaps_spoke(&via) {

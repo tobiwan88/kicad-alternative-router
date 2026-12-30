@@ -1,8 +1,10 @@
 mod branch;
+mod plane_guard;
 mod reconnect;
 
 use self::branch::{connected_mutable_branch, MAX_BRANCH_SEGS, MAX_BRANCH_VIAS};
-use self::reconnect::{add_unique_vias, reconnect_blocker};
+use self::plane_guard::{accept_with_plane_guard, ReplayArgs};
+use self::reconnect::reconnect_blocker;
 use super::{
     candidates::HotWindow,
     foreign::GuardCtx,
@@ -11,11 +13,8 @@ use super::{
     WindowCtx, WindowOptStats,
 };
 use crate::{
-    geometry::{
-        connectivity::{ContactMode, NetPartition},
-        try_commit_geometry,
-    },
-    plane::{GuardMode, PlaneGuard},
+    geometry::connectivity::{ContactMode, NetPartition},
+    post::via_guard::add_unique_vias,
     types::AStarScratch,
 };
 use drc_check::{edit::DrcTxn, DrcEngine};
@@ -162,39 +161,21 @@ impl NetEvict<'_> {
             (b_segs, b_vias)
         };
 
-        // A via can split a pour even when no segment ends on that layer.
-        let guard_mode = if ctx.plane_contacted_only {
-            GuardMode::ContactedCopper
-        } else {
-            GuardMode::AllFragments
-        };
-        let before_planes = PlaneGuard::capture_with(board, drc, guard_mode);
-        let mut txn = DrcTxn::begin(drc);
-        for &sid in &evict_sids {
-            txn.remove_segment(sid);
-        }
-        for &vid in &evict_vids {
-            txn.remove_via(vid);
-        }
-        if !try_commit_geometry(txn.query(), segs, vias) {
-            return false;
-        }
-        for s in segs {
-            txn.add_segment(s.clone());
-        }
-        add_unique_vias(&mut txn, vias);
-        if !try_commit_geometry(txn.query(), &b_segs, &b_vias) {
-            return false;
-        }
-        for s in &b_segs {
-            txn.add_segment(s.clone());
-        }
-        add_unique_vias(&mut txn, &b_vias);
-
-        if !before_planes.preserved(board, txn.query()) {
-            diag_inc(stats, "net_evict_plane_split");
-            return false;
-        }
-        accept_txn(ctx, hot.net_id, blocker_net, txn, stats, best_score)
+        accept_with_plane_guard(
+            ReplayArgs {
+                ctx,
+                hot,
+                blocker_net,
+                evict_sids: &evict_sids,
+                evict_vids: &evict_vids,
+                segs,
+                vias,
+                b_segs: &b_segs,
+                b_vias: &b_vias,
+            },
+            drc,
+            stats,
+            best_score,
+        )
     }
 }

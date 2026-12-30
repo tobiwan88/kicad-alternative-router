@@ -34,13 +34,7 @@ pub(super) fn rejection(b: &BoardIR, d: &mut DrcEngine, map: &Islands, via: &Via
     blockers.into_iter().collect::<Vec<_>>().join("+")
 }
 
-// A new through drill cannot reuse a blind or fixed via's center.
-pub(crate) fn coincident(d: &DrcEngine, v: &ViaIR) -> bool {
-    d.vias.iter().flatten().any(|o| {
-        o.net_id == v.net_id
-            && (v.x_nm.abs_diff(o.x_nm) as f64).hypot(v.y_nm.abs_diff(o.y_nm) as f64) <= 1_000.0
-    })
-}
+pub(crate) use crate::post::via_guard::coincident_same_net_via as coincident;
 
 pub(super) fn isolated_sites(
     b: &BoardIR,

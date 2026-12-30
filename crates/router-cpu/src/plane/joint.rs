@@ -1,11 +1,7 @@
 use super::{relief::detour, Islands, PlaneGuard};
-use crate::{
-    geometry::{
-        connectivity::{ContactMode, NetPartition},
-        try_commit_geometry,
-    },
-    post::stitch::legal_stitch,
-};
+use crate::geometry::connectivity::{ContactMode, NetPartition};
+use crate::geometry::try_commit_geometry;
+use crate::post::{stitch::legal_stitch, via_guard::validate_new_through_via};
 use drc_check::{edit::DrcTxn, DrcEngine};
 use grid_core::{BoardIR, CompiledConstraints, ViaIR};
 
@@ -69,7 +65,7 @@ pub(super) fn attempt(
         for part in parts {
             tx.add_segment(part);
         }
-        if !legal_stitch(b, tx.query(), via, false) {
+        if validate_new_through_via(b, c, tx.query(), via, false).is_err() {
             failure = failure.max(2);
             continue;
         }

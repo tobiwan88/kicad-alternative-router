@@ -366,5 +366,6 @@ mod crossing;
 mod fine_roi;
 #[cfg(target_os = "macos")]
 mod net_evict;
+mod net_evict_plane;
 #[cfg(target_os = "macos")]
 mod soft_cross;

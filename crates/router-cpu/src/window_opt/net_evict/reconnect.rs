@@ -5,6 +5,7 @@ use super::super::{
 use crate::{
     geometry::connectivity::{ContactMode, NetPartition},
     pipeline::ripup::{route_task_drc_clean, stamp_committed_into_dyn},
+    post::via_guard::add_unique_vias,
     types::{AStarScratch, RouteTask},
 };
 use drc_check::{edit::DrcTxn, DrcEngine};
@@ -13,18 +14,6 @@ use std::collections::HashMap;
 
 const DETOUR_MARGIN_NM: i64 = 3_500_000;
 const MAX_RECONNECT_STEPS: usize = 6;
-
-pub(super) fn add_unique_vias(txn: &mut DrcTxn<'_, '_>, vias: &[ViaIR]) {
-    for v in vias {
-        let dup = txn.query().vias.iter().flatten().any(|o| {
-            o.net_id == v.net_id
-                && ((o.x_nm - v.x_nm) as f64).hypot((o.y_nm - v.y_nm) as f64) <= 1_000.0
-        });
-        if !dup {
-            txn.add_via(v.clone());
-        }
-    }
-}
 
 fn next_reconnect_task(
     ctx: WindowCtx<'_>,

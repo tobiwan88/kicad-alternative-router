@@ -1,6 +1,9 @@
 pub(super) use super::anchor_sites::{coincident, isolated_sites, rejection, Key, Site};
 use super::{GuardMode, Islands, PlaneGuard};
-use crate::post::stitch::legal_stitch;
+use crate::post::{
+    stitch::legal_stitch,
+    via_guard::{is_through_via_def, remaining_plane_vias},
+};
 use drc_check::{edit::DrcTxn, DrcEngine};
 use grid_core::{BoardIR, CompiledConstraints, NetId, ViaIR};
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,12 +18,12 @@ fn candidates(
     mut reasons: Option<&mut Reasons>,
 ) -> Vec<(Key, ViaIR, Option<usize>)> {
     let idx = b.net(n).via_def_idx;
+    if !is_through_via_def(b, idx) {
+        return vec![];
+    }
     let Some(def) = b.via_defs.get(idx) else {
         return vec![];
     };
-    if !b.layers.iter().all(|l| def.layers.contains(&l.name)) {
-        return vec![];
-    }
     let (map, mut groups, sites) = isolated_sites(b, d, n);
     let mut out = Vec::new();
     let mut blocked = Vec::new();
@@ -135,11 +138,7 @@ pub(crate) fn anchor_isolated(
             || !b.planes.iter().any(|p| p.net_id == n && !p.is_inner)
             || b.planes.iter().filter(|p| p.net_id == n).count() < 2
             || protected.contains(&n)
-            || c.for_net(n)
-                .and_then(|nc| nc.max_vias)
-                .is_some_and(|limit| {
-                    d.vias.iter().flatten().filter(|v| v.net_id == n).count() >= limit
-                })
+            || remaining_plane_vias(d, c, n) == 0
         {
             continue;
         }

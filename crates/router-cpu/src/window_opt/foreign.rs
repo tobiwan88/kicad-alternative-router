@@ -1,12 +1,11 @@
 use super::candidates::HotWindow;
-use super::metal_dispatch::within_via_budget;
 use super::open_ripup::bridge_geometry;
 use super::oracle::{evaluate_board_oracle, OracleScore};
 use super::{WindowCtx, WindowOptStats};
+use crate::geometry::commit_geometry;
 use crate::geometry::connectivity::{displaced_nets_preserved, snapshot_partitions};
-use crate::geometry::{commit_geometry, try_commit_geometry};
 use crate::pipeline::ripup::{route_task_drc_clean, stamp_committed_into_dyn};
-use crate::post::is_via_in_smd_pad;
+use crate::post::via_guard::{validate_candidate_copper, CandidatePolicy, PadViaPolicy};
 use crate::search::astar_drc::astar_hard_blocked_exact;
 use crate::search::{remaining_via_budget, HardBlockedOpts};
 use crate::types::{AStarScratch, RouteTask, TapPort, TaskGoal};
@@ -44,15 +43,25 @@ impl<'a, 'b, 'c> GuardCtx<'a, 'b, 'c> {
         }
     }
     pub fn ok(&mut self, segs: &[SegmentIR], vias: &[ViaIR]) -> bool {
-        !segs
-            .iter()
-            .any(|s| !self.constraints.is_layer_allowed(s.net_id, s.layer_idx))
-            && (self.allow_via_in_pad
-                || !vias
-                    .iter()
-                    .any(|v| is_via_in_smd_pad(self.board, v.x_nm, v.y_nm, v.diameter_nm)))
-            && within_via_budget(self.drc, self.constraints, self.net_id, vias)
-            && try_commit_geometry(self.drc, segs, vias)
+        let policy = CandidatePolicy {
+            pad_via: if self.allow_via_in_pad {
+                PadViaPolicy::Allow
+            } else {
+                PadViaPolicy::ForbidSmd
+            },
+            allow_existing_via_reuse: true,
+            count_fixed_vias_in_budget: false,
+        };
+        validate_candidate_copper(
+            self.board,
+            self.constraints,
+            self.drc,
+            self.net_id,
+            segs,
+            vias,
+            policy,
+        )
+        .is_ok()
     }
 }
 pub(crate) fn tentative_accept(

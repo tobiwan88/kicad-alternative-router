@@ -1,4 +1,4 @@
-use super::net_stats;
+use super::stats::net_stats;
 use drc_check::DrcEngine;
 use grid_core::NetId;
 use std::collections::HashMap;

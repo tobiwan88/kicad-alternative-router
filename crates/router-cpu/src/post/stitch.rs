@@ -1,17 +1,22 @@
-use crate::post::path_clear_of_foreign_segs_slice;
+use crate::post::{
+    path_clear_of_foreign_segs_slice,
+    via_guard::{
+        coincident_same_net_via, is_through_via_def, remaining_plane_vias, via_spans_layer,
+    },
+};
 use drc_check::DrcEngine;
-use grid_core::geom::dist_pt_polygon_boundary;
-use grid_core::geom::point_in_polygon;
-use grid_core::pad_to_point_dist;
-use grid_core::BoardIR;
-use grid_core::CompiledConstraints;
-use grid_core::PadIR;
-use grid_core::RoutingGrid;
-use grid_core::SegmentIR;
-use grid_core::ViaIR;
-/// Fix C: Add 1 DRC-checked stitching via per PTH pad sitting inside a small outer-layer copper
-/// pour that overlaps an inner plane of the same net (prevents `starved_thermal: isolated island`
-/// on e.g. `J4:2 /VBAT_IN`, even when another pad's via sits elsewhere in the same polygon).
+use grid_core::geom::{dist_pt_polygon_boundary, point_in_polygon};
+use grid_core::{pad_to_point_dist, BoardIR, CompiledConstraints, PadIR, RoutingGrid};
+use grid_core::{SegmentIR, ViaIR};
+fn on_inner_plane(b: &BoardIR, net: u32, x: i64, y: i64, via: Option<&ViaIR>) -> bool {
+    b.planes.iter().any(|ip| {
+        ip.is_inner
+            && ip.net_id == net
+            && via.is_none_or(|v| via_spans_layer(v, ip.layer_idx))
+            && b.plane_owner_at(x, y, ip.layer_idx) == net
+    })
+}
+
 pub(crate) fn stitch_small_outer_pours(
     board: &BoardIR,
     grid: &RoutingGrid,
@@ -20,14 +25,17 @@ pub(crate) fn stitch_small_outer_pours(
 ) -> usize {
     let board_area = ((board.bbox_nm.2 - board.bbox_nm.0).max(1) as f64)
         * ((board.bbox_nm.3 - board.bbox_nm.1).max(1) as f64);
+    if board.num_layers() == 0 {
+        return 0;
+    }
     let mut added = 0usize;
 
     for p in &board.planes {
         if p.is_inner || p.area_nm2 >= board_area * 0.25 || p.area_nm2 <= 0.0 {
             continue;
         }
-        if constraints.active && constraints.for_net(p.net_id).and_then(|nc| nc.max_vias) == Some(0)
-        {
+        let mut rem = remaining_plane_vias(drc, constraints, p.net_id);
+        if rem == 0 {
             continue;
         }
         let clr_nm = board.pair_clearance_nm(p.net_id, p.net_id).max(200_000);
@@ -58,7 +66,13 @@ pub(crate) fn stitch_small_outer_pours(
         }
 
         let net = board.net(p.net_id);
-        let vd = &board.via_defs[net.via_def_idx.min(board.via_defs.len() - 1)];
+        let Some(vd) = board
+            .via_defs
+            .get(net.via_def_idx)
+            .filter(|_| is_through_via_def(board, net.via_def_idx))
+        else {
+            continue;
+        };
         let pour_foreign_segs: Vec<SegmentIR> = drc
             .segs
             .iter()
@@ -83,13 +97,15 @@ pub(crate) fn stitch_small_outer_pours(
         };
 
         for anchor in pth_pads {
-            // Skip only if a same-net via already sits nearby inside `p` with clear copper path.
+            if rem == 0 {
+                break;
+            }
             let already_stitched = drc.vias.iter().flatten().any(|v| {
-                if v.net_id != p.net_id {
-                    return false;
-                }
-                let d = ((v.x_nm - anchor.x_nm) as f64).hypot((v.y_nm - anchor.y_nm) as f64);
-                d <= 2_600_000.0
+                v.net_id == p.net_id
+                    && via_spans_layer(v, p.layer_idx)
+                    && on_inner_plane(board, p.net_id, v.x_nm, v.y_nm, Some(v))
+                    && ((v.x_nm - anchor.x_nm) as f64).hypot((v.y_nm - anchor.y_nm) as f64)
+                        <= 2_600_000.0
                     && point_in_polygon(v.x_nm, v.y_nm, &p.polygon_nm)
                     && dist_pt_polygon_boundary(v.x_nm, v.y_nm, &p.polygon_nm) >= 180_000.0
                     && path_clear_of_foreign_segs_slice(
@@ -128,12 +144,7 @@ pub(crate) fn stitch_small_outer_pours(
                     {
                         continue;
                     }
-                    let on_inner = board.planes.iter().any(|ip| {
-                        ip.is_inner
-                            && ip.net_id == p.net_id
-                            && board.plane_owner_at(vx, vy, ip.layer_idx) == p.net_id
-                    });
-                    if !on_inner {
+                    if !on_inner_plane(board, p.net_id, vx, vy, None) {
                         continue;
                     }
                     if !path_clear_of_foreign_segs_slice(
@@ -162,9 +173,10 @@ pub(crate) fn stitch_small_outer_pours(
                     top_layer: 0,
                     bottom_layer: board.num_layers().saturating_sub(1),
                 };
-                if drc.is_via_legal(&via, None) {
+                if drc.is_via_legal(&via, None) && !coincident_same_net_via(drc, &via) {
                     drc.add_via(via);
                     added += 1;
+                    rem -= 1;
                     break;
                 }
             }

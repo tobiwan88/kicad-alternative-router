@@ -103,6 +103,7 @@ impl Retry<'_> {
                 for axial in [false, true] {
                     let mut tx = DrcTxn::begin(d);
                     if !tx.remove_via(i)
+                        || !crate::post::via_guard::via_def_covers_span(b, &next)
                         || !legal_stitch(b, tx.query(), &next, false)
                         || crate::plane::coincident(tx.query(), &next)
                     {

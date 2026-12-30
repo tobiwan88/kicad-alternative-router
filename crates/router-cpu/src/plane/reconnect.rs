@@ -6,7 +6,9 @@ use crate::{
     config::RouterConfig,
     geometry::connectivity::NetPartition,
     pipeline::retry::route::{search_local_roi, LocalRouteCtx},
-    post::stitch::touches_own_pad,
+    post::via_guard::{
+        is_through_via_def, validate_candidate_copper, CandidatePolicy, PadViaPolicy,
+    },
 };
 use drc_check::{edit::DrcTxn, DrcEngine};
 use grid_core::{
@@ -72,29 +74,37 @@ pub(super) fn commit_reconnect(
     let before_map = Islands::build(b, d, net_id);
     let before_act = actionable_starved(before_part, &before_map);
     let guard = PlaneGuard::capture_with(b, d, ctx.mode);
+    let policy = CandidatePolicy {
+        pad_via: if ctx.cfg.allow_via_in_pad {
+            PadViaPolicy::Allow
+        } else {
+            PadViaPolicy::ForbidOwnPad
+        },
+        allow_existing_via_reuse: false,
+        count_fixed_vias_in_budget: true,
+    };
     let mut tx = DrcTxn::begin(d);
+    if validate_candidate_copper(
+        b,
+        ctx.constraints,
+        tx.query(),
+        net_id,
+        &segments,
+        &vias,
+        policy,
+    )
+    .is_err()
+        || vias.iter().any(|v| !is_through_via_def(b, v.via_def_idx))
+        || segments
+            .iter()
+            .any(|s| !clears_other_thermal_pads(b, s, pair.0, pair.1))
+    {
+        return None;
+    }
     for s in segments {
-        if !ctx.constraints.is_layer_allowed(net_id, s.layer_idx)
-            || !tx.query().is_segment_legal(&s, None)
-            || !clears_other_thermal_pads(b, &s, pair.0, pair.1)
-        {
-            return None;
-        }
         tx.add_segment(s);
     }
     for v in vias {
-        let through = b
-            .via_defs
-            .get(v.via_def_idx)
-            .is_some_and(|def| b.layers.iter().all(|l| def.layers.contains(&l.name)));
-        if !ctx.constraints.is_via_allowed(net_id)
-            || !through
-            || (!ctx.cfg.allow_via_in_pad && touches_own_pad(b, &v))
-            || !tx.query().is_via_legal(&v, None)
-            || super::coincident(tx.query(), &v)
-        {
-            return None;
-        }
         tx.add_via(v);
     }
     let after_map = Islands::build(b, tx.query(), net_id);

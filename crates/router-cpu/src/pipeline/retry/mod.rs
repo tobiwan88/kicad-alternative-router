@@ -144,7 +144,13 @@ impl Retry<'_> {
         let ctx = self.local_ctx();
         let (segments, vias) =
             route::search_local_roi(&ctx, d, t, dst, pitch, !self.cfg.allow_via_in_pad, status)?;
-        route::commit_traced(&ctx, d, t.net_id, pitch, segments, vias, status, trace)
+        let cand = route::CommitCandidate {
+            net_id: t.net_id,
+            pitch,
+            segments,
+            vias,
+        };
+        route::commit_traced(&ctx, d, cand, status, trace)
     }
 }
 

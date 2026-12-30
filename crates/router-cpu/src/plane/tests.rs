@@ -143,6 +143,7 @@ mod reconnect;
 mod reconnect_guards;
 mod relief;
 mod reserve;
+mod stitch_guard;
 mod support;
 mod support_cross;
 mod thermal;
