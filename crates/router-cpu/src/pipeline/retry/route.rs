@@ -19,19 +19,30 @@ pub(crate) struct LocalRouteCtx<'a> {
     pub via_cost: u32,
 }
 
-pub(crate) fn search_local_roi(
-    ctx: &LocalRouteCtx<'_>,
-    d: &mut DrcEngine,
-    t: &RouteTask,
+pub(crate) type LocalRouteOut = Result<(Vec<SegmentIR>, Vec<ViaIR>), (&'static str, usize)>;
+
+struct RoiQuery {
     dst: usize,
     pitch: i64,
     mask_pad_vias: bool,
+    fast: bool,
+}
+
+fn search_local_roi_inner(
+    ctx: &LocalRouteCtx<'_>,
+    d: &mut DrcEngine,
+    t: &RouteTask,
+    q: RoiQuery,
     status: &mut String,
-) -> Result<(Vec<SegmentIR>, Vec<ViaIR>), &'static str> {
+) -> LocalRouteOut {
+    let RoiQuery {
+        dst,
+        pitch,
+        mask_pad_vias,
+        fast,
+    } = q;
     let b = ctx.board;
-    let a = &b.pads[t.src_pad_id];
-    let z = &b.pads[dst];
-    let margin = 4_000_000;
+    let (a, z, margin) = (&b.pads[t.src_pad_id], &b.pads[dst], 4_000_000);
     let dim = |x: i64, y: i64| {
         usize::try_from(x.abs_diff(y).checked_add(2 * margin)? / pitch as u64 + 2).ok()
     };
@@ -39,21 +50,21 @@ pub(crate) fn search_local_roi(
         a.x_nm
             .min(z.x_nm)
             .checked_sub(margin as i64)
-            .ok_or("bounds")?,
+            .ok_or(("bounds", 0))?,
         a.y_nm
             .min(z.y_nm)
             .checked_sub(margin as i64)
-            .ok_or("bounds")?,
+            .ok_or(("bounds", 0))?,
     );
     let mut grid = RoutingGrid::build_roi(
         b,
         origin,
         pitch,
-        dim(a.x_nm, z.x_nm).ok_or("bounds")?,
-        dim(a.y_nm, z.y_nm).ok_or("bounds")?,
+        dim(a.x_nm, z.x_nm).ok_or(("bounds", 0))?,
+        dim(a.y_nm, z.y_nm).ok_or(("bounds", 0))?,
         1_200_000,
     )
-    .ok_or("grid_limit")?;
+    .ok_or(("grid_limit", 0))?;
     if mask_pad_vias && t.via_dia_nm > 0 {
         mask::exclude_pad_vias(b, &mut grid, t.net_id, t.via_dia_nm);
     }
@@ -63,13 +74,14 @@ pub(crate) fn search_local_roi(
     }
     *status = format!("ports={}/{}", taps[t.src_pad_id].len(), taps[dst].len());
     if taps[t.src_pad_id].is_empty() || taps[dst].is_empty() {
-        return Err("no_ports");
+        return Err(("no_ports", 0));
     }
     let mut scratch = AStarScratch::new(grid.total_cells(), grid.width * grid.height);
     let stamps = ctx.cfg.phase6.stamps();
     scratch.exact_stamps = stamps.radii;
     scratch.strict_boundary = stamps.boundary;
     scratch.release_start = stamps.start;
+    let pen = crate::search::smd_pen_for_round(ctx.cfg.allow_via_in_pad, 8);
     let route = super::super::repair::route_attempt(
         b,
         &grid,
@@ -84,21 +96,58 @@ pub(crate) fn search_local_roi(
         8,
         0,
         0,
-        crate::search::smd_pen_for_round(ctx.cfg.allow_via_in_pad, 8),
-        false,
+        pen,
+        fast,
         0,
         None,
     );
     let Some((segments, vias, _)) = route else {
+        let g = scratch.gen;
         let visited = scratch
             .closed_gen
             .iter()
-            .filter(|&&g| g != 0 && g == scratch.gen)
+            .filter(|&&v| v != 0 && v == g)
             .count();
         status.push_str(&format!(" closed={visited}"));
-        return Err("search_or_drc");
+        return Err(("search_or_drc", visited));
     };
     Ok((segments, vias))
+}
+
+pub(crate) fn search_local_roi(
+    ctx: &LocalRouteCtx<'_>,
+    d: &mut DrcEngine,
+    t: &RouteTask,
+    dst: usize,
+    pitch: i64,
+    mask_pad_vias: bool,
+    status: &mut String,
+) -> Result<(Vec<SegmentIR>, Vec<ViaIR>), &'static str> {
+    let q = RoiQuery {
+        dst,
+        pitch,
+        mask_pad_vias,
+        fast: false,
+    };
+    search_local_roi_inner(ctx, d, t, q, status).map_err(|(e, _)| e)
+}
+
+pub(crate) fn search_local_roi_fast(
+    ctx: &LocalRouteCtx<'_>,
+    d: &mut DrcEngine,
+    t: &RouteTask,
+    dst: usize,
+    pitch: i64,
+    mask_pad_vias: bool,
+) -> LocalRouteOut {
+    let mut status = String::new();
+    let q = RoiQuery {
+        dst,
+        pitch,
+        mask_pad_vias,
+        fast: true,
+    };
+    search_local_roi_inner(ctx, d, t, q, &mut status)
 }
 
 pub(super) struct CommitCandidate {

@@ -12,6 +12,7 @@ mod reconnect;
 mod reconnect_task;
 mod relief;
 pub(crate) use reconnect::{reconnect_split_planes, ReconnectCtx};
+pub(crate) use reconnect_task::{make_task as make_pair_task, ordered_open_pairs};
 pub(crate) use relief::repair;
 mod minimum;
 pub(crate) mod trace;

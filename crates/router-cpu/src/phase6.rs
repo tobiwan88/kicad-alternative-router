@@ -68,6 +68,7 @@ pub struct Phase6Config {
     pub thermal_anchor: bool,
     pub thermal_bridge: bool,
     pub retry_unrouted: bool,
+    pub escape_repair: bool,
     pub early_net: Option<String>,
     pub skip_island_stitching: bool,
     pub snap_tracks: bool,
@@ -114,6 +115,7 @@ impl Default for Phase6Config {
             thermal_anchor: false,
             thermal_bridge: false,
             retry_unrouted: false,
+            escape_repair: false,
             early_net: None,
             skip_island_stitching: false,
             plane_islands: true,
@@ -193,6 +195,7 @@ impl Phase6Config {
             thermal_anchor: false,
             thermal_bridge: false,
             retry_unrouted: false,
+            escape_repair: false,
             early_net: None,
             skip_island_stitching: false,
             plane_islands: false,
@@ -229,6 +232,8 @@ pub struct Phase6Stats {
     pub early_trial: Option<crate::plane::trial::Trial>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub unrouted_retries: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub escape_repairs: std::collections::BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub anchor_rejections: std::collections::BTreeMap<String, usize>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]

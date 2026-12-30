@@ -53,7 +53,7 @@ pub(super) fn finish_planes(
         );
     }
 
-    let recovered = if args.cfg.phase6.retry_unrouted {
+    let mut recovered = if args.cfg.phase6.retry_unrouted {
         super::super::retry::Retry {
             board: args.board,
             cfg: args.cfg,
@@ -64,6 +64,21 @@ pub(super) fn finish_planes(
     } else {
         Vec::new()
     };
+
+    if args.cfg.phase6.escape_repair {
+        let ctx = super::super::retry::route::LocalRouteCtx {
+            board: args.board,
+            cfg: args.cfg,
+            constraints: args.constraints,
+            via_cost: args.via_cost,
+        };
+        recovered.extend(super::super::retry::escape_repair::run_escape_repair(
+            &ctx,
+            args.drc,
+            args.tasks,
+            &mut args.p6_stats.escape_repairs,
+        ));
+    }
 
     if args.cfg.phase6.thermal_bridge && !args.cfg.phase6.skip_island_stitching {
         args.p6_stats.thermal_bridges =

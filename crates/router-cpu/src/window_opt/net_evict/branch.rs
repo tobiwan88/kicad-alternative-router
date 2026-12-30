@@ -5,8 +5,8 @@ use grid_core::{
 };
 use std::collections::{BTreeSet, HashSet, VecDeque};
 
-pub(super) const MAX_BRANCH_SEGS: usize = 24;
-pub(super) const MAX_BRANCH_VIAS: usize = 8;
+pub(crate) const MAX_BRANCH_SEGS: usize = 24;
+pub(crate) const MAX_BRANCH_VIAS: usize = 8;
 
 #[derive(Clone, Copy)]
 enum BranchNode {
@@ -55,7 +55,7 @@ fn vias_touch(a: &ViaIR, b: &ViaIR) -> bool {
             <= ((a.diameter_nm + b.diameter_nm) / 2 + 1_000) as f64
 }
 
-pub(super) fn connected_mutable_branch(
+pub(crate) fn connected_mutable_branch(
     drc: &DrcEngine,
     blocker_net: NetId,
     seed_sids: &[usize],

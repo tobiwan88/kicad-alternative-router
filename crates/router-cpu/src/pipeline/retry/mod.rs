@@ -1,4 +1,9 @@
+mod cage;
 pub(super) mod early;
+pub(crate) mod escape_repair;
+#[cfg(test)]
+mod escape_repair_tests;
+mod escape_tx;
 mod mask;
 mod probe;
 pub(crate) mod route;

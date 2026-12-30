@@ -9,6 +9,7 @@ pub(crate) mod foreign;
 mod legacy_raster;
 pub(crate) mod metal_dispatch;
 mod net_evict;
+pub(crate) use net_evict::{connected_mutable_branch, MAX_BRANCH_SEGS, MAX_BRANCH_VIAS};
 pub(crate) mod open_ripup;
 pub(crate) mod oracle;
 mod path_audit;
