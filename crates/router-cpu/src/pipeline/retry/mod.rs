@@ -10,7 +10,7 @@ mod escape_repair_v2_tests;
 mod escape_repair_v3_tests;
 mod escape_step;
 mod escape_tx;
-mod mask;
+pub(crate) mod mask;
 mod probe;
 pub(crate) mod route;
 mod shift;

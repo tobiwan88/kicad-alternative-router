@@ -26,6 +26,7 @@ pub(crate) fn final_connectivity_rescue(
     constraints: &CompiledConstraints,
     via_cost: u32,
     scratch: &mut AStarScratch,
+    strict_smd: bool,
 ) -> usize {
     let t_rescue = std::time::Instant::now();
     let rescue_budget_s = if board.pads.len() >= 1_200 {
@@ -135,26 +136,86 @@ pub(crate) fn final_connectivity_rescue(
                         a.y_nm.max(b.y_nm),
                     ),
                 };
-                stamp_committed_into_dyn(grid, board, drc, &synth, scratch, 0);
                 scratch.steiner_goals = goal_cells.clone();
                 scratch.steiner_goal_pads = comp_b.clone();
-                let route = route_task_drc_clean(
-                    board,
-                    grid,
-                    drc,
-                    &synth,
-                    tap_ports,
-                    scratch,
-                    constraints,
-                    via_cost,
-                    4,
-                    12,
-                    0,
-                    None,
-                    180,
-                    fast_rescue,
-                    true,
-                );
+                let route = if strict_smd {
+                    stamp_committed_into_dyn(grid, board, drc, &synth, scratch, 0);
+                    crate::pipeline::retry::mask::stamp_smd_pad_vias_dyn(
+                        board,
+                        grid,
+                        vd.diameter_nm,
+                        scratch,
+                    );
+                    crate::post::mark_smd_dead_access(board, grid, &synth, tap_ports, scratch);
+                    let stems = crate::search::committed_pad_exit_stems(
+                        board,
+                        grid,
+                        drc,
+                        synth.src_pad_id,
+                        synth.net_id,
+                    );
+                    let rem = crate::search::remaining_via_budget(drc, constraints, synth.net_id);
+                    let strict = crate::pipeline::ripup::route_task_drc_clean_seeded(
+                        board,
+                        grid,
+                        drc,
+                        &synth,
+                        tap_ports,
+                        scratch,
+                        constraints,
+                        via_cost,
+                        4,
+                        12,
+                        0,
+                        None,
+                        1500,
+                        fast_rescue,
+                        &stems,
+                        rem,
+                        true,
+                        None,
+                    );
+                    scratch.dead_access.clear();
+                    strict.or_else(|| {
+                        stamp_committed_into_dyn(grid, board, drc, &synth, scratch, 0);
+                        route_task_drc_clean(
+                            board,
+                            grid,
+                            drc,
+                            &synth,
+                            tap_ports,
+                            scratch,
+                            constraints,
+                            via_cost,
+                            4,
+                            12,
+                            0,
+                            None,
+                            750,
+                            fast_rescue,
+                            true,
+                        )
+                    })
+                } else {
+                    stamp_committed_into_dyn(grid, board, drc, &synth, scratch, 0);
+                    route_task_drc_clean(
+                        board,
+                        grid,
+                        drc,
+                        &synth,
+                        tap_ports,
+                        scratch,
+                        constraints,
+                        via_cost,
+                        4,
+                        12,
+                        0,
+                        None,
+                        180,
+                        fast_rescue,
+                        true,
+                    )
+                };
                 scratch.steiner_goals.clear();
                 scratch.steiner_goal_pads.clear();
                 if let Some((segs, vias, _gpath)) = route {

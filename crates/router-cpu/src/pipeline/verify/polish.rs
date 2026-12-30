@@ -2,7 +2,7 @@ use super::FinalizeArgs;
 use crate::diff_pair::DiffPairResult;
 use crate::post::{
     eliminate_unnecessary_vias_2l, polish_via_in_pad_thermals, relocate_smd_via_in_pads,
-    stitch_small_outer_pours,
+    relocate_smd_via_in_pads_strict, stitch_small_outer_pours, StrictRelocateCtx,
 };
 use grid_core::{CompiledConstraints, CompiledLengthGroup, NetId};
 use std::collections::HashSet;
@@ -44,7 +44,27 @@ pub(super) fn polish_pre_window(
         );
     }
 
-    let via_in_smd_pad_relocated = if !args.cfg.allow_via_in_pad {
+    let strict_smd = !args.cfg.allow_via_in_pad && args.cfg.phase6.strict_smd_relocate;
+    let via_in_smd_pad_relocated = if strict_smd {
+        let rctx = StrictRelocateCtx {
+            board: args.board,
+            grid: args.grid,
+            tasks: args.tasks,
+            tap_ports: args.tap_ports,
+            constraints: args.constraints,
+            cfg: args.cfg,
+            via_cost: args.via_cost,
+            plane_layer_mult: args.cfg.plane_layer_mult.max(4),
+        };
+        relocate_smd_via_in_pads_strict(
+            &rctx,
+            args.drc,
+            &mut args.committed,
+            &mut args.seg_to_task,
+            &mut args.via_owners,
+            args.main_scratch,
+        )
+    } else if !args.cfg.allow_via_in_pad {
         relocate_smd_via_in_pads(
             args.board,
             args.grid,
@@ -66,7 +86,13 @@ pub(super) fn polish_pre_window(
     let stitch_vias_added = if args.cfg.phase6.plane_islands {
         0
     } else {
-        stitch_small_outer_pours(args.board, args.grid, args.drc, args.constraints)
+        stitch_small_outer_pours(
+            args.board,
+            args.grid,
+            args.drc,
+            args.constraints,
+            strict_smd,
+        )
     };
 
     let vias_eliminated_2l = if args.board.num_layers() == 2 {

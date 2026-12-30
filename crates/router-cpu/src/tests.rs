@@ -410,6 +410,7 @@ fn final_connectivity_rescue_respects_max_vias_budget() {
             &constraints,
             65,
             &mut scratch,
+            false,
         );
         let via_count = drc.vias[drc.fixed_via_count..]
             .iter()

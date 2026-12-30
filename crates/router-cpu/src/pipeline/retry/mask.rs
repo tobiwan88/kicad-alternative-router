@@ -48,31 +48,26 @@ pub(super) fn apply_avoid_zones(
     }
 }
 
-// The retry grid belongs to one net, so its through-hole mask can include its own pads.
-pub(super) fn exclude_pad_vias(b: &BoardIR, g: &mut RoutingGrid, n: NetId, diameter: i64) {
-    let radius = diameter / 2;
-    for &pid in &b.net(n).pad_ids {
-        let p = &b.pads[pid];
-        let r = p.bound_r_nm.saturating_add(radius);
-        let Some((x0, x1)) = g.span_x(p.x_nm.saturating_sub(r), p.x_nm.saturating_add(r)) else {
-            continue;
-        };
-        let Some((y0, y1)) = g.span_y(p.y_nm.saturating_sub(r), p.y_nm.saturating_add(r)) else {
-            continue;
-        };
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                let (a, c) = g.cell_to_nm(x, y);
-                if pad_to_point_dist(p, a, c) <= radius as f64 {
-                    let i = g.col_idx(x, y);
-                    g.via_block_bits[i / 64] |= 1u64 << (i % 64);
-                }
+fn mark_pad_vias(g: &mut RoutingGrid, p: &grid_core::PadIR, radius: i64) {
+    let r = p.bound_r_nm.saturating_add(radius);
+    let Some((x0, x1)) = g.span_x(p.x_nm.saturating_sub(r), p.x_nm.saturating_add(r)) else {
+        return;
+    };
+    let Some((y0, y1)) = g.span_y(p.y_nm.saturating_sub(r), p.y_nm.saturating_add(r)) else {
+        return;
+    };
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let (a, c) = g.cell_to_nm(x, y);
+            if pad_to_point_dist(p, a, c) <= radius as f64 {
+                let i = g.col_idx(x, y);
+                g.via_block_bits[i / 64] |= 1u64 << (i % 64);
             }
         }
     }
 }
 
-pub(super) fn exclude_smd_pad_vias(b: &BoardIR, g: &mut RoutingGrid, diameter: i64) {
+fn for_each_smd_pad_col(b: &BoardIR, g: &RoutingGrid, diameter: i64, mut f: impl FnMut(usize)) {
     let radius = (diameter / 2).min(50_000);
     for p in &b.pads {
         if p.is_through_hole || p.hx_nm.min(p.hy_nm) >= 1_000_000 {
@@ -89,12 +84,41 @@ pub(super) fn exclude_smd_pad_vias(b: &BoardIR, g: &mut RoutingGrid, diameter: i
             for x in x0..=x1 {
                 let (a, c) = g.cell_to_nm(x, y);
                 if pad_to_point_dist(p, a, c) <= radius as f64 {
-                    let i = g.col_idx(x, y);
-                    g.via_block_bits[i / 64] |= 1u64 << (i % 64);
+                    f(g.col_idx(x, y));
                 }
             }
         }
     }
+}
+
+// The retry grid belongs to one net, so its through-hole mask can include its own pads.
+pub(super) fn exclude_pad_vias(b: &BoardIR, g: &mut RoutingGrid, n: NetId, diameter: i64) {
+    let radius = diameter / 2;
+    for &pid in &b.net(n).pad_ids {
+        mark_pad_vias(g, &b.pads[pid], radius);
+    }
+}
+
+pub(crate) fn exclude_smd_pad_vias(b: &BoardIR, g: &mut RoutingGrid, diameter: i64) {
+    let mut cols = Vec::new();
+    for_each_smd_pad_col(b, g, diameter, |col| cols.push(col));
+    for i in cols {
+        g.via_block_bits[i / 64] |= 1u64 << (i % 64);
+    }
+}
+
+pub(crate) fn stamp_smd_pad_vias_dyn(
+    b: &BoardIR,
+    g: &RoutingGrid,
+    diameter: i64,
+    sc: &mut crate::types::AStarScratch,
+) {
+    let dgen = sc.dyn_gen;
+    for_each_smd_pad_col(b, g, diameter, |col| {
+        if col < sc.dyn_via_stamp.len() {
+            sc.dyn_via_stamp[col] = dgen;
+        }
+    });
 }
 
 #[test]

@@ -59,6 +59,7 @@ pub(super) fn finalize_route(mut args: FinalizeArgs<'_, '_>) -> RouteResult {
     let lm_groups = polish::build_lm_groups(args.constraints, &args.diff_pair_results);
 
     super::route_norm::normalize_routes(args.drc, fsc, fvc);
+    let strict_smd = !args.cfg.allow_via_in_pad && args.cfg.phase6.strict_smd_relocate;
     let _rescue_bridges = final_connectivity_rescue(
         args.board,
         args.grid,
@@ -67,6 +68,7 @@ pub(super) fn finalize_route(mut args: FinalizeArgs<'_, '_>) -> RouteResult {
         args.constraints,
         args.via_cost,
         args.main_scratch,
+        strict_smd,
     );
     let wo_out = super::metrics::run_window_opt(super::metrics::WindowOptArgs {
         board: args.board,

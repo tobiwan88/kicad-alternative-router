@@ -22,9 +22,72 @@ struct PourState {
     partition: NetPartition,
 }
 
+pub(crate) struct PourUpdates(Vec<(usize, PourState)>);
+
 pub(crate) struct PlaneGuard {
     mode: GuardMode,
     pours: Vec<PourState>,
+}
+
+fn capture_pour(
+    board: &BoardIR,
+    drc: &DrcEngine,
+    mode: GuardMode,
+    net: NetId,
+) -> (PourState, Option<contacts::ContactSnapshot>) {
+    let map = Islands::build(board, drc, net);
+    let snap =
+        (mode == GuardMode::ContactedCopper).then(|| contact_snapshot(board, &map, drc, net));
+    let (contacted_groups, clusters) = snap.as_ref().map_or((0, Vec::new()), |s| {
+        (s.contacted_groups, s.clusters.clone())
+    });
+    let state = PourState {
+        net,
+        islands: map.len(),
+        contacted_groups,
+        clusters,
+        partition: NetPartition::of_with_islands(board, drc, net, &map),
+        starved: map.starved_sites,
+    };
+    (state, snap)
+}
+
+fn check_pour(
+    board: &BoardIR,
+    drc: &DrcEngine,
+    mode: GuardMode,
+    before: &PourState,
+    after: &PourState,
+    snap: Option<&contacts::ContactSnapshot>,
+) -> Option<String> {
+    let name = &board.net(before.net).name;
+    if let Some(&(pi, pid)) = after.starved.difference(&before.starved).next() {
+        let p = &board.pads[pid];
+        return Some(format!(
+            "thermal {name} {}.{} zone={pi}",
+            p.reference, p.pad_num
+        ));
+    }
+    if !after.partition.preserves(&before.partition) {
+        return Some(format!("partition {name}"));
+    }
+    match mode {
+        GuardMode::AllFragments if after.islands > before.islands => Some(format!(
+            "islands {name} {}->{}",
+            before.islands, after.islands
+        )),
+        GuardMode::ContactedCopper => {
+            let snap = snap?;
+            if after.contacted_groups > before.contacted_groups {
+                return Some(format!(
+                    "contacted {name} {}->{}",
+                    before.contacted_groups, after.contacted_groups
+                ));
+            }
+            clusters_preserved(drc, before.net, name, &before.clusters, snap)
+        }
+        GuardMode::AllFragments => None,
+    }
 }
 
 impl PlaneGuard {
@@ -42,23 +105,7 @@ impl PlaneGuard {
             .collect();
         let pours = nets
             .into_iter()
-            .map(|net| {
-                let map = Islands::build(board, drc, net);
-                let (contacted_groups, clusters) = if mode == GuardMode::ContactedCopper {
-                    let snap = contact_snapshot(board, &map, drc, net);
-                    (snap.contacted_groups, snap.clusters)
-                } else {
-                    (0, Vec::new())
-                };
-                PourState {
-                    net,
-                    islands: map.len(),
-                    contacted_groups,
-                    clusters,
-                    partition: NetPartition::of_with_islands(board, drc, net, &map),
-                    starved: map.starved_sites,
-                }
-            })
+            .map(|net| capture_pour(board, drc, mode, net).0)
             .collect();
         Self { mode, pours }
     }
@@ -69,41 +116,37 @@ impl PlaneGuard {
 
     pub(crate) fn regression(&self, board: &BoardIR, drc: &DrcEngine) -> Option<String> {
         for before in &self.pours {
-            let map = Islands::build(board, drc, before.net);
-            let name = &board.net(before.net).name;
-            if let Some(&(pi, pid)) = map.starved_sites.difference(&before.starved).next() {
-                let p = &board.pads[pid];
-                return Some(format!(
-                    "thermal {name} {}.{} zone={pi}",
-                    p.reference, p.pad_num
-                ));
-            }
-            if !NetPartition::of_with_islands(board, drc, before.net, &map)
-                .preserves(&before.partition)
-            {
-                return Some(format!("partition {name}"));
-            }
-            match self.mode {
-                GuardMode::AllFragments if map.len() > before.islands => {
-                    return Some(format!("islands {name} {}->{}", before.islands, map.len()));
-                }
-                GuardMode::ContactedCopper => {
-                    let after = contact_snapshot(board, &map, drc, before.net);
-                    if after.contacted_groups > before.contacted_groups {
-                        return Some(format!(
-                            "contacted {name} {}->{}",
-                            before.contacted_groups, after.contacted_groups
-                        ));
-                    }
-                    if let Some(reason) =
-                        clusters_preserved(drc, before.net, name, &before.clusters, &after)
-                    {
-                        return Some(reason);
-                    }
-                }
-                GuardMode::AllFragments => {}
+            let (after, snap) = capture_pour(board, drc, self.mode, before.net);
+            if let Some(reason) = check_pour(board, drc, self.mode, before, &after, snap.as_ref()) {
+                return Some(reason);
             }
         }
         None
+    }
+
+    pub(crate) fn check_and_prepare(
+        &self,
+        board: &BoardIR,
+        drc: &DrcEngine,
+        affected: &BTreeSet<NetId>,
+    ) -> Result<PourUpdates, String> {
+        let mut updates = Vec::new();
+        for (idx, before) in self.pours.iter().enumerate() {
+            if !affected.contains(&before.net) {
+                continue;
+            }
+            let (after, snap) = capture_pour(board, drc, self.mode, before.net);
+            if let Some(reason) = check_pour(board, drc, self.mode, before, &after, snap.as_ref()) {
+                return Err(reason);
+            }
+            updates.push((idx, after));
+        }
+        Ok(PourUpdates(updates))
+    }
+
+    pub(crate) fn apply_updates(&mut self, updates: PourUpdates) {
+        for (idx, state) in updates.0 {
+            self.pours[idx] = state;
+        }
     }
 }

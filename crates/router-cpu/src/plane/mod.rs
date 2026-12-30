@@ -16,7 +16,7 @@ pub(crate) use reconnect_task::{make_task as make_pair_task, ordered_open_pairs}
 pub(crate) use relief::repair;
 mod minimum;
 pub(crate) mod trace;
-pub(crate) use guard::{GuardMode, PlaneGuard};
+pub(crate) use guard::{GuardMode, PlaneGuard, PourUpdates};
 pub(crate) use minimum::SpokeBudget;
 mod reserve;
 pub(crate) use reserve::reserve_thermal_exits;
@@ -30,6 +30,7 @@ mod tests;
 mod thermal;
 
 pub(crate) use islands::Islands;
+pub(crate) use raster_grid::raster_pitch;
 pub(crate) use stitch::stitch_orphan_islands;
 pub(crate) use thermal::{gap as thermal_gap_nm, spoke_rays};
 

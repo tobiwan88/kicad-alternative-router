@@ -63,6 +63,9 @@ pub struct Phase6Args {
     /// Transactional joint local escape repair for contested open-net endpoints.
     #[arg(long = "p6-escape-repair", conflicts_with = "off")]
     escape_repair: bool,
+    /// Hard-ban small-SMD via-in-pad during relocation, stitching, and rescue.
+    #[arg(long = "p6-strict-smd-relocate", conflicts_with = "off")]
+    strict_smd_relocate: bool,
     /// Attempt one previously blocked two-pad signal before ordinary commits.
     #[arg(long = "p6-early-net", conflicts_with = "off", require_equals = true)]
     early_net: Option<String>,
@@ -296,6 +299,7 @@ impl From<&Phase6Args> for Phase6Config {
             thermal_bridge: args.thermal_bridge,
             retry_unrouted: args.retry_unrouted,
             escape_repair: args.escape_repair,
+            strict_smd_relocate: args.strict_smd_relocate,
             early_net: args.early_net.clone(),
             thermal_dogbone: match args.thermal_dogbone {
                 Some(DogboneArg::Minimum) => ThermalDogbone::Minimum,

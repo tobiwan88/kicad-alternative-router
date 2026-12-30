@@ -9,6 +9,19 @@ fn fits(w: i64, h: i64, pitch: i64) -> Option<(usize, usize)> {
         .map(|len| (width, len))
 }
 
+pub(crate) fn raster_pitch(p: &grid_core::PlaneIR) -> i64 {
+    let (x, y, right, bottom) = p.bbox_nm;
+    let (Some(w), Some(h)) = (right.checked_sub(x), bottom.checked_sub(y)) else {
+        return 0;
+    };
+    let thickness = if p.min_thickness_nm > 0 {
+        p.min_thickness_nm
+    } else {
+        150_000
+    };
+    choose_grid(w, h, thickness).map_or(0, |g| g.0)
+}
+
 pub(super) fn choose_grid(w: i64, h: i64, thickness: i64) -> Option<(i64, usize, usize, usize)> {
     if w <= 0 || h <= 0 || thickness <= 0 {
         return None;

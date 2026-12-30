@@ -22,6 +22,7 @@ pub(crate) fn stitch_small_outer_pours(
     grid: &RoutingGrid,
     drc: &mut DrcEngine,
     constraints: &CompiledConstraints,
+    forbid_smd: bool,
 ) -> usize {
     let board_area = ((board.bbox_nm.2 - board.bbox_nm.0).max(1) as f64)
         * ((board.bbox_nm.3 - board.bbox_nm.1).max(1) as f64);
@@ -173,6 +174,11 @@ pub(crate) fn stitch_small_outer_pours(
                     top_layer: 0,
                     bottom_layer: board.num_layers().saturating_sub(1),
                 };
+                if forbid_smd
+                    && crate::post::is_via_in_smd_pad(board, via.x_nm, via.y_nm, via.diameter_nm)
+                {
+                    continue;
+                }
                 if drc.is_via_legal(&via, None) && !coincident_same_net_via(drc, &via) {
                     drc.add_via(via);
                     added += 1;

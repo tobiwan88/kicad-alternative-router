@@ -192,11 +192,11 @@ fn fallback_stitch_ignores_nearby_non_covering_blind_via() {
         let mut d = DrcEngine::new(&b);
         d.add_via(via_span(1, 3_500_000, 3_500_000, top, bottom));
         assert_eq!(
-            crate::post::stitch_small_outer_pours(&b, &grid, &mut d, &c),
+            crate::post::stitch_small_outer_pours(&b, &grid, &mut d, &c, false),
             1
         );
         assert_eq!(
-            crate::post::stitch_small_outer_pours(&b, &grid, &mut d, &c),
+            crate::post::stitch_small_outer_pours(&b, &grid, &mut d, &c, false),
             0
         );
     }

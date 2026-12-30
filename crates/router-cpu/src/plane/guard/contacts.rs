@@ -3,6 +3,7 @@ use drc_check::DrcEngine;
 use grid_core::{BoardIR, NetId};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Clone)]
 pub(super) struct ContactCluster {
     pub vias: Vec<usize>,
     pub segs: Vec<usize>,
