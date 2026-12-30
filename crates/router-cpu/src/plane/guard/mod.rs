@@ -45,7 +45,7 @@ impl PlaneGuard {
             .map(|net| {
                 let map = Islands::build(board, drc, net);
                 let (contacted_groups, clusters) = if mode == GuardMode::ContactedCopper {
-                    let snap = contact_snapshot(&map, drc, net);
+                    let snap = contact_snapshot(board, &map, drc, net);
                     (snap.contacted_groups, snap.clusters)
                 } else {
                     (0, Vec::new())
@@ -88,7 +88,7 @@ impl PlaneGuard {
                     return Some(format!("islands {name} {}->{}", before.islands, map.len()));
                 }
                 GuardMode::ContactedCopper => {
-                    let after = contact_snapshot(&map, drc, before.net);
+                    let after = contact_snapshot(board, &map, drc, before.net);
                     if after.contacted_groups > before.contacted_groups {
                         return Some(format!(
                             "contacted {name} {}->{}",

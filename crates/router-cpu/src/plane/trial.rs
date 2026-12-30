@@ -1,4 +1,4 @@
-use super::{support::copper_groups, Islands};
+use super::{copper::CopperGraph, Islands};
 use drc_check::DrcEngine;
 use grid_core::{BoardIR, SegmentIR, ViaIR};
 use serde::{Deserialize, Serialize};
@@ -41,7 +41,7 @@ pub(crate) fn snapshot(b: &BoardIR, d: &DrcEngine) -> Vec<Fragment> {
         .collect::<BTreeSet<_>>()
     {
         let map = Islands::build(b, d, n);
-        let mut groups = copper_groups(&map, d, n);
+        let mut groups = CopperGraph::build(b, &map, d, n).into_dsu();
         let mut parts: Vec<_> = map
             .parts
             .iter()

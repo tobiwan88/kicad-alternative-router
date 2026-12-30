@@ -127,7 +127,8 @@ fn pad_thermal_overrides_change_carve_and_rotate_spokes() {
         assert_eq!(s.width_nm, 400_000);
         assert_eq!((s.bx_nm - s.ax_nm).abs(), (s.by_nm - s.ay_nm).abs());
         assert!(grid_core::pad_to_point_dist(pad, s.ax_nm, s.ay_nm) <= 1.0);
-        assert!(grid_core::pad_to_point_dist(pad, s.bx_nm, s.by_nm) > 500_000.0);
+        let dist = grid_core::pad_to_point_dist(pad, s.bx_nm, s.by_nm);
+        assert!((dist - 500_000.0).abs() <= 2.0, "dist={dist}");
     }
 }
 

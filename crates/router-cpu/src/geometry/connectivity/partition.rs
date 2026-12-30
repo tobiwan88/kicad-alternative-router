@@ -205,9 +205,10 @@ fn exact_groups(
             }
         }
         for (vi, v) in vias.iter().enumerate() {
-            let lo = v.top_layer.min(nl.saturating_sub(1));
-            let hi = v.bottom_layer.min(nl.saturating_sub(1));
-            let shares = (lo..=hi).any(|l| (pad.layer_mask & (1u64 << l)) != 0);
+            let max_l = nl.saturating_sub(1);
+            let lo = v.top_layer.min(v.bottom_layer).min(max_l);
+            let hi = v.top_layer.max(v.bottom_layer).min(max_l);
+            let shares = nl > 0 && (lo..=hi).any(|l| (pad.layer_mask & (1u64 << l)) != 0);
             if shares && pad_via_gap_nm(pad, v) <= tol {
                 dsu.union(pi, off_via + vi);
             }

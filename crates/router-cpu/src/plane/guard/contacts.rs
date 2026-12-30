@@ -1,6 +1,6 @@
 use crate::{plane::Islands, types::Dsu};
 use drc_check::DrcEngine;
-use grid_core::NetId;
+use grid_core::{BoardIR, NetId};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct ContactCluster {
@@ -17,8 +17,13 @@ pub(super) struct ContactSnapshot {
     pub clusters: Vec<ContactCluster>,
 }
 
-pub(super) fn contact_snapshot(map: &Islands, drc: &DrcEngine, net: NetId) -> ContactSnapshot {
-    let mut groups: Dsu = super::super::support::copper_groups(map, drc, net);
+pub(super) fn contact_snapshot(
+    board: &BoardIR,
+    map: &Islands,
+    drc: &DrcEngine,
+    net: NetId,
+) -> ContactSnapshot {
+    let mut groups: Dsu = super::super::copper::CopperGraph::build(board, map, drc, net).into_dsu();
     let mut contacted = BTreeSet::new();
     let mut root_pads: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
     let mut root_vias: BTreeMap<usize, Vec<usize>> = BTreeMap::new();

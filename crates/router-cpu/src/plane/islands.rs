@@ -40,8 +40,8 @@ impl Islands {
                 continue;
             };
             let first_part = out.parts.len();
-            let first_contact = out.contacts.len();
             out.label(&mut r);
+            let part_range = first_part..out.parts.len();
             for (pi, &pid) in b.net(n).pad_ids.iter().enumerate() {
                 let pad = &b.pads[pid];
                 if pad.layer_mask & (1 << p.layer_idx) == 0
@@ -61,8 +61,15 @@ impl Islands {
                         record(plane_idx, pid, &site);
                         if site.starved() {
                             out.starved_sites.insert((plane_idx, pid));
-                        } else if out.parts.len() > first_part + 1 {
-                            support.record(out.contacts.len(), &site, (plane_idx, pid));
+                        } else {
+                            let start = out.contacts.len();
+                            support.record(
+                                start..start + site.spokes.len(),
+                                part_range.clone(),
+                                pi,
+                                &site,
+                                (plane_idx, pid),
+                            );
                         }
                         for (id, ray) in site.spokes {
                             out.contacts.push((pi, id));
@@ -71,7 +78,6 @@ impl Islands {
                     }
                 }
             }
-            support.finish_pour(&out.contacts[first_contact..]);
             for (l, other) in &out.pours {
                 if *l != p.layer_idx {
                     continue;
@@ -101,7 +107,7 @@ impl Islands {
             }
             out.pours.push((p.layer_idx, r));
         }
-        let isolated = support.isolated_sites(&out, d, n);
+        let isolated = support.isolated_sites(b, &out, d, n);
         out.starved_sites.extend(isolated);
         out
     }

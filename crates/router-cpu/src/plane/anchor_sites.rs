@@ -1,4 +1,4 @@
-use super::{support::copper_groups, Islands};
+use super::{copper::CopperGraph, Islands};
 use drc_check::DrcEngine;
 use grid_core::{BoardIR, NetId, ViaIR};
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,22 +59,21 @@ pub(super) fn isolated_sites(
             );
         }
     });
-    let mut groups = copper_groups(&map, d, n);
+    let mut graph = CopperGraph::build(b, &map, d, n);
+    let pad_ids = &b.net(n).pad_ids;
     let mut sites = Vec::new();
     for (key, ids) in spokes {
         if !map.starved_sites.contains(&key) {
             continue;
         }
         let (_, pid) = key;
-        let anchored: BTreeSet<_> = map
-            .contacts
-            .iter()
-            .filter(|(i, _)| b.net(n).pad_ids[*i] != pid)
-            .map(|&(_, id)| groups.find(id))
-            .collect();
+        let Some(pad_i) = pad_ids.iter().position(|&id| id == pid) else {
+            continue;
+        };
+        let anchored: BTreeSet<_> = graph.roots_with_other_pad(pad_i).collect();
         let orphan: BTreeSet<_> = ids
             .into_iter()
-            .map(|id| groups.find(id))
+            .map(|id| graph.island_root(id))
             .filter(|root| !anchored.contains(root))
             .collect();
         if orphan.is_empty() || anchored.is_empty() {
@@ -87,5 +86,5 @@ pub(super) fn isolated_sites(
             orphan,
         });
     }
-    (map, groups, sites)
+    (map, graph.into_dsu(), sites)
 }
