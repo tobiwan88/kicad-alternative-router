@@ -367,7 +367,7 @@ fn main_grid_fallback_enforces_smd_policy_and_rolls_back() {
             main: Some((&grid, &taps)),
         };
         let mut tx = DrcTxn::begin(&mut d);
-        let res = route_pair_step(&ctx, &mut tx, &step).0;
+        let res = route_pair_step(&ctx, &mut tx, &step, &mut None).0;
         if !allow_vip {
             let err = res.expect_err("forbid_smd must reject via on pad 2");
             assert!(err.contains("+main:t_val:pad_overlap"), "{err}");

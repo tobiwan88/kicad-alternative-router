@@ -1,17 +1,15 @@
 use super::escape_diag::roi_err_tag;
-use super::escape_tx::add_validated;
+use super::escape_tx::commit_step;
 use super::mask::AvoidZone;
 use super::route::{search_local_roi_fast, search_main_grid, LocalRouteCtx};
 use crate::{
-    geometry::connectivity::{ContactMode, NetPartition},
+    geometry::connectivity::NetPartition,
     plane::{make_pair_task, PlaneGuard},
-    types::{RouteTask, TaskGoal},
+    types::{AStarScratch, RouteTask, TaskGoal},
 };
 use drc_check::{edit::DrcTxn, DrcEngine};
-use grid_core::{NetId, SegmentIR, ViaIR};
+use grid_core::NetId;
 
-const PITCHES: [i64; 4] = [75_000, 50_000, 100_000, 125_000];
-const REV_PITCHES: [i64; 2] = [75_000, 50_000];
 const CAP_VISITED: usize = 200_000;
 
 pub(super) struct Step<'a> {
@@ -32,20 +30,18 @@ pub(super) fn try_direct_pair(
     let (n, w, src, dst, dist) = target;
     let task = make_pair_task(ctx.board, n, w, (src, dst, dist));
     let (mut closed, mut reason) = (0usize, "grid_limit".to_string());
-    for pitch in [75_000, 50_000, 100_000] {
+    let (mut next_pitch, mut tried_100k) = (Some(75_000i64), false);
+    while let Some(pitch) = next_pitch.take() {
         match search_local_roi_fast(ctx, d, &task, dst, pitch, !ctx.cfg.allow_via_in_pad, &[]) {
-            Ok((segs, vias)) => {
+            Ok(out) => {
                 let pg = guard.get_or_insert_with(|| {
                     PlaneGuard::capture_with(ctx.board, d, ctx.cfg.phase6.plane_guard_mode())
                 });
                 let mut tx = DrcTxn::begin(d);
-                if let Err(e) = add_validated(ctx, &mut tx, n, segs, vias) {
-                    return (None, closed, format!("val:{e}"));
-                }
-                let after = NetPartition::of(ctx.board, tx.query(), n, ContactMode::Exact);
-                if !after.preserves(before) || after.len() >= before.len() {
-                    return (None, closed, "part".into());
-                }
+                let after = match commit_step(ctx, &mut tx, n, out, before, "d") {
+                    Ok(a) => a,
+                    Err(e) => return (None, closed, e.trim_start_matches("d_").into()),
+                };
                 if let Some(r) = pg.regression(ctx.board, tx.query()) {
                     return (None, closed, format!("plane:{r}"));
                 }
@@ -53,85 +49,102 @@ pub(super) fn try_direct_pair(
                 *guard = None;
                 return (Some(after), 0, String::new());
             }
-            Err(("grid_limit", _)) => reason = "grid_limit".into(),
+            Err(("grid_limit", _)) if pitch == 75_000 => {
+                (reason, tried_100k, next_pitch) = ("grid_limit".into(), true, Some(100_000));
+            }
+            Err(("grid_limit", _)) => {}
             Err((tag, v)) if tag == "bounds" || tag == "no_ports" => {
-                closed = v;
-                reason = tag.into();
-                break;
+                (closed, reason) = (v, tag.into());
             }
             Err((_, v)) => {
-                closed = closed.max(v);
-                reason = format!("search({v})");
+                (closed, reason) = (closed.max(v), format!("search({v})"));
+                if pitch == 75_000 && !tried_100k {
+                    next_pitch = Some(50_000);
+                }
             }
         }
     }
     (None, closed, reason)
 }
 
-fn commit_step(
-    ctx: &LocalRouteCtx<'_>,
-    tx: &mut DrcTxn<'_, '_>,
-    net_id: NetId,
-    out: (Vec<SegmentIR>, Vec<ViaIR>),
-    before: &NetPartition,
-    prefix: &str,
-) -> Result<NetPartition, String> {
-    let sp = tx.savepoint();
-    if let Err(e) = add_validated(ctx, tx, net_id, out.0, out.1) {
-        tx.rollback_to(sp);
-        return Err(format!("{prefix}_val:{e}"));
-    }
-    let after = NetPartition::of(ctx.board, tx.query(), net_id, ContactMode::Exact);
-    if after.preserves(before) && after.len() < before.len() {
-        return Ok(after);
-    }
-    tx.rollback_to(sp);
-    Err(format!("{prefix}_part"))
-}
-
-fn try_pitches(
+fn try_pitch_once(
     ctx: &LocalRouteCtx<'_>,
     tx: &mut DrcTxn<'_, '_>,
     s: &Step<'_>,
-    pitches: &[i64],
+    pitch: i64,
+) -> Result<NetPartition, (&'static str, String, usize)> {
+    let mask = !ctx.cfg.allow_via_in_pad;
+    let out = search_local_roi_fast(ctx, tx.query(), s.task, s.dst, pitch, mask, s.avoid)
+        .map_err(|(tag, v)| (tag, roi_err_tag(s.prefix, tag), v))?;
+    commit_step(ctx, tx, s.task.net_id, out, s.before, s.prefix).map_err(|e| ("commit", e, 0))
+}
+
+fn try_adaptive_roi(
+    ctx: &LocalRouteCtx<'_>,
+    tx: &mut DrcTxn<'_, '_>,
+    s: &Step<'_>,
+    allow_coarse: bool,
 ) -> (Result<NetPartition, String>, usize) {
-    let (mut err, mut max_v, mask) = (String::new(), 0usize, !ctx.cfg.allow_via_in_pad);
-    for &p in pitches {
-        let out = match search_local_roi_fast(ctx, tx.query(), s.task, s.dst, p, mask, s.avoid) {
-            Ok(out) => out,
-            Err((tag, v)) => {
-                max_v = max_v.max(v);
-                err = roi_err_tag(s.prefix, tag);
-                continue;
+    match try_pitch_once(ctx, tx, s, 75_000) {
+        Ok(a) => (Ok(a), 0),
+        Err(("grid_limit", mut err, _)) if allow_coarse => {
+            for p in [100_000, 125_000] {
+                match try_pitch_once(ctx, tx, s, p) {
+                    Ok(a) => return (Ok(a), 0),
+                    Err(("grid_limit", e, _)) => err = e,
+                    Err((_, e, v)) => return (Err(e), v),
+                }
             }
-        };
-        match commit_step(ctx, tx, s.task.net_id, out, s.before, s.prefix) {
-            Ok(after) => return (Ok(after), max_v),
-            Err(e) => err = e,
+            (Err(err), 0)
         }
+        Err(("grid_limit", err, _)) => (Err(err), 0),
+        Err((_, err, v)) => match try_pitch_once(ctx, tx, s, 50_000) {
+            Ok(a) => (Ok(a), v),
+            Err(("grid_limit", _, _)) => (Err(err), v),
+            Err((_, e2, v2)) => (Err(e2), v.max(v2)),
+        },
     }
-    (Err(err), max_v)
 }
 
 fn try_main_grid(
     ctx: &LocalRouteCtx<'_>,
     tx: &mut DrcTxn<'_, '_>,
-    task: &RouteTask,
-    before: &NetPartition,
+    s: &Step<'_>,
     fast: bool,
-    prefix: &str,
-) -> Result<NetPartition, String> {
-    let out = search_main_grid(ctx, tx.query(), task, fast)
-        .map_err(|(tag, _)| roi_err_tag(prefix, tag))?;
-    commit_step(ctx, tx, task.net_id, out, before, prefix)
+    main_sc: &mut Option<AStarScratch>,
+) -> (Result<NetPartition, String>, usize) {
+    let out = match search_main_grid(ctx, tx.query(), s.task, fast, main_sc) {
+        Ok(out) => out,
+        Err((tag, v)) => return (Err(roi_err_tag(s.prefix, tag)), v),
+    };
+    (
+        commit_step(ctx, tx, s.task.net_id, out, s.before, s.prefix),
+        0,
+    )
+}
+
+fn try_main_escalate(
+    ctx: &LocalRouteCtx<'_>,
+    tx: &mut DrcTxn<'_, '_>,
+    s: &Step<'_>,
+    main_sc: &mut Option<AStarScratch>,
+) -> (Result<NetPartition, String>, usize) {
+    let (r, mut mv) = try_main_grid(ctx, tx, s, true, main_sc);
+    if r.is_ok() || s.prefix != "r" || mv < CAP_VISITED {
+        return (r, mv);
+    }
+    let (rf, vf) = try_main_grid(ctx, tx, s, false, main_sc);
+    mv = mv.max(vf);
+    (rf, mv)
 }
 
 pub(super) fn route_pair_step(
     ctx: &LocalRouteCtx<'_>,
     tx: &mut DrcTxn<'_, '_>,
     s: &Step<'_>,
+    main_sc: &mut Option<AStarScratch>,
 ) -> (Result<NetPartition, String>, usize) {
-    let (res, mut max_v) = try_pitches(ctx, tx, s, &PITCHES);
+    let (res, mut max_v) = try_adaptive_roi(ctx, tx, s, true);
     if res.is_ok() {
         return (res, max_v);
     }
@@ -140,14 +153,14 @@ pub(super) fn route_pair_step(
         goal: TaskGoal::Pad(s.task.src_pad_id),
         ..s.task.clone()
     };
+    let rs = Step {
+        task: &rev,
+        dst: s.task.src_pad_id,
+        ..*s
+    };
     let mut final_res = res;
     if max_v >= CAP_VISITED {
-        let rs = Step {
-            task: &rev,
-            dst: s.task.src_pad_id,
-            ..*s
-        };
-        let (r2, rv) = try_pitches(ctx, tx, &rs, &REV_PITCHES);
+        let (r2, rv) = try_adaptive_roi(ctx, tx, &rs, false);
         max_v = max_v.max(rv);
         if r2.is_ok() {
             return (r2, max_v);
@@ -155,16 +168,19 @@ pub(super) fn route_pair_step(
         final_res = r2;
     }
     if s.avoid.is_empty() && ctx.main.is_some() {
-        let fast = s.prefix == "t";
-        let mut m_err = match try_main_grid(ctx, tx, s.task, s.before, fast, s.prefix) {
-            Ok(a) => return (Ok(a), max_v),
-            Err(e) => e,
-        };
-        if !fast {
-            match try_main_grid(ctx, tx, &rev, s.before, false, s.prefix) {
-                Ok(a) => return (Ok(a), max_v),
-                Err(e) => m_err = e,
+        let (m1, v1) = try_main_escalate(ctx, tx, s, main_sc);
+        max_v = max_v.max(v1);
+        if m1.is_ok() {
+            return (m1, max_v);
+        }
+        let mut m_err = m1.err().unwrap_or_default();
+        if s.prefix == "r" {
+            let (m2, v2) = try_main_escalate(ctx, tx, &rs, main_sc);
+            max_v = max_v.max(v2);
+            if m2.is_ok() {
+                return (m2, max_v);
             }
+            m_err = m2.err().unwrap_or(m_err);
         }
         if let Err(prev) = final_res {
             final_res = Err(format!("{prev}+main:{m_err}"));

@@ -6,6 +6,8 @@ pub(crate) mod escape_repair;
 mod escape_repair_tests;
 #[cfg(test)]
 mod escape_repair_v2_tests;
+#[cfg(test)]
+mod escape_repair_v3_tests;
 mod escape_step;
 mod escape_tx;
 mod mask;

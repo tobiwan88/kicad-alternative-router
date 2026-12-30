@@ -10,13 +10,14 @@ use crate::{
         add_unique_vias, is_through_via_def, validate_candidate_copper, CandidatePolicy,
         PadViaPolicy,
     },
+    types::AStarScratch,
     window_opt::connected_mutable_branch_capped,
 };
 use drc_check::{edit::DrcTxn, DrcEngine};
 use grid_core::{NetId, SegmentIR, ViaIR};
 use std::collections::HashMap;
 
-const MAX_RECONNECT_STEPS: usize = 4;
+const MAX_RECONNECT_STEPS: usize = 6;
 const ESCAPE_MAX_SEGS: usize = 64;
 const ESCAPE_MAX_VIAS: usize = 16;
 
@@ -66,6 +67,27 @@ pub(super) fn add_validated(
     Ok(())
 }
 
+pub(super) fn commit_step(
+    ctx: &LocalRouteCtx<'_>,
+    tx: &mut DrcTxn<'_, '_>,
+    net_id: NetId,
+    out: (Vec<SegmentIR>, Vec<ViaIR>),
+    before: &NetPartition,
+    prefix: &str,
+) -> Result<NetPartition, String> {
+    let sp = tx.savepoint();
+    if let Err(e) = add_validated(ctx, tx, net_id, out.0, out.1) {
+        tx.rollback_to(sp);
+        return Err(format!("{prefix}_val:{e}"));
+    }
+    let after = NetPartition::of(ctx.board, tx.query(), net_id, ContactMode::Exact);
+    if after.preserves(before) && after.len() < before.len() {
+        return Ok(after);
+    }
+    tx.rollback_to(sp);
+    Err(format!("{prefix}_part"))
+}
+
 pub(super) fn collect_evicted(
     ctx: &LocalRouteCtx<'_>,
     d: &DrcEngine,
@@ -102,6 +124,7 @@ pub(super) fn reconnect_evicted(
     ev: &EvictedNet,
     anchor_xy: (i64, i64),
     avoid: &[AvoidZone],
+    main_sc: &mut Option<AStarScratch>,
 ) -> Result<(), (String, Option<(usize, usize)>)> {
     let b = ctx.board;
     let mut tg = HashMap::new();
@@ -141,7 +164,7 @@ pub(super) fn reconnect_evicted(
             avoid,
             prefix: "r",
         };
-        if let Err(e) = route_pair_step(ctx, tx, &step).0 {
+        if let Err(e) = route_pair_step(ctx, tx, &step, main_sc).0 {
             return Err((e, Some((src, dst))));
         }
     }

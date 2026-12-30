@@ -59,17 +59,12 @@ pub(super) fn roi_err_tag(prefix: &str, tag: &str) -> String {
     format!("{prefix}_{kind}")
 }
 
-pub(super) fn avoid_zones_for_pads(b: &BoardIR, pad_ids: &[usize]) -> Vec<AvoidZone> {
+pub(super) fn avoid_zones_for_pads(pad_ids: &[usize]) -> Vec<AvoidZone> {
     pad_ids
         .iter()
-        .map(|&pid| {
-            let p = &b.pads[pid];
-            AvoidZone {
-                x_nm: p.x_nm,
-                y_nm: p.y_nm,
-                radius_nm: (p.bound_r_nm + 450_000).clamp(550_000, 1_100_000),
-                layer_mask: p.layer_mask,
-            }
+        .map(|&pad_id| AvoidZone {
+            pad_id,
+            radius_nm: 450_000,
         })
         .collect()
 }

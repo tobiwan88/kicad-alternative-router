@@ -6,7 +6,7 @@ use super::route::LocalRouteCtx;
 use crate::{
     geometry::connectivity::{ContactMode, NetPartition},
     plane::{make_pair_task, PlaneGuard},
-    types::RouteTask,
+    types::{AStarScratch, RouteTask},
 };
 use drc_check::{edit::DrcTxn, DrcEngine};
 use std::collections::BTreeMap;
@@ -28,6 +28,7 @@ fn try_joint_trial(
     tx: &mut DrcTxn<'_, '_>,
     s: &TrialSpec<'_>,
     t_max_v: &mut usize,
+    main_sc: &mut Option<AStarScratch>,
 ) -> Result<(NetPartition, &'static str), String> {
     let b = ctx.board;
     let anchor_xy = (b.pads[s.anchor_pad].x_nm, b.pads[s.anchor_pad].y_nm);
@@ -39,13 +40,13 @@ fn try_joint_trial(
         avoid: &[],
         prefix: "t",
     };
-    let (t_res, tv) = route_pair_step(ctx, tx, &base_step);
+    let (t_res, tv) = route_pair_step(ctx, tx, &base_step, main_sc);
     *t_max_v = (*t_max_v).max(tv);
     let after = t_res?;
     let r1 = s
         .evicted
         .iter()
-        .find_map(|ev| reconnect_evicted(ctx, tx, ev, anchor_xy, &[]).err());
+        .find_map(|ev| reconnect_evicted(ctx, tx, ev, anchor_xy, &[], main_sc).err());
     let (mut last_err, fail_pads) = match r1 {
         None => match s.pg.regression(b, tx.query()) {
             None => return Ok((after, "connected")),
@@ -55,15 +56,15 @@ fn try_joint_trial(
     };
     if let Some((b_src, b_dst)) = fail_pads {
         tx.rollback_to(sp_ev);
-        let avoid_b = avoid_zones_for_pads(b, &[b_src, b_dst]);
+        let avoid_b = avoid_zones_for_pads(&[b_src, b_dst]);
         let st = Step {
             avoid: &avoid_b,
             ..base_step
         };
-        if let Ok(a) = route_pair_step(ctx, tx, &st).0 {
+        if let Ok(a) = route_pair_step(ctx, tx, &st, main_sc).0 {
             if s.evicted
                 .iter()
-                .all(|ev| reconnect_evicted(ctx, tx, ev, anchor_xy, &[]).is_ok())
+                .all(|ev| reconnect_evicted(ctx, tx, ev, anchor_xy, &[], main_sc).is_ok())
             {
                 match s.pg.regression(b, tx.query()) {
                     None => return Ok((a, "avoid_b connected")),
@@ -78,12 +79,12 @@ fn try_joint_trial(
     } else {
         std::slice::from_ref(&s.anchor_pad)
     };
-    let avoid_t = avoid_zones_for_pads(b, t_pads);
+    let avoid_t = avoid_zones_for_pads(t_pads);
     if s.evicted
         .iter()
-        .all(|ev| reconnect_evicted(ctx, tx, ev, anchor_xy, &avoid_t).is_ok())
+        .all(|ev| reconnect_evicted(ctx, tx, ev, anchor_xy, &avoid_t, main_sc).is_ok())
     {
-        if let Ok(a) = route_pair_step(ctx, tx, &base_step).0 {
+        if let Ok(a) = route_pair_step(ctx, tx, &base_step, main_sc).0 {
             match s.pg.regression(b, tx.query()) {
                 None => return Ok((a, "swap_order connected")),
                 Some(r) => last_err = format!("plane:{r}"),
@@ -103,6 +104,7 @@ pub(crate) fn run_escape_repair(
     let mut prot = crate::window_opt::protected_nets(ctx.constraints);
     prot.extend(crate::window_opt::inferred_sensitive(b));
     let (mut recovered, mut guard, mut total_trials) = (Vec::new(), None, 0usize);
+    let mut main_sc: Option<AStarScratch> = None;
     let targets = collect_targets(b, ctx.constraints, d);
     let per_target = if targets.len() <= 8 { 6 } else { 4 };
     for (_, dist, n, w, pa, pb) in targets {
@@ -173,7 +175,7 @@ pub(crate) fn run_escape_repair(
                 evicted: &evicted,
                 pg,
             };
-            match try_joint_trial(ctx, &mut tx, &spec, &mut diag.t_max_v) {
+            match try_joint_trial(ctx, &mut tx, &spec, &mut diag.t_max_v, &mut main_sc) {
                 Ok((after, tag)) => {
                     let names: Vec<_> = evicted
                         .iter()

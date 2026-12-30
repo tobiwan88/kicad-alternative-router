@@ -183,23 +183,37 @@ pub(crate) fn search_main_grid(
     d: &mut DrcEngine,
     t: &RouteTask,
     fast: bool,
+    scratch_slot: &mut Option<AStarScratch>,
 ) -> LocalRouteOut {
     let Some((grid, taps)) = ctx.main else {
         return Err(("no_main", 0));
     };
-    let mut scratch = AStarScratch::new(grid.total_cells(), grid.width * grid.height);
+    let (total, plane) = (grid.total_cells(), grid.width * grid.height);
+    if scratch_slot
+        .as_ref()
+        .is_none_or(|s| s.closed_gen.len() != total || s.dyn_via_stamp.len() != plane)
+    {
+        *scratch_slot = Some(AStarScratch::new(total, plane));
+    }
+    let Some(scratch) = scratch_slot.as_mut() else {
+        return Err(("no_main", 0));
+    };
+    scratch.steiner_goal_pads.clear();
+    scratch.steiner_goals.clear();
+    scratch.dead_access.clear();
     let stamps = ctx.cfg.phase6.stamps();
     scratch.exact_stamps = stamps.radii;
     scratch.strict_boundary = stamps.boundary;
     scratch.release_start = stamps.start;
     let pen = crate::search::smd_pen_for_round(ctx.cfg.allow_via_in_pad, 8);
+    let prev_gen = scratch.gen;
     let route = super::super::repair::route_attempt(
         ctx.board,
         grid,
         d,
         t,
         taps,
-        &mut scratch,
+        scratch,
         ctx.constraints,
         ctx.cfg,
         ctx.via_cost,
@@ -214,11 +228,15 @@ pub(crate) fn search_main_grid(
     );
     let Some((segments, vias, _)) = route else {
         let g = scratch.gen;
-        let visited = scratch
-            .closed_gen
-            .iter()
-            .filter(|&&v| v != 0 && v == g)
-            .count();
+        let visited = if g == prev_gen {
+            0
+        } else {
+            scratch
+                .closed_gen
+                .iter()
+                .filter(|&&v| v != 0 && v == g)
+                .count()
+        };
         return Err(("search_or_drc", visited));
     };
     Ok((segments, vias))
