@@ -1,5 +1,6 @@
 mod arrays;
 mod assign;
+mod perimeter;
 mod row_jogs;
 mod splice;
 mod thermal_cost;

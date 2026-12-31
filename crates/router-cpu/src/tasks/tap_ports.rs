@@ -2,6 +2,10 @@ use crate::types::TapPort;
 use drc_check::DrcEngine;
 use grid_core::{BoardIR, PadIR, RoutingGrid, SegmentIR};
 
+pub(crate) fn primary_tap_reach_nm(pad: &PadIR, pitch_nm: i64) -> i64 {
+    (pad.bound_r_nm + pitch_nm * 2).max(pitch_nm * 3)
+}
+
 pub(crate) fn build_pad_tap_ports(
     board: &BoardIR,
     grid: &RoutingGrid,
@@ -17,7 +21,7 @@ pub(crate) fn build_pad_tap_ports(
     } else {
         board.rules.default_track_width_nm
     };
-    let reach = (pad.bound_r_nm + grid.pitch_nm * 2).max(grid.pitch_nm * 3);
+    let reach = primary_tap_reach_nm(pad, grid.pitch_nm);
     let max_escape_reach = (pad.bound_r_nm + 1_100_000).max(reach);
     let hi_x = pad.x_nm + max_escape_reach;
     let hi_y = pad.y_nm + max_escape_reach;
@@ -124,7 +128,10 @@ pub(crate) fn build_pad_tap_ports(
         let (cx, cy) = grid.nm_to_cell_clamped(pad.x_nm, pad.y_nm);
         for l in 0..grid.layers {
             if (pad.layer_mask & (1u64 << l)) != 0 {
-                cands.push(TapPort::plain(cx, cy, l, 0));
+                cands.push(TapPort {
+                    clamped_fallback: true,
+                    ..TapPort::plain(cx, cy, l, 0)
+                });
             }
         }
     }

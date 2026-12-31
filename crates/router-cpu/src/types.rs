@@ -14,6 +14,7 @@ pub(crate) struct TapPort {
     pub(crate) layer: usize,
     pub(crate) tap_dist_nm: i64,
     pub(crate) access: Option<Arc<AccessPort>>,
+    pub(crate) clamped_fallback: bool,
 }
 
 impl TapPort {
@@ -24,6 +25,7 @@ impl TapPort {
             layer,
             tap_dist_nm,
             access: None,
+            clamped_fallback: false,
         }
     }
 }

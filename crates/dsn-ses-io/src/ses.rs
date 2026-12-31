@@ -44,7 +44,7 @@ fn nm_to_dsn_y(y_nm: i64, nm_per_unit: f64) -> i64 {
 
 /// Writes a Specctra `.ses` session file compatible with KiCad 10's `ImportSpecctraSES`.
 pub fn write_ses(
-    dsn: &DsnDesign,
+    _dsn: &DsnDesign,
     design_name: &str,
     via_defs: &[SesViaDef],
     routes: &[SesNetRoute],
@@ -55,39 +55,11 @@ pub fn write_ses(
 
     out.push_str(&format!("(session {}\n", quote_atom(design_name)));
     out.push_str(&format!("  (base_design {})\n", quote_atom(design_name)));
-    out.push_str("  (placement\n");
-    out.push_str(&format!("    (resolution {res_unit} {res_mult})\n"));
-
-    // Group placements by component image name
-    let mut by_comp: Vec<(&str, Vec<_>)> = Vec::new();
-    for pl in &dsn.placements {
-        if let Some(entry) = by_comp
-            .iter_mut()
-            .find(|(k, _)| *k == pl.component.as_str())
-        {
-            entry.1.push(pl);
-        } else {
-            by_comp.push((pl.component.as_str(), vec![pl]));
-        }
-    }
-    for (comp, places) in by_comp {
-        out.push_str(&format!("    (component {}\n", quote_atom(comp)));
-        for pl in places {
-            let side = if pl.front { "front" } else { "back" };
-            let px = nm_to_dsn_x(pl.x_nm, nm_per_unit);
-            let py = nm_to_dsn_y(pl.y_nm, nm_per_unit);
-            out.push_str(&format!(
-                "      (place {} {} {} {} {})\n",
-                quote_atom(&pl.reference),
-                px,
-                py,
-                side,
-                format_deg(pl.rotation_deg)
-            ));
-        }
-        out.push_str("    )\n");
-    }
-    out.push_str("  )\n");
+    // Routing never moves footprints. KiCad's DSN aliases for duplicate references
+    // (e.g. REF**_1) cannot be resolved on the original PCB.
+    out.push_str(&format!(
+        "  (placement (resolution {res_unit} {res_mult}))\n"
+    ));
     out.push_str("  (was_is\n  )\n");
     out.push_str("  (routes\n");
     out.push_str(&format!("    (resolution {res_unit} {res_mult})\n"));
@@ -156,11 +128,33 @@ pub fn write_ses(
     out
 }
 
-fn format_deg(deg: f64) -> String {
-    let r = deg.round();
-    if (deg - r).abs() < 1e-4 {
-        format!("{}", r as i64)
-    } else {
-        format!("{deg:.4}")
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parse_dsn;
+
+    #[test]
+    fn routing_session_leaves_original_placements_untouched() {
+        let dsn = parse_dsn(
+            "(pcb board (placement
+                (component Logo (place REF** 100 -200 front 0) (place REF**_1 110 -220 back 90))
+                (component Chip (place U1 150 -300 front 45))))",
+        )
+        .unwrap();
+        assert_eq!(dsn.placements.len(), 3);
+        let route = SesNetRoute {
+            net_name: "SIG".into(),
+            wires: vec![SesWire {
+                layer: "F.Cu".into(),
+                width_nm: 150_000,
+                points_nm: vec![(100_000, 200_000), (150_000, 300_000)],
+            }],
+            vias: vec![],
+        };
+        let ses = write_ses(&dsn, "board", &[], &[route]);
+        assert!(ses.contains("(placement (resolution um 10))"));
+        assert!(!ses.contains("(place "));
+        assert!(ses.contains("(net SIG"));
+        assert!(ses.contains("(path F.Cu 1500 1000 -2000 1500 -3000)"));
     }
 }

@@ -139,6 +139,7 @@ fn access_port(segs: Vec<SegmentIR>, v: ViaIR) -> TapPort {
         gy: 8,
         layer: 1,
         tap_dist_nm: MM,
+        clamped_fallback: false,
         access: Some(Arc::new(crate::escape::AccessPort {
             geom: Arc::new(crate::escape::AccessGeom {
                 pad_id: 0,
