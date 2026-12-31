@@ -335,3 +335,130 @@ fn foreign_planes_on_every_inner_layer_still_leave_departures() {
     let (ports, _) = lane_ports(&b, 1, false);
     assert!(ports[..63].iter().all(|p| [3, 5].contains(&p[0].layer)));
 }
+
+fn with_far_mates(mut pads: Vec<PadIR>) -> Vec<PadIR> {
+    let n = pads.len();
+    for i in 0..n {
+        let net = pads[i].net_id;
+        let mut far = pad(
+            net,
+            25_000_000,
+            3_000_000 + i as i64 * 600_000,
+            (150_000, 150_000),
+            0.0,
+        );
+        far.reference = String::new();
+        pads.push(far);
+    }
+    pads
+}
+
+#[test]
+fn perimeter_gate_skips_clear_4sided_runs_stranded_4sided_and_keeps_2sided() {
+    let cfg = Phase6Config {
+        access: AccessMode::Assigned,
+        ..Phase6Config::off()
+    };
+
+    // 1. Clear 4-sided QFN (0.8 mm pitch, 150 um grid): all pins have near plain taps.
+    let mut clear_pads = Vec::new();
+    let span = 7 * 800_000i64;
+    for side in 0..4i64 {
+        for i in 0..6i64 {
+            let along = ORIGIN_NM + (i + 1) * 800_000;
+            let across = ORIGIN_NM + if side < 2 { 0 } else { span };
+            let net = clear_pads.len() as NetId + 1;
+            clear_pads.push(if side % 2 == 0 {
+                pad(net, along, across, (125_000, 350_000), 0.0)
+            } else {
+                pad(net, across, along, (125_000, 350_000), 90.0)
+            });
+        }
+    }
+    let b_clear = board(4, (450_000, 200_000), with_far_mates(clear_pads));
+    assert_eq!(
+        only_array(&b_clear, ArrayKind::Perimeter).populated_sides(),
+        4
+    );
+    let g_clear = RoutingGrid::build(&b_clear, 150_000);
+    let mut p_clear =
+        crate::tasks::build_tap_ports(&b_clear, &g_clear, &mut DrcEngine::new(&b_clear));
+    let s_clear = augment(
+        &b_clear,
+        &g_clear,
+        &CompiledConstraints::empty(&b_clear),
+        &cfg,
+        &mut p_clear,
+    );
+    assert_eq!(s_clear.arrays, 0);
+    assert_eq!(s_clear.access_pads, 0);
+
+    // 2. Stranded 4-sided QFN (0.4 mm pitch, 0.2/0.2 mm rules => 0 mm slit): must augment.
+    let mut stranded_pads = Vec::new();
+    let s_span = 2 * 850_000i64 + 7 * 400_000i64;
+    for side in 0..4i64 {
+        for i in 0..8i64 {
+            let along = ORIGIN_NM + 850_000 + i * 400_000;
+            let across = ORIGIN_NM + if side < 2 { 0 } else { s_span };
+            let net = stranded_pads.len() as NetId + 1;
+            stranded_pads.push(if side % 2 == 0 {
+                pad(net, along, across, (100_000, 400_000), 0.0)
+            } else {
+                pad(net, across, along, (100_000, 400_000), 90.0)
+            });
+        }
+    }
+    let mut b_str = board(4, (600_000, 300_000), with_far_mates(stranded_pads));
+    b_str.rules.min_track_width_nm = 200_000;
+    b_str.rules.default_track_width_nm = 200_000;
+    b_str.rules.min_clearance_nm = 200_000;
+    for nc in &mut b_str.netclasses {
+        nc.width_nm = 200_000;
+        nc.clearance_nm = 200_000;
+    }
+    for n in &mut b_str.nets {
+        n.width_nm = 200_000;
+        n.clearance_nm = 200_000;
+    }
+    let g_str = RoutingGrid::build(&b_str, 175_000);
+    let mut p_str = crate::tasks::build_tap_ports(&b_str, &g_str, &mut DrcEngine::new(&b_str));
+    let s_str = augment(
+        &b_str,
+        &g_str,
+        &CompiledConstraints::empty(&b_str),
+        &cfg,
+        &mut p_str,
+    );
+    assert_eq!(s_str.arrays, 1);
+    assert!(s_str.access_pads > 0);
+
+    // 3. 2-sided SOIC (populated_sides() == 2) stays enabled even with clear plain taps.
+    let mut soic = Vec::new();
+    for j in 0..8i64 {
+        for x in [ORIGIN_NM, ORIGIN_NM + 4_000_000] {
+            let net = soic.len() as NetId + 1;
+            soic.push(pad(
+                net,
+                x,
+                ORIGIN_NM + j * 650_000,
+                (740_000, 200_000),
+                0.0,
+            ));
+        }
+    }
+    let b_soic = board(4, (450_000, 200_000), with_far_mates(soic));
+    assert_eq!(
+        only_array(&b_soic, ArrayKind::Perimeter).populated_sides(),
+        2
+    );
+    let g_soic = RoutingGrid::build(&b_soic, 150_000);
+    let mut p_soic = crate::tasks::build_tap_ports(&b_soic, &g_soic, &mut DrcEngine::new(&b_soic));
+    let s_soic = augment(
+        &b_soic,
+        &g_soic,
+        &CompiledConstraints::empty(&b_soic),
+        &cfg,
+        &mut p_soic,
+    );
+    assert_eq!(s_soic.arrays, 1);
+}

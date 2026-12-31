@@ -4,11 +4,11 @@
 use super::{ArrayKind, PadArray, PadPt};
 use std::collections::HashSet;
 
-const CLUSTER_TOL: f64 = 30_000.0;
-const MAX_RESID: f64 = 15_000.0;
-const MED_RESID: f64 = 5_000.0;
+pub(super) const CLUSTER_TOL: f64 = 30_000.0;
+pub(super) const MAX_RESID: f64 = 15_000.0;
+pub(super) const MED_RESID: f64 = 5_000.0;
 
-fn sorted(pts: &[PadPt]) -> Vec<PadPt> {
+pub(super) fn sorted(pts: &[PadPt]) -> Vec<PadPt> {
     let mut v = pts.to_vec();
     v.sort_by(|a, b| {
         a.x.partial_cmp(&b.x)
@@ -219,126 +219,4 @@ pub(crate) fn fit_area(pts_in: &[PadPt]) -> Option<PadArray> {
         .collect();
     let origin = (ox + minx as f64 * px, oy + miny as f64 * py);
     Some(build(cells, origin, (px, py), ArrayKind::Area))
-}
-
-pub(crate) fn fit_perimeter(pts_in: &[PadPt]) -> Option<PadArray> {
-    let pts = sorted(pts_in);
-    if pts.len() < 12 {
-        return None;
-    }
-    let (xc, yc) = (
-        clusters(&pts.iter().map(|p| p.x).collect::<Vec<_>>()),
-        clusters(&pts.iter().map(|p| p.y).collect::<Vec<_>>()),
-    );
-    if xc.len() < 2 || yc.len() < 2 {
-        return None;
-    }
-    let fx = if xc.len() >= 3 {
-        estimate_pitch(&xc)
-    } else {
-        None
-    };
-    let fy = if yc.len() >= 3 {
-        estimate_pitch(&yc)
-    } else {
-        None
-    };
-    if fx.is_none() && fy.is_none() {
-        return None;
-    }
-    if let Some((px, _)) = fx {
-        if !(200_000.0..=1_010_000.0).contains(&px) {
-            return None;
-        }
-    }
-    if let Some((py, _)) = fy {
-        if !(200_000.0..=1_010_000.0).contains(&py) {
-            return None;
-        }
-    }
-    let (xmin, xmax, ymin, ymax) = (xc[0], xc[xc.len() - 1], yc[0], yc[yc.len() - 1]);
-    let maxix: i32 = fx.map_or((xc.len() - 1) as i32, |(px, _)| {
-        ((xmax - xmin) / px).round() as i32
-    });
-    let maxiy: i32 = fy.map_or((yc.len() - 1) as i32, |(py, _)| {
-        ((ymax - ymin) / py).round() as i32
-    });
-    if maxix < 1 || maxiy < 1 {
-        return None;
-    }
-    let mut mapped: Vec<(PadPt, (i32, i32))> = Vec::new();
-    for p in &pts {
-        let ix = match fx {
-            Some((px, _)) => ((p.x - xmin) / px).round() as i32,
-            None if (p.x - xmin).abs() <= (p.x - xmax).abs() => 0,
-            None => maxix,
-        };
-        let iy = match fy {
-            Some((py, _)) => ((p.y - ymin) / py).round() as i32,
-            None if (p.y - ymin).abs() <= (p.y - ymax).abs() => 0,
-            None => maxiy,
-        };
-        let predx = match fx {
-            Some((px, _)) => xmin + ix as f64 * px,
-            None if ix == 0 => xmin,
-            None => xmax,
-        };
-        let predy = predy_from(fy, iy, ymin, ymax);
-        let resid = (p.x - predx).hypot(p.y - predy);
-        let on_boundary = ix == 0 || ix == maxix || iy == 0 || iy == maxiy;
-        if on_boundary && resid <= MAX_RESID && ix >= 0 && ix <= maxix && iy >= 0 && iy <= maxiy {
-            mapped.push((*p, (ix, iy)));
-        }
-    }
-    if mapped.len() < 12 || mapped.len() * 100 < 90 * pts.len() {
-        return None;
-    }
-    let mut seen: HashSet<(i32, i32)> = HashSet::new();
-    for (_, c) in &mapped {
-        if !seen.insert(*c) {
-            return None;
-        }
-    }
-    // At least two populated sides, each >=3 pads at >=70% side occupancy.
-    let counts = [
-        seen.iter().filter(|c| c.1 == 0).count(),
-        seen.iter().filter(|c| c.1 == maxiy).count(),
-        seen.iter().filter(|c| c.0 == 0).count(),
-        seen.iter().filter(|c| c.0 == maxix).count(),
-    ];
-    let spans = [
-        maxix as usize + 1,
-        maxix as usize + 1,
-        maxiy as usize + 1,
-        maxiy as usize + 1,
-    ];
-    let valid = counts
-        .iter()
-        .zip(&spans)
-        .filter(|(n, span)| **n >= 3 && **n * 100 >= 70 * **span)
-        .count();
-    if valid < 2 {
-        return None;
-    }
-    let pitchx = fx.map_or(xmax - xmin, |(px, _)| px);
-    let pitchy = fy.map_or(ymax - ymin, |(py, _)| py);
-    Some(build(
-        mapped,
-        (xmin, ymin),
-        (pitchx, pitchy),
-        ArrayKind::Perimeter,
-    ))
-}
-
-fn predy_from(fy: Option<(f64, f64)>, iy: i32, ymin: f64, ymax: f64) -> f64 {
-    match fy {
-        Some((py, _)) => ymin + iy as f64 * py,
-        None => {
-            if iy == 0 {
-                ymin
-            } else {
-                ymax
-            }
-        }
-    }
 }

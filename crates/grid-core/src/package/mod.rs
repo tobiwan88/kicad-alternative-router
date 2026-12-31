@@ -4,10 +4,13 @@
 //! `(ix, iy)` from the board-minimum corner; `pad_ids[i]` sits at `cells[i]`.
 
 mod lattice;
+mod perimeter;
 mod rows;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_perimeter;
 #[cfg(test)]
 mod tests_rows;
 
@@ -29,6 +32,39 @@ pub struct PadArray {
     pub axis_deg: f64,
     pub pitch_nm: (i64, i64),
     pub cells: Vec<(i32, i32)>,
+}
+
+impl PadArray {
+    /// Number of distinct boundary edges containing strictly non-corner cells.
+    /// Distinguishes 2-sided SOIC/TSSOP (`2`) from 3-/4-sided QFN/QFP/LGA (`3..=4`).
+    pub fn populated_sides(&self) -> usize {
+        if self.cells.is_empty() {
+            return 0;
+        }
+        let max_x = self.cells.iter().map(|c| c.0).max().unwrap_or(0);
+        let max_y = self.cells.iter().map(|c| c.1).max().unwrap_or(0);
+        let top = max_x >= 2
+            && self
+                .cells
+                .iter()
+                .any(|&(x, y)| y == 0 && x > 0 && x < max_x);
+        let bot = max_x >= 2
+            && self
+                .cells
+                .iter()
+                .any(|&(x, y)| y == max_y && x > 0 && x < max_x);
+        let left = max_y >= 2
+            && self
+                .cells
+                .iter()
+                .any(|&(x, y)| x == 0 && y > 0 && y < max_y);
+        let right = max_y >= 2
+            && self
+                .cells
+                .iter()
+                .any(|&(x, y)| x == max_x && y > 0 && y < max_y);
+        usize::from(top) + usize::from(bot) + usize::from(left) + usize::from(right)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -80,7 +116,7 @@ pub fn detect_arrays(board: &BoardIR) -> Vec<PadArray> {
         for (_, group) in by_side {
             if let Some(a) = lattice::fit_area(&group) {
                 out.push(a);
-            } else if let Some(a) = lattice::fit_perimeter(&group) {
+            } else if let Some(a) = perimeter::fit_perimeter(&group) {
                 out.push(a);
             } else if let Some(a) = rows::fit_rows(&group) {
                 out.push(a);

@@ -145,6 +145,27 @@ impl AugmentCtx<'_> {
         }
     }
 
+    /// True when `pad` already has an unblocked plain surface tap port within
+    /// `build_pad_tap_ports`'s primary search radius.
+    fn has_near_surface_tap(&self, pad: &PadIR, pad_ports: &[TapPort]) -> bool {
+        let cid = if pad.net_id > 0 {
+            self.board.net(pad.net_id).class_id
+        } else {
+            0
+        };
+        let near = (pad.bound_r_nm + self.grid.pitch_nm * 2).max(self.grid.pitch_nm * 3);
+        pad_ports.iter().any(|p| {
+            p.access.is_none()
+                && p.tap_dist_nm <= near
+                && !self.grid.is_blocked(p.gx, p.gy, p.layer)
+                && !self.grid.is_pad_blocked_for(
+                    cid,
+                    pad.net_id,
+                    self.grid.cell_idx(p.gx, p.gy, p.layer),
+                )
+        })
+    }
+
     /// Access ports of one pad. The winner goes first and so gets first pick of
     /// landing cells; no two ports share one, which keeps cell lookups unambiguous.
     /// `layers` lists departure layers, best first.
@@ -274,6 +295,15 @@ pub(crate) fn augment_tap_ports(
     let arrays: Vec<PadArray> = detect_arrays(ctx.board)
         .into_iter()
         .filter(|a| a.kind != ArrayKind::Rows || ctx.cfg.rows)
+        .filter(|a| {
+            if a.kind != ArrayKind::Perimeter || a.populated_sides() < 3 {
+                return true;
+            }
+            a.pad_ids.iter().any(|&pid| {
+                let pad = &ctx.board.pads[pid];
+                ctx.wants_access(pad) && !ctx.has_near_surface_tap(pad, &ports[pid])
+            })
+        })
         .collect();
     stats.arrays = arrays.len();
     let budget = (ctx.cfg.thermal_dogbone == ThermalDogbone::Minimum && !arrays.is_empty())
