@@ -1,3 +1,8 @@
+mod axial;
+#[cfg(test)]
+mod axial_rank_tests;
+#[cfg(test)]
+mod axial_tests;
 mod cage;
 pub(super) mod early;
 mod escape_diag;

@@ -142,7 +142,7 @@ impl AugmentCtx<'_> {
             gy,
             layer,
             tap_dist_nm: base_nm + access.stub_len_nm(),
-            clamped_fallback: false,
+            shape: crate::types::TapShape::Direct,
             access: Some(Arc::new(access)),
         }
     }
@@ -158,7 +158,7 @@ impl AugmentCtx<'_> {
         let near = primary_tap_reach_nm(pad, self.grid.pitch_nm);
         pad_ports.iter().any(|p| {
             p.access.is_none()
-                && !p.clamped_fallback
+                && p.shape == crate::types::TapShape::Direct
                 && p.tap_dist_nm <= near
                 && !self.grid.is_blocked(p.gx, p.gy, p.layer)
                 && !self.grid.is_pad_blocked_for(

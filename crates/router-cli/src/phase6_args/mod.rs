@@ -63,6 +63,9 @@ pub struct Phase6Args {
     /// Transactional joint local escape repair for contested open-net endpoints.
     #[arg(long = "p6-escape-repair", conflicts_with = "off")]
     escape_repair: bool,
+    /// Retry open perimeter leads with axial surface exits and transactional rerouting.
+    #[arg(long = "p6-qfn-repair", conflicts_with_all = ["off","escape_repair"])]
+    qfn_repair: bool,
     /// Hard-ban small-SMD via-in-pad during relocation, stitching, and rescue.
     #[arg(long = "p6-strict-smd-relocate", conflicts_with = "off")]
     strict_smd_relocate: bool,
@@ -299,6 +302,7 @@ impl From<&Phase6Args> for Phase6Config {
             thermal_bridge: args.thermal_bridge,
             retry_unrouted: args.retry_unrouted,
             escape_repair: args.escape_repair,
+            qfn_repair: args.qfn_repair,
             strict_smd_relocate: args.strict_smd_relocate,
             early_net: args.early_net.clone(),
             thermal_dogbone: match args.thermal_dogbone {

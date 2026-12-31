@@ -10,6 +10,15 @@ pub(crate) fn ordered_open_pairs(
     part: &NetPartition,
     limit: usize,
 ) -> Vec<(usize, usize, i64)> {
+    ordered_open_pairs_where(board, part, limit, |_, _| true)
+}
+
+pub(crate) fn ordered_open_pairs_where(
+    board: &BoardIR,
+    part: &NetPartition,
+    limit: usize,
+    eligible: impl Fn(usize, usize) -> bool,
+) -> Vec<(usize, usize, i64)> {
     if limit == 0 {
         return Vec::new();
     }
@@ -19,6 +28,9 @@ pub(crate) fn ordered_open_pairs(
         for gb in &groups[gi + 1..] {
             for &pa in ga {
                 for &pb in gb {
+                    if !eligible(pa, pb) {
+                        continue;
+                    }
                     let (a, b) = (&board.pads[pa], &board.pads[pb]);
                     let d2 = (a.x_nm.abs_diff(b.x_nm) as u128).pow(2)
                         + (a.y_nm.abs_diff(b.y_nm) as u128).pow(2);

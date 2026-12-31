@@ -67,6 +67,8 @@ Route a board from the command line (the CLI accepts a KiCad board file):
 cargo run --release --bin kicad-router -- board.kicad_pcb
 ```
 
+For boards with open QFN leads, the experimental `--p6-qfn-repair` option tries surface exits and reroutes nearby traces. It can add substantial runtime. See the [KiCad verification results](benchmarks/reports/wave829.md) for limitations.
+
 Run `cargo run --release --bin kicad-router -- --help` to see available options. The `skills/kicad-autorouter/` directory contains the companion workflow skill.
 
 ## License

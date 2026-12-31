@@ -1,6 +1,7 @@
 mod arrays;
 mod assign;
 mod perimeter;
+pub(crate) use perimeter::qfn;
 mod row_jogs;
 mod splice;
 mod thermal_cost;

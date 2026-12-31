@@ -106,7 +106,7 @@ impl Fixture {
             gy,
             layer: INNER,
             tap_dist_nm: 900_000,
-            clamped_fallback: false,
+            shape: crate::types::TapShape::Direct,
             access: Some(Arc::new(AccessPort {
                 geom: Arc::new(AccessGeom {
                     pad_id,

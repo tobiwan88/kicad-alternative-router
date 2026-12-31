@@ -7,6 +7,14 @@ use std::collections::BinaryHeap;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TapShape {
+    Direct,
+    Clamped,
+    Axial,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct TapPort {
     pub(crate) gx: usize,
@@ -14,7 +22,7 @@ pub(crate) struct TapPort {
     pub(crate) layer: usize,
     pub(crate) tap_dist_nm: i64,
     pub(crate) access: Option<Arc<AccessPort>>,
-    pub(crate) clamped_fallback: bool,
+    pub(crate) shape: TapShape,
 }
 
 impl TapPort {
@@ -25,7 +33,7 @@ impl TapPort {
             layer,
             tap_dist_nm,
             access: None,
-            clamped_fallback: false,
+            shape: TapShape::Direct,
         }
     }
 }

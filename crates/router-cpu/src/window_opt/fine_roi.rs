@@ -157,7 +157,7 @@ fn build_fine_tap_ports(
                 gy,
                 layer: cp.layer,
                 tap_dist_nm: base_nm + new_acc.stub_len_nm(),
-                clamped_fallback: false,
+                shape: crate::types::TapShape::Direct,
                 access: Some(Arc::new(new_acc)),
             });
         }

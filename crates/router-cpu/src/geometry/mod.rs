@@ -1,3 +1,4 @@
+pub(crate) mod bend;
 pub(crate) mod commit;
 pub(crate) mod connectivity;
 pub(crate) mod convert;

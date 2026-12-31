@@ -29,9 +29,11 @@ pub(super) struct EvictedNet {
     pub via_ids: Vec<usize>,
 }
 
-fn repair_policy(allow_vip: bool) -> CandidatePolicy {
-    let pad_via = if allow_vip {
+fn repair_policy(ctx: &LocalRouteCtx<'_>) -> CandidatePolicy {
+    let pad_via = if ctx.cfg.allow_via_in_pad {
         PadViaPolicy::Allow
+    } else if ctx.cfg.phase6.qfn_repair {
+        PadViaPolicy::ForbidOwnPad
     } else {
         PadViaPolicy::ForbidSmd
     };
@@ -49,7 +51,8 @@ pub(super) fn add_validated(
     segs: Vec<SegmentIR>,
     vias: Vec<ViaIR>,
 ) -> Result<(), &'static str> {
-    let (b, pol) = (ctx.board, repair_policy(ctx.cfg.allow_via_in_pad));
+    let b = ctx.board;
+    let pol = repair_policy(ctx);
     if vias.iter().any(|v| !is_through_via_def(b, v.via_def_idx)) {
         return Err("span");
     }

@@ -232,3 +232,7 @@ Replaced corner-column phase-coupled `lattice.rs::fit_perimeter` with side-indep
 ### Wave 8.28 — [Routing-only SES import and QFN tap validation](../benchmarks/reports/wave828.md)
 
 The SES writer leaves component placement to the original board. KiCad 10.0.7 skipped zero session items on OpenJBOD and Glasgow, down from seven. All 1,468 footprint records matched the inputs across 11 runs on 10 boards. The perimeter escape check now distinguishes a clamped fallback from a legal tap at the same cell. Copper inventories and DRC summaries matched all 11 baselines. Only Bunny and Tier 1 passed cleanly. **S+ remains open.**
+
+### Wave 8.29 — [Congestion-aware QFN escape repair](../benchmarks/reports/wave829.md)
+
+The opt-in `--p6-qfn-repair` restored GPIO35 on Raiden. With the existing `--p6-plane-contacted-only` switch it restored three connections on Raiden and one on RP Micro. That plane switch alone had no effect on either board. Glasgow stayed at 56 opens. Only Tier 1 and Bunny passed cleanly. The additional search cost keeps the new pass off by default. **S+ remains open.**

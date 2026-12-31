@@ -17,7 +17,7 @@ fn with_far_mates(mut pads: Vec<PadIR>) -> Vec<PadIR> {
     pads
 }
 
-fn qfn(count: i64, gap: i64, pitch: i64, half: (i64, i64)) -> Vec<PadIR> {
+pub(crate) fn qfn(count: i64, gap: i64, pitch: i64, half: (i64, i64)) -> Vec<PadIR> {
     let mut pads = Vec::new();
     let span = 2 * gap + (count - 1) * pitch;
     for side in 0..4 {
@@ -56,7 +56,7 @@ fn fallback_is_explicit_and_optional_outside_grid() {
     let mut drc = DrcEngine::new(&board_ir);
     let fallback = crate::tasks::build_pad_tap_ports(&board_ir, &grid, &mut drc, &outside, true);
     assert_eq!(fallback.len(), 1);
-    assert!(fallback[0].clamped_fallback);
+    assert_eq!(fallback[0].shape, crate::types::TapShape::Clamped);
     assert!(
         crate::tasks::build_pad_tap_ports(&board_ir, &grid, &mut drc, &outside, false).is_empty()
     );
@@ -80,11 +80,11 @@ fn clear_qfn_needs_no_dogbones_unless_a_pad_only_has_a_fallback() {
     assert_eq!(stats.access_pads, 0);
     // Isolate provenance from cell blockage and distance on an otherwise clear pad.
     let mut tap = ports[0][0].clone();
-    assert!(!tap.clamped_fallback);
+    assert_eq!(tap.shape, crate::types::TapShape::Direct);
     tap.tap_dist_nm = 0;
     ports[0] = vec![tap];
     assert_eq!(assigned(&board_ir, &grid, &mut ports).arrays, 0);
-    ports[0][0].clamped_fallback = true;
+    ports[0][0].shape = crate::types::TapShape::Clamped;
     assert_eq!(assigned(&board_ir, &grid, &mut ports).arrays, 1);
 }
 

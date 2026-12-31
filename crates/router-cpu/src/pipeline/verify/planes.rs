@@ -65,7 +65,7 @@ pub(super) fn finish_planes(
         Vec::new()
     };
 
-    if args.cfg.phase6.escape_repair {
+    if args.cfg.phase6.escape_repair || args.cfg.phase6.qfn_repair {
         let ctx = super::super::retry::route::LocalRouteCtx {
             board: args.board,
             cfg: args.cfg,

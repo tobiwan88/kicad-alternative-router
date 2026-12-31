@@ -1,6 +1,6 @@
 use crate::{
     geometry::connectivity::{ContactMode, NetPartition},
-    plane::ordered_open_pairs,
+    plane::ordered_open_pairs_where,
 };
 use drc_check::DrcEngine;
 use grid_core::{contact::pad_seg_gap_nm, pad_to_point_dist, BoardIR, CompiledConstraints, NetId};
@@ -14,12 +14,20 @@ pub(super) fn collect_targets(
     b: &BoardIR,
     c: &CompiledConstraints,
     d: &DrcEngine,
+    qfn_only: bool,
 ) -> Vec<(usize, i64, NetId, i64, usize, usize)> {
+    let leads = qfn_only.then(|| super::axial::perimeter_leads(b));
     let explicit_prot = crate::window_opt::protected_nets(c);
     let mut targets = Vec::new();
     for net in &b.nets {
         let n = net.id;
         if n == 0 || explicit_prot.contains(&n) || b.planes.iter().any(|p| p.net_id == n) {
+            continue;
+        }
+        if leads
+            .as_ref()
+            .is_some_and(|ids| !net.pad_ids.iter().any(|id| ids.contains(id)))
+        {
             continue;
         }
         let Some(w) = net_width(b, c, n) else {
@@ -29,8 +37,21 @@ pub(super) fn collect_targets(
         if part.len() < 2 {
             continue;
         }
-        if let Some((pa, pb, dist)) = ordered_open_pairs(b, &part, 1).into_iter().next() {
-            targets.push((part.len(), dist, n, w, pa, pb));
+        let eligible = |a, b| {
+            leads
+                .as_ref()
+                .is_none_or(|ids| ids.contains(&a) || ids.contains(&b))
+        };
+        if let Some((pa, pb, dist)) = ordered_open_pairs_where(b, &part, 1, eligible)
+            .into_iter()
+            .next()
+        {
+            let (src, dst) = if leads.as_ref().is_some_and(|ids| !ids.contains(&pa)) {
+                (pb, pa)
+            } else {
+                (pa, pb)
+            };
+            targets.push((part.len(), dist, n, w, src, dst));
         }
     }
     targets.sort_unstable();

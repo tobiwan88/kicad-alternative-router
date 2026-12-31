@@ -250,7 +250,7 @@ fn keepaway_swap_order_and_fair_budget_work() {
         ));
     }
     assert_eq!(
-        collect_targets(&b10, &CompiledConstraints::empty(&b10), &d10).len(),
+        collect_targets(&b10, &CompiledConstraints::empty(&b10), &d10, false).len(),
         10
     );
     let (_, rep10) = run(&b10, &mut d10);

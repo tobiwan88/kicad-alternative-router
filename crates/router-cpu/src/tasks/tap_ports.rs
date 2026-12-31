@@ -129,7 +129,7 @@ pub(crate) fn build_pad_tap_ports(
         for l in 0..grid.layers {
             if (pad.layer_mask & (1u64 << l)) != 0 {
                 cands.push(TapPort {
-                    clamped_fallback: true,
+                    shape: crate::types::TapShape::Clamped,
                     ..TapPort::plain(cx, cy, l, 0)
                 });
             }

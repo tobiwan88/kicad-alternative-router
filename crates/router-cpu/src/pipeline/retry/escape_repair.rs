@@ -105,7 +105,7 @@ pub(crate) fn run_escape_repair(
     prot.extend(crate::window_opt::inferred_sensitive(b));
     let (mut recovered, mut guard, mut total_trials) = (Vec::new(), None, 0usize);
     let mut main_sc: Option<AStarScratch> = None;
-    let targets = collect_targets(b, ctx.constraints, d);
+    let targets = collect_targets(b, ctx.constraints, d, ctx.cfg.phase6.qfn_repair);
     let per_target = if targets.len() <= 8 { 6 } else { 4 };
     for (_, dist, n, w, pa, pb) in targets {
         let name = b.net(n).name.clone();
@@ -131,6 +131,10 @@ pub(crate) fn run_escape_repair(
         } else {
             (usize::MAX, da)
         };
+        if total_trials >= MAX_TOTAL_TRIALS {
+            report.insert(name, format!("evict_failed dir={dir_reason} budget=1"));
+            continue;
+        }
         let endpoints = if ca <= cb { [pa, pb] } else { [pb, pa] };
         let seeds = collect_cage_blockers(b, d, ctx.constraints, n, endpoints, &prot);
         if seeds.is_empty() {
@@ -138,7 +142,13 @@ pub(crate) fn run_escape_repair(
             continue;
         }
         let (mut diag, mut connected) = (TargetDiag::new(dir_reason, seeds.len()), false);
-        for (anchor_pad, trial_seeds) in build_blocker_trials(&seeds, endpoints, per_target) {
+        let trials = if ctx.cfg.phase6.qfn_repair {
+            let task = make_pair_task(b, n, w, (pa, pb, dist));
+            super::axial::rank_trials(ctx, d, &task, &seeds, per_target)
+        } else {
+            build_blocker_trials(&seeds, endpoints, per_target)
+        };
+        for (anchor_pad, trial_seeds) in trials {
             if total_trials >= MAX_TOTAL_TRIALS {
                 diag.inc("budget");
                 break;

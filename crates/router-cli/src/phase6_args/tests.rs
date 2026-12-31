@@ -291,3 +291,12 @@ fn plane_reconnect_is_opt_in() {
         TestCli::try_parse_from(["prog", "--p6-plane-reconnect", "--no-island-stitching"]).is_err()
     );
 }
+
+#[test]
+fn qfn_repair_is_a_separate_opt_in() {
+    assert!(!config(&["prog"]).qfn_repair);
+    assert!(config(&["prog", "--p6-qfn-repair"]).qfn_repair);
+    for other in ["--p6-off", "--p6-escape-repair"] {
+        assert!(TestCli::try_parse_from(["prog", "--p6-qfn-repair", other]).is_err());
+    }
+}

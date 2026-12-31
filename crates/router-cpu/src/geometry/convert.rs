@@ -1,8 +1,8 @@
 use crate::escape::access_at;
 use crate::escape::AccessPort;
 use crate::types::RouteTask;
-use crate::types::TapPort;
 use crate::types::TaskGoal;
+use crate::types::{TapPort, TapShape};
 use drc_check::DrcEngine;
 use grid_core::BoardIR;
 use grid_core::NetId;
@@ -58,13 +58,20 @@ pub(crate) fn path_to_geometry_ex(
     };
     let gpath = &gpath[..gpath.len() - goal_access.map_or(0, |(_, skip)| skip)];
 
+    let tap_at = |pid: usize, cell| {
+        tap_ports
+            .get(pid)?
+            .iter()
+            .find(|p| p.access.is_none() && (p.gx, p.gy, p.layer) == cell)
+            .map(|p| p.shape)
+    };
     let (fx, fy, fl) = gpath[0];
     let (fnx, fny) = grid.cell_to_nm(fx, fy);
     if let Some((access, _)) = src_access {
         segs.extend(access_segs(access).cloned());
         vias.push(access.geom.via.clone());
     } else if fnx != src_pad.x_nm || fny != src_pad.y_nm {
-        segs.push(SegmentIR {
+        let stub = SegmentIR {
             net_id: task.net_id,
             layer_idx: fl,
             width_nm: task.width_nm,
@@ -72,7 +79,12 @@ pub(crate) fn path_to_geometry_ex(
             ay_nm: src_pad.y_nm,
             bx_nm: fnx,
             by_nm: fny,
-        });
+        };
+        if tap_at(task.src_pad_id, gpath[0]) == Some(TapShape::Axial) {
+            segs.extend(super::bend::split(stub, true));
+        } else {
+            segs.push(stub);
+        }
     }
 
     append_grid_copper(board, grid, task, gpath, &mut segs, &mut vias);
@@ -94,16 +106,11 @@ pub(crate) fn path_to_geometry_ex(
         } else {
             goal_pads
         };
-        // Bare-pad tap: if the termination cell is a tap port of ANY goal
-        // pad, connect straight to that pad (not just the dst pad).
-        let tap_hit_pad = goal_pads_slice.iter().copied().find(|&pid| {
-            tap_ports.get(pid).is_some_and(|ps| {
-                ps.iter()
-                    .any(|p| p.access.is_none() && (p.gx, p.gy, p.layer) == (lx, ly, ll))
-            })
-        });
+        let tap_hit = goal_pads_slice
+            .iter()
+            .find_map(|&pid| tap_at(pid, (lx, ly, ll)).map(|shape| (pid, shape)));
         let mut target = (dst_pad.x_nm, dst_pad.y_nm);
-        if let Some(pb_hit) = tap_hit_pad {
+        if let Some((pb_hit, _)) = tap_hit {
             let hit_pad = &board.pads[pb_hit];
             target = (hit_pad.x_nm, hit_pad.y_nm);
         } else if let Some(engine) = drc {
@@ -195,7 +202,7 @@ pub(crate) fn path_to_geometry_ex(
             }
         }
         if (lnx, lny) != target {
-            segs.push(SegmentIR {
+            let stub = SegmentIR {
                 net_id: task.net_id,
                 layer_idx: ll,
                 width_nm: task.width_nm,
@@ -203,7 +210,12 @@ pub(crate) fn path_to_geometry_ex(
                 ay_nm: lny,
                 bx_nm: target.0,
                 by_nm: target.1,
-            });
+            };
+            if matches!(tap_hit, Some((_, TapShape::Axial))) {
+                segs.extend(super::bend::split(stub, false));
+            } else {
+                segs.push(stub);
+            }
         }
     }
 

@@ -104,31 +104,17 @@ pub(crate) fn follow(
     } else {
         (x, y) = (ex, ey)
     }
-    let (dx, dy) = (x - v.x_nm, y - v.y_nm);
-    let d = dx.abs().min(dy.abs());
-    let (sx, sy) = (d * dx.signum(), d * dy.signum());
-    let (mx, my) = if axial_first {
-        (x - sx, y - sy)
-    } else {
-        (v.x_nm + sx, v.y_nm + sy)
+    let stub = SegmentIR {
+        ax_nm: v.x_nm,
+        ay_nm: v.y_nm,
+        bx_nm: x,
+        by_nm: y,
+        ..*s
     };
-    if (mx, my) != (v.x_nm, v.y_nm) {
-        out.push(SegmentIR {
-            ax_nm: v.x_nm,
-            ay_nm: v.y_nm,
-            bx_nm: mx,
-            by_nm: my,
-            ..*s
-        })
-    }
-    if (mx, my) != (x, y) {
-        out.push(SegmentIR {
-            ax_nm: mx,
-            ay_nm: my,
-            bx_nm: x,
-            by_nm: y,
-            ..*s
-        })
-    }
+    out.extend(
+        crate::geometry::bend::split(stub, axial_first)
+            .into_iter()
+            .filter(|s| (s.ax_nm, s.ay_nm) != (s.bx_nm, s.by_nm)),
+    );
     out
 }

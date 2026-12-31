@@ -78,7 +78,12 @@ fn search_local_roi_inner(
     if t.via_dia_nm > 0 {
         match via_mask {
             ViaMask::OwnPad => mask::exclude_pad_vias(b, &mut grid, t.net_id, t.via_dia_nm),
-            ViaMask::SmdPad => mask::exclude_smd_pad_vias(b, &mut grid, t.via_dia_nm),
+            ViaMask::SmdPad => {
+                mask::exclude_smd_pad_vias(b, &mut grid, t.via_dia_nm);
+                if ctx.cfg.phase6.qfn_repair {
+                    mask::exclude_pad_vias(b, &mut grid, t.net_id, t.via_dia_nm);
+                }
+            }
             ViaMask::None => {}
         }
     }
@@ -88,6 +93,9 @@ fn search_local_roi_inner(
     let mut taps = vec![Vec::new(); b.pads.len()];
     for pid in [t.src_pad_id, dst] {
         taps[pid] = build_pad_tap_ports(b, &grid, d, &b.pads[pid], false);
+        if fast && ctx.cfg.phase6.qfn_repair {
+            super::axial::append(&grid, d, t, &b.pads[pid], &mut taps[pid]);
+        }
     }
     *status = format!("ports={}/{}", taps[t.src_pad_id].len(), taps[dst].len());
     if taps[t.src_pad_id].is_empty() || taps[dst].is_empty() {
