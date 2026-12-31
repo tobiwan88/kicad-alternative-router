@@ -1,8 +1,5 @@
 use super::ripup::stamp_blocks;
-use crate::types::profile_index;
-use crate::types::AStarScratch;
-use crate::types::RouteTask;
-use crate::types::TaskGoal;
+use crate::types::{profile_index, AStarScratch, RouteTask, TaskGoal};
 use drc_check::DrcEngine;
 use grid_core::geom::dist_pt_seg;
 use grid_core::{BoardIR, RoutingGrid, SegmentIR, ViaIR};
@@ -19,18 +16,33 @@ pub(crate) fn seg_clearance_radii(
     let dr = task.via_drill_nm / 2;
     let seg_hw = seg.width_nm / 2;
     let clr = board.pair_clearance_nm(task.net_id, seg.net_id);
-    let rw = (seg_hw + hw + clr - shrink_nm).max(0);
+    let rw = seg_hw
+        .saturating_add(hw)
+        .saturating_add(clr)
+        .saturating_sub(shrink_nm)
+        .max(0);
     if !exact {
-        return (
-            rw,
-            (seg_hw + vr + clr.max(board.rules.min_hole_clearance_nm) - shrink_nm).max(0),
-        );
+        let rv = seg_hw
+            .saturating_add(vr)
+            .saturating_add(clr.max(board.rules.min_hole_clearance_nm))
+            .saturating_sub(shrink_nm)
+            .max(0);
+        return (rw, rv);
     }
     let hclr = board
         .hole_clearance_for_net(task.net_id)
         .max(board.hole_clearance_for_net(seg.net_id));
-    let rv_hole = if dr > 0 { seg_hw + dr + hclr } else { 0 };
-    let rv = ((seg_hw + vr + clr).max(rv_hole) - shrink_nm).max(0);
+    let rv_hole = if dr > 0 {
+        seg_hw.saturating_add(dr).saturating_add(hclr)
+    } else {
+        0
+    };
+    let rv = seg_hw
+        .saturating_add(vr)
+        .saturating_add(clr)
+        .max(rv_hole)
+        .saturating_sub(shrink_nm)
+        .max(0);
     (rw, rv)
 }
 
@@ -49,26 +61,54 @@ pub(crate) fn via_clearance_radii(
     let clr = board.pair_clearance_nm(task.net_id, v.net_id);
     if !exact {
         let hole = board.rules.min_hole_clearance_nm;
-        let rw = (o_vr + hw + clr.max(hole) - shrink_nm).max(0);
-        let rv = ((o_vr + vr + clr)
-            .max(o_dr + dr + board.rules.min_hole_to_hole_nm)
-            .max(o_dr + vr + hole)
-            - shrink_nm)
+        let rw = o_vr
+            .saturating_add(hw)
+            .saturating_add(clr.max(hole))
+            .saturating_sub(shrink_nm)
+            .max(0);
+        let rv = o_vr
+            .saturating_add(vr)
+            .saturating_add(clr)
+            .max(
+                o_dr.saturating_add(dr)
+                    .saturating_add(board.rules.min_hole_to_hole_nm),
+            )
+            .max(o_dr.saturating_add(vr).saturating_add(hole))
+            .saturating_sub(shrink_nm)
             .max(0);
         return (rw, rv);
     }
     let hclr = board
         .hole_clearance_for_net(task.net_id)
         .max(board.hole_clearance_for_net(v.net_id));
-    let rw_hole = if o_dr > 0 { hw + o_dr + hclr } else { 0 };
-    let rw = ((hw + o_vr + clr).max(rw_hole) - shrink_nm).max(0);
-    let rv_h2h = if dr > 0 && o_dr > 0 {
-        dr + o_dr + board.rules.min_hole_to_hole_nm
+    let rw_hole = if o_dr > 0 {
+        hw.saturating_add(o_dr).saturating_add(hclr)
     } else {
         0
     };
-    let rv_hole = dr.max(o_dr) + vr.max(o_vr) + hclr;
-    let rv = ((vr + o_vr + clr).max(rv_h2h).max(rv_hole) - shrink_nm).max(0);
+    let rw = hw
+        .saturating_add(o_vr)
+        .saturating_add(clr)
+        .max(rw_hole)
+        .saturating_sub(shrink_nm)
+        .max(0);
+    let rv_h2h = if dr > 0 && o_dr > 0 {
+        dr.saturating_add(o_dr)
+            .saturating_add(board.rules.min_hole_to_hole_nm)
+    } else {
+        0
+    };
+    let rv_hole = dr
+        .max(o_dr)
+        .saturating_add(vr.max(o_vr))
+        .saturating_add(hclr);
+    let rv = vr
+        .saturating_add(o_vr)
+        .saturating_add(clr)
+        .max(rv_h2h)
+        .max(rv_hole)
+        .saturating_sub(shrink_nm)
+        .max(0);
     (rw, rv)
 }
 
@@ -85,17 +125,16 @@ pub(crate) fn slack_for(task: &RouteTask, round: usize) -> i64 {
 
 fn halo_pad_cells(grid: &RoutingGrid, task: &RouteTask) -> usize {
     let pi = profile_index(grid, task.net_id);
-    let stamps = [
+    [
         grid.profile_wire_halo_stamps.get(pi),
         grid.profile_via_halo_stamps.get(pi),
-    ];
-    stamps
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|&(dx, dy)| dx.unsigned_abs().max(dy.unsigned_abs()) as usize)
-        .max()
-        .unwrap_or(0)
+    ]
+    .into_iter()
+    .flatten()
+    .flatten()
+    .map(|&(dx, dy)| dx.unsigned_abs().max(dy.unsigned_abs()) as usize)
+    .max()
+    .unwrap_or(0)
 }
 
 /// Inclusive A* window: task bbox + slack, unioned with `extra_cells`, halo-padded.
@@ -132,6 +171,250 @@ pub(crate) fn roi_window(
     )
 }
 
+fn worth_spatial(qbox: (i64, i64, i64, i64), board_bbox: (i64, i64, i64, i64)) -> bool {
+    let bw = board_bbox.2.saturating_sub(board_bbox.0);
+    let bh = board_bbox.3.saturating_sub(board_bbox.1);
+    if bw <= 0 || bh <= 0 {
+        return false;
+    }
+    let qw = qbox
+        .2
+        .min(board_bbox.2)
+        .saturating_sub(qbox.0.max(board_bbox.0))
+        .max(0);
+    let qh = qbox
+        .3
+        .min(board_bbox.3)
+        .saturating_sub(qbox.1.max(board_bbox.1))
+        .max(0);
+    (qw as i128).saturating_mul(qh as i128).saturating_mul(2)
+        < (bw as i128).saturating_mul(bh as i128)
+}
+
+struct StampCtx<'a> {
+    grid: &'a RoutingGrid,
+    board: &'a BoardIR,
+    task: &'a RouteTask,
+    shrink_nm: i64,
+    window: (usize, usize, usize, usize),
+    dgen: u32,
+}
+
+fn stamp_seg(sctx: &StampCtx<'_>, scratch: &mut AStarScratch, seg: &SegmentIR) {
+    let (grid, board, task, window, dgen) =
+        (sctx.grid, sctx.board, sctx.task, sctx.window, sctx.dgen);
+    let (rw, rv) = seg_clearance_radii(board, task, seg, sctx.shrink_nm, scratch.exact_stamps);
+    let r_max = rw.max(rv);
+    let (Some((gx0, gx1)), Some((gy0, gy1))) = (
+        grid.span_x(
+            seg.ax_nm.min(seg.bx_nm).saturating_sub(r_max),
+            seg.ax_nm.max(seg.bx_nm).saturating_add(r_max),
+        ),
+        grid.span_y(
+            seg.ay_nm.min(seg.by_nm).saturating_sub(r_max),
+            seg.ay_nm.max(seg.by_nm).saturating_add(r_max),
+        ),
+    ) else {
+        return;
+    };
+    let (ix0, iy0, ix1, iy1) = (
+        gx0.max(window.0),
+        gy0.max(window.1),
+        gx1.min(window.2),
+        gy1.min(window.3),
+    );
+    if ix0 > ix1 || iy0 > iy1 {
+        return;
+    }
+    for y in iy0..=iy1 {
+        let yn = grid.origin_y_nm.saturating_add(y as i64 * grid.pitch_nm);
+        for x in ix0..=ix1 {
+            let xn = grid.origin_x_nm.saturating_add(x as i64 * grid.pitch_nm);
+            let d = dist_pt_seg(xn, yn, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm);
+            if stamp_blocks(d, rw, scratch.strict_boundary) {
+                scratch.dyn_stamp[grid.cell_idx(x, y, seg.layer_idx)] = dgen;
+            }
+            if stamp_blocks(d, rv, scratch.strict_boundary) {
+                scratch.dyn_via_stamp[grid.col_idx(x, y)] = dgen;
+            }
+        }
+    }
+}
+
+fn stamp_via(sctx: &StampCtx<'_>, scratch: &mut AStarScratch, v: &ViaIR) {
+    let (grid, board, task, window, dgen) =
+        (sctx.grid, sctx.board, sctx.task, sctx.window, sctx.dgen);
+    let (rw, rv) = via_clearance_radii(board, task, v, sctx.shrink_nm, scratch.exact_stamps);
+    let r_max = rw.max(rv);
+    let (Some((gx0, gx1)), Some((gy0, gy1))) = (
+        grid.span_x(v.x_nm.saturating_sub(r_max), v.x_nm.saturating_add(r_max)),
+        grid.span_y(v.y_nm.saturating_sub(r_max), v.y_nm.saturating_add(r_max)),
+    ) else {
+        return;
+    };
+    let (ix0, iy0, ix1, iy1) = (
+        gx0.max(window.0),
+        gy0.max(window.1),
+        gx1.min(window.2),
+        gy1.min(window.3),
+    );
+    if ix0 > ix1 || iy0 > iy1 {
+        return;
+    }
+    for y in iy0..=iy1 {
+        let yn = grid.origin_y_nm.saturating_add(y as i64 * grid.pitch_nm);
+        for x in ix0..=ix1 {
+            let xn = grid.origin_x_nm.saturating_add(x as i64 * grid.pitch_nm);
+            let d = ((xn - v.x_nm) as f64).hypot((yn - v.y_nm) as f64);
+            if stamp_blocks(d, rw, scratch.strict_boundary) {
+                for l in 0..grid.layers {
+                    scratch.dyn_stamp[grid.cell_idx(x, y, l)] = dgen;
+                }
+            }
+            if stamp_blocks(d, rv, scratch.strict_boundary) {
+                scratch.dyn_via_stamp[grid.col_idx(x, y)] = dgen;
+            }
+        }
+    }
+}
+
+pub(crate) fn stamp_committed_in_window(
+    grid: &RoutingGrid,
+    board: &BoardIR,
+    drc: &DrcEngine,
+    task: &RouteTask,
+    scratch: &mut AStarScratch,
+    shrink_nm: i64,
+    window: (usize, usize, usize, usize),
+) {
+    let dgen = scratch.next_dyn_gen();
+    let sctx = StampCtx {
+        grid,
+        board,
+        task,
+        shrink_nm,
+        window,
+        dgen,
+    };
+    stamp_window_inner(&sctx, drc, scratch, false);
+}
+
+#[cfg(test)]
+pub(super) fn stamp_committed_in_window_spatial(
+    grid: &RoutingGrid,
+    board: &BoardIR,
+    drc: &DrcEngine,
+    task: &RouteTask,
+    scratch: &mut AStarScratch,
+    shrink_nm: i64,
+    window: (usize, usize, usize, usize),
+) {
+    let dgen = scratch.next_dyn_gen();
+    let sctx = StampCtx {
+        grid,
+        board,
+        task,
+        shrink_nm,
+        window,
+        dgen,
+    };
+    stamp_window_inner(&sctx, drc, scratch, true);
+}
+
+fn stamp_window_inner(
+    sctx: &StampCtx<'_>,
+    drc: &DrcEngine,
+    scratch: &mut AStarScratch,
+    force_spatial: bool,
+) {
+    let (grid, board, task, shrink_nm) = (sctx.grid, sctx.board, sctx.task, sctx.shrink_nm);
+    let (wx0, wy0, wx1, wy1) = sctx.window;
+    if grid.width == 0 || grid.height == 0 || grid.layers == 0 || wx0 > wx1 || wy0 > wy1 {
+        return;
+    }
+    let rx0 = grid
+        .origin_x_nm
+        .saturating_add((wx0 as i64).saturating_mul(grid.pitch_nm));
+    let ry0 = grid
+        .origin_y_nm
+        .saturating_add((wy0 as i64).saturating_mul(grid.pitch_nm));
+    let rx1 = grid
+        .origin_x_nm
+        .saturating_add((wx1 as i64).saturating_mul(grid.pitch_nm));
+    let ry1 = grid
+        .origin_y_nm
+        .saturating_add((wy1 as i64).saturating_mul(grid.pitch_nm));
+    let base_clr = drc.max_clearance_nm();
+    let neg_shrink = 0i64.saturating_sub(shrink_nm);
+    let task_r = (task.width_nm / 2)
+        .max(task.via_dia_nm / 2)
+        .max(task.via_drill_nm / 2)
+        .max(0);
+    let seg_pad = task_r
+        .saturating_add(base_clr)
+        .saturating_add(neg_shrink)
+        .saturating_add(grid.pitch_nm)
+        .saturating_add(1_000);
+    let seg_qbox = (
+        rx0.saturating_sub(seg_pad),
+        ry0.saturating_sub(seg_pad),
+        rx1.saturating_add(seg_pad),
+        ry1.saturating_add(seg_pad),
+    );
+    let via_extra = task_r
+        .max(drc.max_via_drill_r_nm())
+        .saturating_add(drc.max_via_drill_excess_nm());
+    let via_pad = task_r
+        .saturating_add(via_extra)
+        .saturating_add(base_clr)
+        .saturating_add(neg_shrink)
+        .saturating_add(grid.pitch_nm)
+        .saturating_add(1_000);
+    let via_qbox = (
+        rx0.saturating_sub(via_pad),
+        ry0.saturating_sub(via_pad),
+        rx1.saturating_add(via_pad),
+        ry1.saturating_add(via_pad),
+    );
+    let mut ids = Vec::new();
+    if force_spatial || worth_spatial(seg_qbox, board.bbox_nm) {
+        for l in 0..grid.layers {
+            drc.query_segs_in_bbox(l, seg_qbox, &mut ids);
+            for &sid in &ids {
+                let Some(seg) = drc.segs.get(sid as usize).and_then(Option::as_ref) else {
+                    continue;
+                };
+                if seg.layer_idx == l && seg.net_id != task.net_id {
+                    stamp_seg(sctx, scratch, seg);
+                }
+            }
+        }
+    } else {
+        for seg in drc.segs.iter().flatten() {
+            if seg.net_id != task.net_id && seg.layer_idx < grid.layers {
+                stamp_seg(sctx, scratch, seg);
+            }
+        }
+    }
+    if force_spatial || worth_spatial(via_qbox, board.bbox_nm) {
+        drc.query_vias_in_bbox(via_qbox, &mut ids);
+        for &vid in &ids {
+            let Some(v) = drc.vias.get(vid as usize).and_then(Option::as_ref) else {
+                continue;
+            };
+            if v.net_id != task.net_id {
+                stamp_via(sctx, scratch, v);
+            }
+        }
+    } else {
+        for v in drc.vias.iter().flatten() {
+            if v.net_id != task.net_id {
+                stamp_via(sctx, scratch, v);
+            }
+        }
+    }
+}
+
 /// `stamp_committed_into_dyn` clipped to (and skipping copper outside) the A* window.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stamp_committed_into_dyn_roi(
@@ -144,65 +427,11 @@ pub(crate) fn stamp_committed_into_dyn_roi(
     round: usize,
     extra_cells: &[usize],
 ) {
-    let dgen = scratch.next_dyn_gen();
-    let (wx0, wy0, wx1, wy1) = roi_window(grid, task, round, extra_cells);
-    let stamp = |(ax, ay, bx, by, layer, rw, rv): (i64, i64, i64, i64, Option<usize>, i64, i64),
-                 sc: &mut AStarScratch| {
-        let r_max = rw.max(rv);
-        let (Some((gx0, gx1)), Some((gy0, gy1))) = (
-            grid.span_x(ax.min(bx) - r_max, ax.max(bx) + r_max),
-            grid.span_y(ay.min(by) - r_max, ay.max(by) + r_max),
-        ) else {
-            return;
-        };
-        let (ix0, iy0, ix1, iy1) = (gx0.max(wx0), gy0.max(wy0), gx1.min(wx1), gy1.min(wy1));
-        if ix0 > ix1 || iy0 > iy1 {
-            return;
-        }
-        for y in iy0..=iy1 {
-            let yn = grid.origin_y_nm + y as i64 * grid.pitch_nm;
-            for x in ix0..=ix1 {
-                let xn = grid.origin_x_nm + x as i64 * grid.pitch_nm;
-                let d = dist_pt_seg(xn, yn, ax, ay, bx, by);
-                if stamp_blocks(d, rw, sc.strict_boundary) {
-                    match layer {
-                        Some(l) => sc.dyn_stamp[grid.cell_idx(x, y, l)] = dgen,
-                        None => (0..grid.layers)
-                            .for_each(|l| sc.dyn_stamp[grid.cell_idx(x, y, l)] = dgen),
-                    }
-                }
-                if stamp_blocks(d, rv, sc.strict_boundary) {
-                    sc.dyn_via_stamp[grid.col_idx(x, y)] = dgen;
-                }
-            }
-        }
-    };
-    for seg in drc.segs.iter().flatten() {
-        if seg.net_id == task.net_id {
-            continue;
-        }
-        let (rw, rv) = seg_clearance_radii(board, task, seg, shrink_nm, scratch.exact_stamps);
-        stamp(
-            (
-                seg.ax_nm,
-                seg.ay_nm,
-                seg.bx_nm,
-                seg.by_nm,
-                Some(seg.layer_idx),
-                rw,
-                rv,
-            ),
-            scratch,
-        );
-    }
-    for v in drc.vias.iter().flatten() {
-        if v.net_id == task.net_id {
-            continue;
-        }
-        let (rw, rv) = via_clearance_radii(board, task, v, shrink_nm, scratch.exact_stamps);
-        stamp((v.x_nm, v.y_nm, v.x_nm, v.y_nm, None, rw, rv), scratch);
-    }
+    let window = roi_window(grid, task, round, extra_cells);
+    stamp_committed_in_window(grid, board, drc, task, scratch, shrink_nm, window);
 }
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_spatial;

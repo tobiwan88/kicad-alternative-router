@@ -1,4 +1,3 @@
-use drc_check::DrcEngine;
 use grid_core::{
     geom::{
         dist_pt_polygon, dist_pt_polygon_boundary, dist_pt_polygon_with_holes, point_in_polygon,
@@ -72,15 +71,6 @@ pub(super) fn max_plane_clearance(board: &BoardIR, p: &PlaneIR) -> i64 {
         clr = clr.max(v);
     }
     clr
-}
-
-pub(super) fn max_via_drill_excess(drc: &DrcEngine) -> i64 {
-    drc.vias
-        .iter()
-        .flatten()
-        .map(|v| (v.drill_nm / 2).saturating_sub(v.diameter_nm / 2).max(0))
-        .max()
-        .unwrap_or(0)
 }
 
 impl StaticRaster {

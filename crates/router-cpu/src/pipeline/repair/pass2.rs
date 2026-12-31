@@ -1,6 +1,8 @@
 use super::evict_memo::copper_areas;
+use super::evict_memo::probe_region;
 use super::evict_memo::Bbox;
 use super::evict_memo::EvictMemo;
+use super::evict_memo::ProbeSig;
 use super::probe::find_blocking_tasks;
 use super::probe::BlockerProbe;
 use super::probe::ProbeParams;
@@ -9,7 +11,8 @@ use super::schedule::Schedule;
 use super::Ctx;
 use crate::escape::SiteShield;
 use crate::phase6::AccessMode;
-use crate::search::smd_pen_for_round;
+use crate::pipeline::dyn_stamp::slack_for;
+use crate::search::{remaining_via_budget, smd_pen_for_round};
 use crate::transaction::min_access_blockers;
 use crate::transaction::prefer_freed_ports;
 use crate::transaction::CopperState;
@@ -272,7 +275,42 @@ impl Pass2<'_, '_, '_> {
 
     fn try_ripup(&mut self, tid: usize, probe: &ProbeParams) -> bool {
         let soft = self.ctx.cfg.phase6.soft_probe;
-        let blockers = match find_blocking_tasks(self.ctx, self.state, tid, probe) {
+        let roi = self.ctx.cfg.phase6.roi_stamp;
+        let probe_res = if self.ctx.cfg.phase6.fair_pass2 {
+            let task = &self.ctx.tasks[tid];
+            let effective_slack = if soft && roi {
+                probe.slack_nm.min(slack_for(task, MAX_FINITE_SLACK_ROUND))
+            } else {
+                probe.slack_nm
+            };
+            let sig = ProbeSig {
+                plane_mult: probe.plane_mult,
+                smd_pen: probe.smd_pen,
+                shrink_nm: probe.shrink_nm,
+                slack_nm: effective_slack,
+                remaining_vias: remaining_via_budget(
+                    self.ctx.drc,
+                    self.ctx.constraints,
+                    task.net_id,
+                ),
+                exact_stamps: self.ctx.scratch.exact_stamps,
+                strict_boundary: self.ctx.scratch.strict_boundary,
+                roi_stamp: roi,
+                soft_probe: soft,
+                crossing_probe: self.ctx.cfg.phase6.crossing_probe,
+            };
+            let region = probe_region(self.ctx, task, effective_slack);
+            if let Some(cached) = self.memo.cached_probe(tid, &sig, &[region]) {
+                cached.clone()
+            } else {
+                let fresh = find_blocking_tasks(self.ctx, self.state, tid, probe);
+                self.memo.record_probe(tid, sig, &[region], fresh.clone());
+                fresh
+            }
+        } else {
+            find_blocking_tasks(self.ctx, self.state, tid, probe)
+        };
+        let blockers = match probe_res {
             BlockerProbe::StaticBlocked => {
                 self.ctx.p6_stats.p2_static_blocked += 1;
                 return false;

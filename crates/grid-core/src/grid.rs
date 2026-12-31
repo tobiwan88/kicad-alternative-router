@@ -114,8 +114,10 @@ fn span_cells(
     if dim == 0 || hi_nm < origin_nm {
         return None;
     }
-    let i0 = ((lo_nm - origin_nm) / pitch_nm).max(0);
-    let i1 = ((hi_nm - origin_nm) / pitch_nm + 1).min(dim as i64 - 1);
+    let i0 = (lo_nm.saturating_sub(origin_nm) / pitch_nm).max(0);
+    let i1 = (hi_nm.saturating_sub(origin_nm) / pitch_nm)
+        .saturating_add(1)
+        .min(dim as i64 - 1);
     (i0 <= i1).then_some((i0 as usize, i1 as usize))
 }
 

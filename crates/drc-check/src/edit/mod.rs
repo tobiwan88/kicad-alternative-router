@@ -121,7 +121,7 @@ fn restore_seg(e: &mut DrcEngine<'_>, id: usize, seg: SegmentIR) {
     if e.segs[id].is_some() {
         e.remove_segment(id);
     }
-    let hw = seg.width_nm / 2;
+    let hw = (seg.width_nm / 2).max(0);
     e.seg_grid.insert(
         seg.layer_idx,
         seg.ax_nm.min(seg.bx_nm) - hw,
@@ -140,7 +140,7 @@ fn restore_via(e: &mut DrcEngine<'_>, id: usize, via: ViaIR) {
     if e.vias[id].is_some() {
         e.remove_via(id);
     }
-    let r = via.diameter_nm / 2;
+    let r = (via.diameter_nm / 2).max(0);
     e.via_grid.insert(
         0,
         via.x_nm - r,
@@ -149,6 +149,7 @@ fn restore_via(e: &mut DrcEngine<'_>, id: usize, via: ViaIR) {
         via.y_nm + r,
         id as u32,
     );
+    e.track_via_dims(via.drill_nm, via.diameter_nm);
     e.vias[id] = Some(via);
 }
 

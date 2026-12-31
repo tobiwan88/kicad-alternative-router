@@ -1,6 +1,6 @@
 use super::{
     raster::{Raster, COPPER},
-    raster_static::{max_via_drill_excess, StaticRaster},
+    raster_static::StaticRaster,
     support::ThermalSupport,
     thermal::ThermalSite,
 };
@@ -59,7 +59,7 @@ impl Islands {
     ) -> Self {
         let mut out = Self::default();
         let mut support = ThermalSupport::default();
-        let drill_excess = max_via_drill_excess(d);
+        let drill_excess = d.max_via_drill_excess_nm();
         let mut ids = Vec::new();
         for (plane_idx, p) in b.planes.iter().enumerate().filter(|(_, p)| p.net_id == n) {
             let local_static;

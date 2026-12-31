@@ -1,6 +1,6 @@
 type RoutedGeometry = (Vec<SegmentIR>, Vec<ViaIR>, crate::types::GridPath);
 
-use super::dyn_stamp::{seg_clearance_radii, via_clearance_radii};
+use super::dyn_stamp::stamp_committed_in_window;
 use crate::escape::SiteShield;
 use crate::geometry::path_to_geometry_ex;
 use crate::search::{astar_shielded, HardBlockedOpts};
@@ -28,71 +28,13 @@ pub(crate) fn stamp_committed_into_dyn(
     scratch: &mut AStarScratch,
     shrink_nm: i64,
 ) {
-    let dgen = scratch.next_dyn_gen();
-    let pitch = grid.pitch_nm;
-
-    for seg in drc.segs.iter().flatten() {
-        if seg.net_id == task.net_id {
-            continue;
-        }
-        let (r_wire, r_via) =
-            seg_clearance_radii(board, task, seg, shrink_nm, scratch.exact_stamps);
-        let r_max = r_wire.max(r_via);
-        let (Some((gx0, gx1)), Some((gy0, gy1))) = (
-            grid.span_x(
-                seg.ax_nm.min(seg.bx_nm) - r_max,
-                seg.ax_nm.max(seg.bx_nm) + r_max,
-            ),
-            grid.span_y(
-                seg.ay_nm.min(seg.by_nm) - r_max,
-                seg.ay_nm.max(seg.by_nm) + r_max,
-            ),
-        ) else {
-            continue;
-        };
-        for y in gy0..=gy1 {
-            let yn = grid.origin_y_nm + y as i64 * pitch;
-            for x in gx0..=gx1 {
-                let xn = grid.origin_x_nm + x as i64 * pitch;
-                let d = dist_pt_seg(xn, yn, seg.ax_nm, seg.ay_nm, seg.bx_nm, seg.by_nm);
-                if stamp_blocks(d, r_wire, scratch.strict_boundary) {
-                    scratch.dyn_stamp[grid.cell_idx(x, y, seg.layer_idx)] = dgen;
-                }
-                if stamp_blocks(d, r_via, scratch.strict_boundary) {
-                    scratch.dyn_via_stamp[grid.col_idx(x, y)] = dgen;
-                }
-            }
-        }
-    }
-
-    for v in drc.vias.iter().flatten() {
-        if v.net_id == task.net_id {
-            continue;
-        }
-        let (r_wire, r_via) = via_clearance_radii(board, task, v, shrink_nm, scratch.exact_stamps);
-        let r_max = r_wire.max(r_via);
-        let (Some((gx0, gx1)), Some((gy0, gy1))) = (
-            grid.span_x(v.x_nm - r_max, v.x_nm + r_max),
-            grid.span_y(v.y_nm - r_max, v.y_nm + r_max),
-        ) else {
-            continue;
-        };
-        for y in gy0..=gy1 {
-            let yn = grid.origin_y_nm + y as i64 * pitch;
-            for x in gx0..=gx1 {
-                let xn = grid.origin_x_nm + x as i64 * pitch;
-                let d = ((xn - v.x_nm) as f64).hypot((yn - v.y_nm) as f64);
-                if stamp_blocks(d, r_wire, scratch.strict_boundary) {
-                    for l in 0..grid.layers {
-                        scratch.dyn_stamp[grid.cell_idx(x, y, l)] = dgen;
-                    }
-                }
-                if stamp_blocks(d, r_via, scratch.strict_boundary) {
-                    scratch.dyn_via_stamp[grid.col_idx(x, y)] = dgen;
-                }
-            }
-        }
-    }
+    let full = (
+        0,
+        0,
+        grid.width.saturating_sub(1),
+        grid.height.saturating_sub(1),
+    );
+    stamp_committed_in_window(grid, board, drc, task, scratch, shrink_nm, full);
 }
 
 #[allow(clippy::too_many_arguments)]

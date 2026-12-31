@@ -137,6 +137,9 @@ pub struct DrcEngine<'a> {
     pub fixed_seg_count: usize,
     pub fixed_via_count: usize,
     max_clr: i64,
+    max_rule_clr_nm: i64,
+    max_via_drill_r_nm: i64,
+    max_via_drill_excess_nm: i64,
     scratch: Vec<u32>,
 }
 
@@ -273,6 +276,31 @@ impl<'a> DrcEngine<'a> {
             }
         }
 
+        let max_rule_clr_nm = board
+            .rules
+            .min_clearance_nm
+            .max(board.rules.min_hole_clearance_nm)
+            .max(board.rules.min_hole_to_hole_nm)
+            .max(board.nets.iter().map(|n| n.clearance_nm).max().unwrap_or(0))
+            .max(
+                board
+                    .rules
+                    .class_pair_clearances
+                    .values()
+                    .copied()
+                    .max()
+                    .unwrap_or(0),
+            )
+            .max(
+                board
+                    .rules
+                    .net_hole_clearances
+                    .values()
+                    .copied()
+                    .max()
+                    .unwrap_or(0),
+            )
+            .max(0);
         let mut engine = Self {
             board,
             pad_grid,
@@ -284,6 +312,9 @@ impl<'a> DrcEngine<'a> {
             fixed_seg_count: 0,
             fixed_via_count: 0,
             max_clr,
+            max_rule_clr_nm,
+            max_via_drill_r_nm: 0,
+            max_via_drill_excess_nm: 0,
             scratch: Vec::with_capacity(64),
         };
         for fs in &board.fixed_segments {
@@ -302,7 +333,7 @@ impl<'a> DrcEngine<'a> {
         let fvc = self.fixed_via_count;
         for sid in fsc..self.segs.len() {
             if let Some(seg) = self.segs[sid].take() {
-                let hw = seg.width_nm / 2;
+                let hw = (seg.width_nm / 2).max(0);
                 let x0 = seg.ax_nm.min(seg.bx_nm) - hw;
                 let y0 = seg.ay_nm.min(seg.by_nm) - hw;
                 let x1 = seg.ax_nm.max(seg.bx_nm) + hw;
@@ -313,7 +344,7 @@ impl<'a> DrcEngine<'a> {
         }
         for vid in fvc..self.vias.len() {
             if let Some(via) = self.vias[vid].take() {
-                let r = via.diameter_nm / 2;
+                let r = (via.diameter_nm / 2).max(0);
                 self.via_grid.remove(
                     0,
                     via.x_nm - r,
@@ -326,11 +357,42 @@ impl<'a> DrcEngine<'a> {
         }
         self.segs.truncate(fsc);
         self.vias.truncate(fvc);
+        self.max_via_drill_r_nm = 0;
+        self.max_via_drill_excess_nm = 0;
+        for vid in 0..fvc {
+            if let Some(via) = self.vias[vid].as_ref() {
+                let (drill_nm, diameter_nm) = (via.drill_nm, via.diameter_nm);
+                self.track_via_dims(drill_nm, diameter_nm);
+            }
+        }
+    }
+
+    pub(crate) fn track_via_dims(&mut self, drill_nm: i64, diameter_nm: i64) {
+        let dr = (drill_nm / 2).max(0);
+        self.max_via_drill_r_nm = self.max_via_drill_r_nm.max(dr);
+        self.max_via_drill_excess_nm = self
+            .max_via_drill_excess_nm
+            .max(dr.saturating_sub((diameter_nm / 2).max(0)).max(0));
+    }
+
+    #[inline]
+    pub fn max_clearance_nm(&self) -> i64 {
+        self.max_rule_clr_nm
+    }
+
+    #[inline]
+    pub fn max_via_drill_r_nm(&self) -> i64 {
+        self.max_via_drill_r_nm
+    }
+
+    #[inline]
+    pub fn max_via_drill_excess_nm(&self) -> i64 {
+        self.max_via_drill_excess_nm
     }
 
     pub fn add_segment(&mut self, seg: SegmentIR) -> usize {
         let id = self.segs.len();
-        let hw = seg.width_nm / 2;
+        let hw = (seg.width_nm / 2).max(0);
         let x0 = seg.ax_nm.min(seg.bx_nm) - hw;
         let y0 = seg.ay_nm.min(seg.by_nm) - hw;
         let x1 = seg.ax_nm.max(seg.bx_nm) + hw;
@@ -343,7 +405,7 @@ impl<'a> DrcEngine<'a> {
 
     pub fn remove_segment(&mut self, id: usize) {
         if let Some(seg) = self.segs.get_mut(id).and_then(|s| s.take()) {
-            let hw = seg.width_nm / 2;
+            let hw = (seg.width_nm / 2).max(0);
             let x0 = seg.ax_nm.min(seg.bx_nm) - hw;
             let y0 = seg.ay_nm.min(seg.by_nm) - hw;
             let x1 = seg.ax_nm.max(seg.bx_nm) + hw;
@@ -355,7 +417,7 @@ impl<'a> DrcEngine<'a> {
 
     pub fn add_via(&mut self, via: ViaIR) -> usize {
         let id = self.vias.len();
-        let r = via.diameter_nm / 2;
+        let r = (via.diameter_nm / 2).max(0);
         self.via_grid.insert(
             0,
             via.x_nm - r,
@@ -364,13 +426,14 @@ impl<'a> DrcEngine<'a> {
             via.y_nm + r,
             id as u32,
         );
+        self.track_via_dims(via.drill_nm, via.diameter_nm);
         self.vias.push(Some(via));
         id
     }
 
     pub fn remove_via(&mut self, id: usize) {
         if let Some(via) = self.vias.get_mut(id).and_then(|v| v.take()) {
-            let r = via.diameter_nm / 2;
+            let r = (via.diameter_nm / 2).max(0);
             self.via_grid.remove(
                 0,
                 via.x_nm - r,

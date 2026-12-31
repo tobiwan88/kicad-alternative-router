@@ -1,4 +1,4 @@
-use super::raster_static::{max_via_drill_excess, GridSpec, StaticRaster};
+use super::raster_static::{GridSpec, StaticRaster};
 use drc_check::DrcEngine;
 use grid_core::{geom::dist_pt_seg, BoardIR, PlaneIR};
 
@@ -16,7 +16,7 @@ pub(super) use super::raster_grid::choose_grid;
 impl Raster {
     pub fn new(board: &BoardIR, drc: &DrcEngine, p: &PlaneIR) -> Option<Self> {
         let base = StaticRaster::new(board, p)?;
-        let drill_excess = max_via_drill_excess(drc);
+        let drill_excess = drc.max_via_drill_excess_nm();
         let mut ids = Vec::new();
         Some(Self::from_static(
             &base,
