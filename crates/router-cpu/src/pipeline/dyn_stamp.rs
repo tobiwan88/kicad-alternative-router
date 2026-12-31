@@ -15,23 +15,29 @@ pub(crate) fn seg_clearance_radii(
     let vr = task.via_dia_nm / 2;
     let dr = task.via_drill_nm / 2;
     let seg_hw = seg.width_nm / 2;
-    let clr = board.pair_clearance_nm(task.net_id, seg.net_id);
+    let is_inner = seg.layer_idx > 0 && seg.layer_idx + 1 < board.num_layers();
+    let clr_seg = board.seg_seg_clearance_nm(task.net_id, seg.net_id);
+    let clr_via = board.seg_via_clearance_nm(seg.net_id, task.net_id);
     let rw = seg_hw
         .saturating_add(hw)
-        .saturating_add(clr)
+        .saturating_add(clr_seg)
         .saturating_sub(shrink_nm)
         .max(0);
     if !exact {
+        let leaf = if is_inner {
+            board.rules.type_rules.via_track_inner_nm
+        } else {
+            board.rules.type_rules.via_track_outer_nm
+        };
+        let hole = board.rules.min_hole_clearance_nm.max(leaf);
         let rv = seg_hw
             .saturating_add(vr)
-            .saturating_add(clr.max(board.rules.min_hole_clearance_nm))
+            .saturating_add(clr_via.max(hole))
             .saturating_sub(shrink_nm)
             .max(0);
         return (rw, rv);
     }
-    let hclr = board
-        .hole_clearance_for_net(task.net_id)
-        .max(board.hole_clearance_for_net(seg.net_id));
+    let hclr = board.seg_via_hole_clearance_nm(seg.net_id, task.net_id, is_inner);
     let rv_hole = if dr > 0 {
         seg_hw.saturating_add(dr).saturating_add(hclr)
     } else {
@@ -39,7 +45,7 @@ pub(crate) fn seg_clearance_radii(
     };
     let rv = seg_hw
         .saturating_add(vr)
-        .saturating_add(clr)
+        .saturating_add(clr_via)
         .max(rv_hole)
         .saturating_sub(shrink_nm)
         .max(0);
@@ -58,53 +64,65 @@ pub(crate) fn via_clearance_radii(
     let dr = task.via_drill_nm / 2;
     let o_vr = v.diameter_nm / 2;
     let o_dr = v.drill_nm / 2;
-    let clr = board.pair_clearance_nm(task.net_id, v.net_id);
+    let clr_sw = board.seg_via_clearance_nm(task.net_id, v.net_id);
+    let clr_vv = board.via_via_clearance_nm(task.net_id, v.net_id);
+    let h2h_diff = board.via_via_hole_to_hole_nm(false);
+    let tr = &board.rules.type_rules;
+    let n_layers = board.num_layers();
+    let lo = v.top_layer.min(v.bottom_layer);
+    let hi = v.top_layer.max(v.bottom_layer);
+    let has_inner = n_layers > 2 && lo <= hi && lo < n_layers - 1 && hi > 0;
     if !exact {
-        let hole = board.rules.min_hole_clearance_nm;
+        let leaf_sw = tr
+            .via_track_outer_nm
+            .max(if has_inner { tr.via_track_inner_nm } else { 0 });
+        let hole = board.rules.min_hole_clearance_nm.max(leaf_sw);
+        let leaf_vv = tr
+            .via_via_outer_nm
+            .max(if has_inner { tr.via_via_inner_nm } else { 0 });
+        let hole_vv = board.rules.min_hole_clearance_nm.max(leaf_vv);
         let rw = o_vr
             .saturating_add(hw)
-            .saturating_add(clr.max(hole))
+            .saturating_add(clr_sw.max(hole))
             .saturating_sub(shrink_nm)
             .max(0);
         let rv = o_vr
             .saturating_add(vr)
-            .saturating_add(clr)
-            .max(
-                o_dr.saturating_add(dr)
-                    .saturating_add(board.rules.min_hole_to_hole_nm),
-            )
-            .max(o_dr.saturating_add(vr).saturating_add(hole))
+            .saturating_add(clr_vv)
+            .max(o_dr.saturating_add(dr).saturating_add(h2h_diff))
+            .max(o_dr.saturating_add(vr).saturating_add(hole_vv))
             .saturating_sub(shrink_nm)
             .max(0);
         return (rw, rv);
     }
-    let hclr = board
-        .hole_clearance_for_net(task.net_id)
-        .max(board.hole_clearance_for_net(v.net_id));
+    let hclr_sw = board
+        .seg_via_hole_clearance_nm(task.net_id, v.net_id, false)
+        .max(if has_inner {
+            board.seg_via_hole_clearance_nm(task.net_id, v.net_id, true)
+        } else {
+            0
+        });
+    let hclr_vv = board.via_via_hole_clearance_nm(task.net_id, v.net_id, has_inner);
     let rw_hole = if o_dr > 0 {
-        hw.saturating_add(o_dr).saturating_add(hclr)
+        hw.saturating_add(o_dr).saturating_add(hclr_sw)
     } else {
         0
     };
     let rw = hw
         .saturating_add(o_vr)
-        .saturating_add(clr)
+        .saturating_add(clr_sw)
         .max(rw_hole)
         .saturating_sub(shrink_nm)
         .max(0);
     let rv_h2h = if dr > 0 && o_dr > 0 {
-        dr.saturating_add(o_dr)
-            .saturating_add(board.rules.min_hole_to_hole_nm)
+        dr.saturating_add(o_dr).saturating_add(h2h_diff)
     } else {
         0
     };
-    let rv_hole = dr
-        .max(o_dr)
-        .saturating_add(vr.max(o_vr))
-        .saturating_add(hclr);
+    let rv_hole = grid_core::via_pair_hole_reach_nm(vr, dr, o_vr, o_dr, hclr_vv);
     let rv = vr
         .saturating_add(o_vr)
-        .saturating_add(clr)
+        .saturating_add(clr_vv)
         .max(rv_h2h)
         .max(rv_hole)
         .saturating_sub(shrink_nm)

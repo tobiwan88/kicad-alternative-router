@@ -219,6 +219,7 @@ mod tests {
             corner_r_nm: 250_000,
             angle_deg: 0.0,
             is_through_hole: layer_mask == 0b11,
+            is_npth: false,
             drill_nm: if layer_mask == 0b11 { 250_000 } else { 0 },
             bound_r_nm: 250_000,
             local_clearance_nm: 0,

@@ -27,16 +27,30 @@ impl Copper {
         let (a, c) = (self.net(), other.net());
         let ((r, d), (s, e)) = (self.radii(), other.radii());
         let holes = if d > 0 && e > 0 {
-            d + e + b.rules.min_hole_to_hole_nm
+            d + e + b.via_via_hole_to_hole_nm(a == c && a != 0)
         } else {
             0
         };
         if a == c && a != 0 {
             return holes;
         }
-        let mut req = holes.max(r + s + b.pair_clearance_nm(a, c));
+        let clr = match (self, other) {
+            (Self::Segment(_), Self::Segment(_)) => b.seg_seg_clearance_nm(a, c),
+            (Self::Via(_), Self::Via(_)) => b.via_via_clearance_nm(a, c),
+            _ => b.seg_via_clearance_nm(a, c),
+        };
+        let mut req = holes.max(r + s + clr);
         if d.max(e) > 0 {
-            let hole = b.hole_clearance_for_net(a).max(b.hole_clearance_for_net(c));
+            let hole = match (self, other) {
+                (Self::Segment(s), Self::Via(_)) | (Self::Via(_), Self::Segment(s)) => {
+                    let is_inner = s.layer_idx > 0 && s.layer_idx + 1 < b.num_layers();
+                    b.seg_via_hole_clearance_nm(a, c, is_inner)
+                }
+                (Self::Via(v1), Self::Via(v2)) => {
+                    b.via_via_hole_clearance_nm(a, c, b.vias_share_inner_layer(v1, v2))
+                }
+                _ => b.hole_clearance_for_net(a).max(b.hole_clearance_for_net(c)),
+            };
             let radius = if d == 0 {
                 r
             } else if e == 0 {

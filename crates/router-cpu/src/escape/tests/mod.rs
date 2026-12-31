@@ -37,6 +37,7 @@ fn pad(net_id: NetId, x_nm: i64, y_nm: i64, half: (i64, i64), angle_deg: f64) ->
         corner_r_nm: if round { half.0 } else { 0 },
         angle_deg,
         is_through_hole: false,
+        is_npth: false,
         drill_nm: 0,
         local_clearance_nm: 0,
         bound_r_nm: (half.0 as f64).hypot(half.1 as f64).ceil() as i64,

@@ -93,7 +93,7 @@ impl StaticRaster {
             rows: len / width,
         };
         let mut mask = vec![0u8; len];
-        let edge = board.rules.min_copper_edge_clearance_nm as f64;
+        let edge = board.zone_edge_clearance_nm() as f64;
         for (i, cell) in mask.iter_mut().enumerate() {
             let (a, b) = spec.point(i);
             if !point_in_polygon(a, b, &p.polygon_nm) {
@@ -118,7 +118,11 @@ impl StaticRaster {
 
     fn subtract_static(&mut self, b: &BoardIR, p: &PlaneIR) {
         let (l, mask) = (p.layer_idx, 1u64 << p.layer_idx);
-        let clr = |n| b.pair_clearance_nm(p.net_id, n).max(p.clearance_nm);
+        let clr = |n| {
+            b.pair_clearance_nm(p.net_id, n)
+                .max(p.clearance_nm)
+                .max(b.rules.type_rules.zone_clearance_nm)
+        };
         let spec = self.spec;
         for pad in b.pads.iter().filter(|a| a.layer_mask & mask != 0) {
             let (a, c, r) = (pad.x_nm, pad.y_nm, pad.bound_r_nm);
@@ -149,7 +153,7 @@ impl StaticRaster {
             .filter(|k| k.layer_mask & mask != 0 && (k.block_tracks || k.is_board_cutout))
         {
             let edge = if k.is_board_cutout {
-                b.rules.min_copper_edge_clearance_nm
+                b.zone_edge_clearance_nm()
             } else {
                 0
             };

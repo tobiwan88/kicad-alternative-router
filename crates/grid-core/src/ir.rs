@@ -31,6 +31,8 @@ pub struct DesignRules {
     pub dru_disallowed_layers: Vec<(NetId, usize)>,
     #[serde(default)]
     pub dru_disallowed_via_nets: Vec<NetId>,
+    #[serde(default)]
+    pub type_rules: crate::type_rules::TypeRules,
 }
 
 impl Default for DesignRules {
@@ -50,6 +52,7 @@ impl Default for DesignRules {
             net_hole_clearances: HashMap::new(),
             dru_disallowed_layers: Vec::new(),
             dru_disallowed_via_nets: Vec::new(),
+            type_rules: crate::type_rules::TypeRules::default(),
         }
     }
 }
@@ -78,6 +81,8 @@ pub struct PadIR {
     pub corner_r_nm: i64,
     pub angle_deg: f64,
     pub is_through_hole: bool,
+    #[serde(default)]
+    pub is_npth: bool,
     pub drill_nm: i64,
     #[serde(default)]
     pub local_clearance_nm: i64,
@@ -304,6 +309,8 @@ pub struct MetaPadJson {
     pub drill_nm: i64,
     pub is_through_hole: bool,
     #[serde(default)]
+    pub is_npth: Option<bool>,
+    #[serde(default)]
     pub roundrect_radius_nm: i64,
     #[serde(default)]
     pub local_clearance_nm: i64,
@@ -490,15 +497,42 @@ impl BoardIR {
         }
         let mut ref_pad_pair_clearance_nm = HashMap::new();
         if let Some(d) = dru {
+            let dt = &d.type_rules;
             if let Some(h) = d.inner_pth_hole_clearance_nm {
-                rules.inner_pth_hole_clearance_nm = rules.inner_pth_hole_clearance_nm.max(h);
+                if dt.pth_track_inner_nm.is_none() && dt.pth_via_inner_nm.is_none() {
+                    rules.inner_pth_hole_clearance_nm = rules.inner_pth_hole_clearance_nm.max(h);
+                }
             }
             if let Some(c) = d.global_min_clearance_nm {
-                rules.min_clearance_nm = rules.min_clearance_nm.max(c);
+                let any_lower_leaf = [
+                    dt.pad_to_track_clearance_nm,
+                    dt.track_to_track_clearance_nm,
+                    dt.via_to_track_clearance_nm,
+                    dt.pad_to_via_clearance_nm,
+                    dt.via_to_via_clearance_nm,
+                    dt.zone_clearance_nm,
+                ]
+                .into_iter()
+                .flatten()
+                .any(|v| v < c);
+                if !any_lower_leaf {
+                    rules.min_clearance_nm = rules.min_clearance_nm.max(c);
+                }
             }
             if let Some(a) = d.min_annular_width_nm {
                 rules.min_via_annular_width_nm = rules.min_via_annular_width_nm.max(a);
             }
+            if let Some(w) = dt.min_track_width_nm {
+                rules.min_track_width_nm = rules.min_track_width_nm.max(w);
+                rules.default_track_width_nm = rules.default_track_width_nm.max(w);
+            }
+            if let Some(vd) = dt.min_via_diameter_nm {
+                rules.min_via_diameter_nm = rules.min_via_diameter_nm.max(vd);
+            }
+            if let Some(vdr) = dt.min_via_drill_nm {
+                rules.min_via_drill_nm = rules.min_via_drill_nm.max(vdr);
+            }
+            rules.type_rules.merge_from_dru(dt);
             for ov in &d.pad_pair_overrides {
                 ref_pad_pair_clearance_nm.insert(ov.reference.clone(), ov.min_clearance_nm);
             }
@@ -684,6 +718,9 @@ impl BoardIR {
                 if mp.thermal != PadThermal::default() {
                     pad_thermals.insert(pid, mp.thermal);
                 }
+                let is_npth = mp
+                    .is_npth
+                    .unwrap_or(mp.is_through_hole && mp.drill_nm > 0 && mp.layer_names.is_empty());
                 pads.push(PadIR {
                     id: pid,
                     reference: mp.reference.clone(),
@@ -698,6 +735,7 @@ impl BoardIR {
                     corner_r_nm: corner_r,
                     angle_deg: mp.angle_deg,
                     is_through_hole: mp.is_through_hole,
+                    is_npth,
                     drill_nm: mp.drill_nm,
                     local_clearance_nm: mp.local_clearance_nm.max(0),
                     bound_r_nm: bound_r,
@@ -810,6 +848,7 @@ impl BoardIR {
                     } else {
                         pl.rotation_deg - pin.rotate_deg
                     };
+                    let is_npth = is_th && drill > 0 && lmask == 0;
                     pads.push(PadIR {
                         id: pid,
                         reference: pl.reference.clone(),
@@ -828,6 +867,7 @@ impl BoardIR {
                         },
                         angle_deg,
                         is_through_hole: is_th,
+                        is_npth,
                         drill_nm: drill,
                         local_clearance_nm: 0,
                         bound_r_nm: bound_r,

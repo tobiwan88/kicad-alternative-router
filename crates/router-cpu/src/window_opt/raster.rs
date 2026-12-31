@@ -126,7 +126,7 @@ pub(super) fn raster(
     for (id, v) in drc.vias.iter().enumerate() {
         let Some(v) = v else { continue };
         if v.net_id == net {
-            let hh = dr + v.drill_nm / 2 + board.rules.min_hole_to_hole_nm;
+            let hh = dr + v.drill_nm / 2 + board.via_via_hole_to_hole_nm(true);
             let (x0, y0) = grid.nm_to_cell_clamped(v.x_nm - hh, v.y_nm - hh);
             let (x1, y1) = grid.nm_to_cell_clamped(v.x_nm + hh, v.y_nm + hh);
             for y in y0.max(roi.1)..=y1.min(roi.3) {
@@ -141,21 +141,33 @@ pub(super) fn raster(
             continue;
         }
         let (c, h) = clearances(v.net_id);
+        let tr = &board.rules.type_rules;
+        let lo = v.top_layer.min(v.bottom_layer);
+        let hi = v.top_layer.max(v.bottom_layer);
+        let has_inner = grid.layers > 2 && lo <= hi && lo < grid.layers - 1 && hi > 0;
+        let c_sw = c.max(tr.via_to_track_clearance_nm);
+        let c_vv = c.max(tr.via_to_via_clearance_nm);
+        let h_sw =
+            h.max(
+                tr.via_track_outer_nm
+                    .max(if has_inner { tr.via_track_inner_nm } else { 0 }),
+            );
+        let h_vv = h.max(
+            tr.via_via_outer_nm
+                .max(if has_inner { tr.via_via_inner_nm } else { 0 }),
+        );
         let (r, d) = (v.diameter_nm / 2, v.drill_nm / 2);
-        let via = (vr + r + c)
-            .max(dr + d + board.rules.min_hole_to_hole_nm)
-            .max(dr.max(d) + vr.max(r) + h);
+        let via = (vr + r + c_vv)
+            .max(dr + d + board.via_via_hole_to_hole_nm(false))
+            .max(grid_core::via_pair_hole_reach_nm(vr, dr, r, d, h_vv));
         let p = (v.x_nm, v.y_nm);
         paint(
             v.net_id,
             ctx.window_pin_vias || id < drc.fixed_via_count,
             p,
             p,
-            v.top_layer.min(v.bottom_layer)
-                ..=v.top_layer
-                    .max(v.bottom_layer)
-                    .min(grid.layers.saturating_sub(1)),
-            hw + (r + c).max(d + h),
+            lo..=hi.min(grid.layers.saturating_sub(1)),
+            hw + (r + c_sw).max(d + h_sw),
             via,
         );
     }

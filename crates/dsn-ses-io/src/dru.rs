@@ -27,6 +27,8 @@ pub struct DruRules {
     pub pair_gap_rules: Vec<crate::dru_hs::DruPairGapRule>,
     #[serde(default)]
     pub hs_warnings: Vec<String>,
+    #[serde(default)]
+    pub type_rules: crate::dru_types::DruTypeRules,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,32 +68,25 @@ pub struct NetHoleClearance {
     pub min_hole_clearance_nm: i64,
 }
 
+const MAX_LEN_NM: f64 = 1e15;
+
 pub(crate) fn parse_length_nm(token: &str) -> Option<i64> {
     let t = token.trim();
-    if let Some(v) = t.strip_suffix("mm") {
-        return v
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .map(|x| (x * 1_000_000.0).round() as i64);
+    let (num, scale) = if let Some(v) = t.strip_suffix("mm") {
+        (v.trim(), 1_000_000.0)
+    } else if let Some(v) = t.strip_suffix("um") {
+        (v.trim(), 1_000.0)
+    } else if let Some(v) = t.strip_suffix("mil") {
+        (v.trim(), 25_400.0)
+    } else {
+        (t, 1_000_000.0)
+    };
+    let x = num.parse::<f64>().ok()?;
+    let nm = (x * scale).round();
+    if !nm.is_finite() || nm.abs() > MAX_LEN_NM {
+        return None;
     }
-    if let Some(v) = t.strip_suffix("um") {
-        return v
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .map(|x| (x * 1_000.0).round() as i64);
-    }
-    if let Some(v) = t.strip_suffix("mil") {
-        return v
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .map(|x| (x * 25_400.0).round() as i64);
-    }
-    t.parse::<f64>()
-        .ok()
-        .map(|x| (x * 1_000_000.0).round() as i64)
+    Some(nm as i64)
 }
 
 fn extract_min_nm(constraint: &[Sexpr]) -> Option<i64> {
@@ -105,30 +100,6 @@ fn extract_min_nm(constraint: &[Sexpr]) -> Option<i64> {
         }
     }
     None
-}
-
-fn extract_same_ref(cond: &str) -> Option<String> {
-    // Matches simple `A.Reference == 'U3' && B.Reference == 'U3'`
-    let mut refs = Vec::new();
-    let mut rest = cond;
-    while let Some(idx) = rest.find("Reference") {
-        let after = &rest[idx + "Reference".len()..];
-        let after = after.trim_start();
-        if let Some(after) = after.strip_prefix("==") {
-            let after = after.trim_start();
-            if let Some(quoted) = after.strip_prefix('\'') {
-                if let Some(end) = quoted.find('\'') {
-                    refs.push(quoted[..end].to_string());
-                }
-            }
-        }
-        rest = &rest[idx + "Reference".len()..];
-    }
-    if refs.len() == 2 && refs[0] == refs[1] {
-        Some(refs[0].clone())
-    } else {
-        None
-    }
 }
 
 fn parse_quoted(s: &str) -> Option<String> {
@@ -187,10 +158,30 @@ fn pair_condition_unsupported(cond: &str) -> bool {
     cond.contains("!=") || cond.contains("||") || cond.contains("B.NetName")
 }
 
+fn legacy_has_extra_restriction(cond: &str, allow_zone_exclusion: bool) -> bool {
+    let cleaned = if allow_zone_exclusion {
+        cond.replace("!(A.Type == 'Zone' && B.Type == 'Zone')", "")
+            .replace("!(A.Type == \"Zone\" && B.Type == \"Zone\")", "")
+    } else {
+        cond.to_string()
+    };
+    [
+        "Type",
+        "Pad_Type",
+        "inside",
+        "intersects",
+        "Footprint",
+        "Reference",
+    ]
+    .iter()
+    .any(|tok| cleaned.contains(tok))
+}
+
 /// Parses KiCad `.kicad_dru` custom design rules into typed overrides.
 pub fn parse_dru(input: &str) -> Result<DruRules, DruError> {
     let nodes = parse_sexpr_list(input)?;
     let mut rules = DruRules::default();
+    let mut prios = crate::dru_types::TypeRulePriorities::default();
 
     for node in &nodes {
         let Some(lst) = node.as_list() else { continue };
@@ -203,6 +194,12 @@ pub fn parse_dru(input: &str) -> Result<DruRules, DruError> {
             .and_then(|s| s.as_atom())
             .unwrap_or("")
             .to_string();
+        let prio = node
+            .child("priority")
+            .and_then(|c| c.get(1))
+            .and_then(|s| s.as_atom())
+            .and_then(|s| s.parse::<i32>().ok())
+            .unwrap_or(0);
         let layer_scope = node
             .child("layer")
             .and_then(|c| c.get(1))
@@ -270,44 +267,62 @@ pub fn parse_dru(input: &str) -> Result<DruRules, DruError> {
             };
             match ctype {
                 "hole_clearance" => {
-                    if pair_condition_unsupported(cond) {
-                        continue;
+                    if !pair_condition_unsupported(cond)
+                        && !legacy_has_extra_restriction(cond, true)
+                    {
+                        let net_globs = extract_eq_values(cond, "A.NetName");
+                        for glob in &net_globs {
+                            rules.net_hole_clearances.push(NetHoleClearance {
+                                rule_name: rule_name.clone(),
+                                net_name_glob: glob.clone(),
+                                min_hole_clearance_nm: min_nm,
+                            });
+                        }
                     }
-                    let net_globs = extract_eq_values(cond, "A.NetName");
-                    for glob in &net_globs {
-                        rules.net_hole_clearances.push(NetHoleClearance {
-                            rule_name: rule_name.clone(),
-                            net_name_glob: glob.clone(),
-                            min_hole_clearance_nm: min_nm,
-                        });
-                    }
-                    if cond.is_empty() || layer_scope == "inner" || cond.contains("Through-hole") {
-                        rules.inner_pth_hole_clearance_nm = Some(
-                            rules
-                                .inner_pth_hole_clearance_nm
-                                .map_or(min_nm, |v| v.max(min_nm)),
-                        );
-                    }
+                    crate::dru_types::apply_type_constraint(
+                        &mut rules,
+                        &mut prios,
+                        prio,
+                        ctype,
+                        layer_scope,
+                        cond,
+                        min_nm,
+                    );
                 }
                 "annular_width" => {
                     rules.min_annular_width_nm =
                         Some(rules.min_annular_width_nm.map_or(min_nm, |v| v.max(min_nm)));
                 }
                 "clearance" => {
-                    if cond.is_empty() {
-                        rules.global_min_clearance_nm = Some(
-                            rules
-                                .global_min_clearance_nm
-                                .map_or(min_nm, |v| v.max(min_nm)),
-                        );
-                    } else if let Some(ref_name) = extract_same_ref(cond) {
+                    let scope = layer_scope.trim();
+                    if cond.trim().is_empty() {
+                        if scope.is_empty() {
+                            crate::dru_types::apply_global_clearance(
+                                &mut rules, &mut prios, prio, min_nm,
+                            );
+                        }
+                    } else if let Some(ref_name) = scope
+                        .is_empty()
+                        .then(|| crate::dru_types::parse_same_ref_cond(cond))
+                        .flatten()
+                    {
                         rules.pad_pair_overrides.push(PadPairClearanceOverride {
                             rule_name: rule_name.clone(),
                             reference: ref_name,
                             min_clearance_nm: min_nm,
                         });
-                    } else if !pair_condition_unsupported(cond)
+                    } else if !crate::dru_types::apply_type_constraint(
+                        &mut rules,
+                        &mut prios,
+                        prio,
+                        ctype,
+                        layer_scope,
+                        cond,
+                        min_nm,
+                    ) && scope.is_empty()
+                        && !pair_condition_unsupported(cond)
                         && !cond.contains("isCoupledDiffPair")
+                        && !legacy_has_extra_restriction(cond, false)
                     {
                         let a_vals = extract_class_values(cond, "A");
                         let b_vals = extract_class_values(cond, "B");
@@ -320,6 +335,18 @@ pub fn parse_dru(input: &str) -> Result<DruRules, DruError> {
                             });
                         }
                     }
+                }
+                "edge_clearance" | "hole_to_hole" | "track_width" | "via_diameter"
+                | "hole_size" => {
+                    crate::dru_types::apply_type_constraint(
+                        &mut rules,
+                        &mut prios,
+                        prio,
+                        ctype,
+                        layer_scope,
+                        cond,
+                        min_nm,
+                    );
                 }
                 _ => {}
             }

@@ -159,7 +159,7 @@ fn contained(b: &BoardIR, p: &PlaneIR, s: &SegmentIR) -> bool {
         return false;
     }
     let (px, py) = (-dy / len, dx / len);
-    let edge = b.rules.min_copper_edge_clearance_nm as f64;
+    let edge = b.zone_edge_clearance_nm() as f64;
     let three = [-min_half, 0.0, min_half];
     let offs: &[f64] = if min_half > 0.0 { &three } else { &[0.0] };
     offs.iter().all(|&off| {
@@ -178,9 +178,13 @@ fn clear(
     ids: &mut Vec<u32>,
 ) -> bool {
     let l = p.layer_idx;
-    let edge = b.rules.min_copper_edge_clearance_nm;
+    let edge = b.zone_edge_clearance_nm();
     let (a, c, e, f) = (s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm);
-    let clr = |n| b.pair_clearance_nm(p.net_id, n).max(p.clearance_nm);
+    let clr = |n| {
+        b.pair_clearance_nm(p.net_id, n)
+            .max(p.clearance_nm)
+            .max(b.rules.type_rules.zone_clearance_nm)
+    };
     let static_blocked = b.keepouts.iter().any(|k| {
         k.layer_mask & (1 << l) != 0 && (k.block_tracks || k.is_board_cutout) && {
             let distance = match k.circle {

@@ -705,6 +705,15 @@ class TuningProfileAndThermalTests(unittest.TestCase):
             profiles, _ = bio.parse_tuning_profiles(board, bad / "board.kicad_pcb")
             self.assertEqual([p["profile_name"] for p in profiles], ["GOOD"])
 
+    def test_emits_explicit_is_npth_flag_for_npth_vs_pth(self):
+        api = make_pcbnew()
+        pth = FakePad(pos=(0, 0), drill=(MM, MM), layers=(0, 2), attribute=api.PAD_ATTRIB_PTH)
+        npth = FakePad(pos=(2 * MM, 0), drill=(MM, MM), size=(2 * MM, 2 * MM), layers=(), attribute=api.PAD_ATTRIB_NPTH)
+        fp = SimpleNamespace(GetReference=lambda: "H1", Pads=lambda: [pth, npth], GetLocalClearance=lambda: 0)
+        board = FakeBoard(footprints=[fp])
+        meta = bio.extract_board_meta(api, board, None, "none")
+        self.assertEqual([p["is_npth"] for p in meta["pads"]], [False, True])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

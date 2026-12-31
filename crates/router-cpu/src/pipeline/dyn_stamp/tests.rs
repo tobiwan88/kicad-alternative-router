@@ -250,10 +250,10 @@ fn clearance_radii_match_drc_without_hole_copper_bloat() {
         drill_nm: 150_000,
         ..fvia.clone()
     };
-    // Matches `drc-check` `find_via_conflict` (`dr.max(o_dr) + vr.max(o_vr) + hclr`).
+    // Matches `drc-check` `find_via_conflict` (`via_pair_hole_reach_nm` = `max(dr+o_vr, o_dr+vr) + hclr`).
     assert_eq!(
         via_clearance_radii(&board, &asym_task, &small_fvia, 0, true),
-        (360_000, 750_000)
+        (360_000, 650_000)
     );
 
     let mut drc = DrcEngine::new(&board);
@@ -278,7 +278,7 @@ fn clearance_radii_match_drc_without_hole_copper_bloat() {
     }
     let legal_via = ViaIR {
         net_id: 1,
-        x_nm: 5_750_000,
+        x_nm: 5_650_000,
         diameter_nm: 600_000,
         drill_nm: 500_000,
         ..fvia
@@ -287,7 +287,7 @@ fn clearance_radii_match_drc_without_hole_copper_bloat() {
     asym_drc.add_via(small_fvia);
     assert!(asym_drc.is_via_legal(&legal_via, None));
     let illegal_via = ViaIR {
-        x_nm: 5_700_000,
+        x_nm: 5_600_000,
         ..legal_via
     };
     assert!(!asym_drc.is_via_legal(&illegal_via, None));

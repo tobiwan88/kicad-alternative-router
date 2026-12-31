@@ -216,7 +216,7 @@ impl RoutingGrid {
         let mut plane_net = vec![0u32; total_cells];
 
         let min_track_half = board.rules.min_track_width_nm / 2;
-        let min_edge_wire = board.rules.min_copper_edge_clearance_nm + min_track_half;
+        let min_edge_wire = board.seg_edge_clearance_nm().saturating_add(min_track_half);
         let max_via_r = board
             .via_defs
             .iter()
@@ -235,7 +235,7 @@ impl RoutingGrid {
             .map(|v| v.drill_nm / 2)
             .min()
             .unwrap_or(150_000);
-        let min_edge_via = board.rules.min_copper_edge_clearance_nm + min_via_r;
+        let min_edge_via = board.via_edge_clearance_nm().saturating_add(min_via_r);
 
         // 1. Mark outside board outline & edge clearance margin (Rayon-parallel over rows on large grids).
         let outline_flags: Vec<u8> = if plane_cells >= 50_000 {
@@ -301,14 +301,23 @@ impl RoutingGrid {
         }
 
         // 2. Mark keepouts (wire & via).
+        let tr = &board.rules.type_rules;
         for ko in &board.keepouts {
             let ko_clr = ko.clearance_nm.max(0);
-            let pad_w = min_track_half + ko_clr;
-            let pad_v = min_via_r + ko_clr;
+            let (ko_clr_w, ko_clr_v) = if ko.is_board_cutout {
+                (
+                    ko_clr.max(tr.track_edge_clearance_nm),
+                    ko_clr.max(tr.via_edge_clearance_nm),
+                )
+            } else {
+                (ko_clr, ko_clr)
+            };
+            let pad_w = min_track_half.saturating_add(ko_clr_w);
+            let pad_v = min_via_r.saturating_add(ko_clr_v);
             let pad_max = pad_w.max(pad_v);
             let Some((gx0, gx1)) = span_cells(
-                ko.bbox_nm.0 - pad_max,
-                ko.bbox_nm.2 + pad_max,
+                ko.bbox_nm.0.saturating_sub(pad_max),
+                ko.bbox_nm.2.saturating_add(pad_max),
                 origin_x_nm,
                 pitch_nm,
                 width,
@@ -316,8 +325,8 @@ impl RoutingGrid {
                 continue;
             };
             let Some((gy0, gy1)) = span_cells(
-                ko.bbox_nm.1 - pad_max,
-                ko.bbox_nm.3 + pad_max,
+                ko.bbox_nm.1.saturating_sub(pad_max),
+                ko.bbox_nm.3.saturating_add(pad_max),
                 origin_y_nm,
                 pitch_nm,
                 height,
@@ -365,20 +374,83 @@ impl RoutingGrid {
                 .max(pad.local_clearance_nm)
                 .max(max_net_hole_clr);
             let pad_cu_clr = board.rules.min_clearance_nm.max(pad.local_clearance_nm);
-            let clearance_via = min_via_r + pad_cu_clr;
-            let clearance_hole =
-                (pad.drill_nm / 2) + min_via_drill_r + board.rules.min_hole_to_hole_nm;
-            let clearance_hole_cu = (pad.drill_nm / 2)
-                + min_via_r
-                + board.rules.inner_pth_hole_clearance_nm.max(pad_hc);
-            let pad_r = pad.bound_r_nm
-                + clearance_via
-                    .max(clearance_hole)
-                    .max(clearance_hole_cu)
-                    .max(max_via_r);
+            let pad_cu_clr_wire = pad_cu_clr.max(tr.pad_to_track_clearance_nm);
+            let pad_cu_clr_via = if pad.net_id == 0 {
+                pad_cu_clr.max(tr.pad_to_via_clearance_nm)
+            } else {
+                pad_cu_clr
+            };
+            let is_npth = crate::is_npth_pad(pad);
+            let (extra_hc_wire_inner, extra_hc_wire_outer, extra_hc_via_outer, extra_hc_via_inner) =
+                if is_npth {
+                    (
+                        tr.npth_track_inner_nm,
+                        tr.npth_track_outer_nm,
+                        tr.npth_via_outer_nm.max(tr.via_pad_outer_nm),
+                        if layers <= 2 {
+                            0
+                        } else {
+                            tr.npth_via_inner_nm.max(tr.via_pad_inner_nm)
+                        },
+                    )
+                } else {
+                    (
+                        tr.pth_track_inner_nm,
+                        tr.pth_track_outer_nm,
+                        tr.pth_via_outer_nm.max(tr.via_pad_outer_nm),
+                        if layers <= 2 {
+                            0
+                        } else {
+                            tr.pth_via_inner_nm.max(tr.via_pad_inner_nm)
+                        },
+                    )
+                };
+            let extra_hc_via = extra_hc_via_outer.max(extra_hc_via_inner);
+            let pad_hc_wire_inner = pad_hc.max(extra_hc_wire_inner);
+            let pad_hc_wire_outer = pad_hc.max(extra_hc_wire_outer);
+            let pad_hc_via = if pad.net_id == 0 {
+                pad_hc.max(extra_hc_via)
+            } else {
+                pad_hc
+            };
+            let clearance_via = min_via_r.saturating_add(pad_cu_clr_via);
+            let hh_via_block = if pad.net_id == 0 || is_npth {
+                board.via_pad_hole_to_hole_nm(pad, false)
+            } else {
+                board
+                    .via_pad_hole_to_hole_nm(pad, true)
+                    .min(board.via_pad_hole_to_hole_nm(pad, false))
+            };
+            let clearance_hole = (pad.drill_nm / 2)
+                .saturating_add(min_via_drill_r)
+                .saturating_add(hh_via_block);
+            let clearance_hole_cu =
+                (pad.drill_nm / 2)
+                    .saturating_add(min_via_r)
+                    .saturating_add(if is_npth {
+                        pad_hc_via
+                    } else {
+                        board.rules.inner_pth_hole_clearance_nm.max(pad_hc_via)
+                    });
+            let mut pad_r_extra = clearance_via
+                .max(clearance_hole)
+                .max(clearance_hole_cu)
+                .max(max_via_r);
+            if extra_hc_wire_inner > 0
+                || extra_hc_wire_outer > 0
+                || tr.pad_to_track_clearance_nm > 0
+            {
+                let clearance_hole_wire = (pad.drill_nm / 2)
+                    .saturating_add(min_track_half)
+                    .saturating_add(pad_hc_wire_inner.max(pad_hc_wire_outer));
+                pad_r_extra = pad_r_extra
+                    .max(clearance_hole_wire)
+                    .max(min_track_half.saturating_add(pad_cu_clr_wire));
+            }
+            let pad_r = pad.bound_r_nm.saturating_add(pad_r_extra);
             let Some((gx0, gx1)) = span_cells(
-                pad.x_nm - pad_r,
-                pad.x_nm + pad_r,
+                pad.x_nm.saturating_sub(pad_r),
+                pad.x_nm.saturating_add(pad_r),
                 origin_x_nm,
                 pitch_nm,
                 width,
@@ -386,8 +458,8 @@ impl RoutingGrid {
                 continue;
             };
             let Some((gy0, gy1)) = span_cells(
-                pad.y_nm - pad_r,
-                pad.y_nm + pad_r,
+                pad.y_nm.saturating_sub(pad_r),
+                pad.y_nm.saturating_add(pad_r),
                 origin_y_nm,
                 pitch_nm,
                 height,
@@ -400,34 +472,47 @@ impl RoutingGrid {
                     let xn = origin_x_nm + x as i64 * pitch_nm;
                     let d_center = ((xn - pad.x_nm) as f64).hypot((yn - pad.y_nm) as f64);
                     if pad.is_through_hole {
-                        let req_hh = ((pad.drill_nm / 2)
-                            + min_via_drill_r
-                            + board.rules.min_hole_to_hole_nm)
+                        let req_hh = (pad.drill_nm / 2)
+                            .saturating_add(min_via_drill_r)
+                            .saturating_add(hh_via_block)
                             as f64;
-                        let req_hc = ((pad.drill_nm / 2) + min_via_r + pad_hc) as f64;
-                        let req_cu =
-                            pad_to_point_dist(pad, xn, yn) < (min_via_r + pad_cu_clr) as f64;
+                        let req_hc = (pad.drill_nm / 2)
+                            .saturating_add(min_via_r)
+                            .saturating_add(pad_hc_via) as f64;
+                        let req_cu = pad_to_point_dist(pad, xn, yn)
+                            < min_via_r.saturating_add(pad_cu_clr_via) as f64;
                         if d_center < req_hh || d_center < req_hc || req_cu {
                             set_bit(&mut via_block_bits, y * width + x);
                         }
-                        if pad.net_id == 0
-                            && d_center < ((pad.drill_nm / 2) + min_track_half + pad_hc) as f64
-                        {
-                            for l in 0..layers {
-                                set_bit(&mut static_obs_bits, (l * height + y) * width + x);
+                        if pad.net_id == 0 {
+                            let req_inner = (pad.drill_nm / 2)
+                                .saturating_add(min_track_half)
+                                .saturating_add(pad_hc_wire_inner)
+                                as f64;
+                            let req_outer = (pad.drill_nm / 2)
+                                .saturating_add(min_track_half)
+                                .saturating_add(pad_hc_wire_outer)
+                                as f64;
+                            if d_center < req_inner.max(req_outer) {
+                                for l in 0..layers {
+                                    let is_inner = l > 0 && l + 1 < layers;
+                                    if d_center < if is_inner { req_inner } else { req_outer } {
+                                        set_bit(&mut static_obs_bits, (l * height + y) * width + x);
+                                    }
+                                }
                             }
                         }
                     } else if pad.net_id == 0 {
                         // Static no-net obstacle pad (e.g., mechanical pad)
                         let d_pad = pad_to_point_dist(pad, xn, yn);
-                        if d_pad < (min_track_half + pad_cu_clr) as f64 {
+                        if d_pad < min_track_half.saturating_add(pad_cu_clr_wire) as f64 {
                             for l in 0..layers {
                                 if (pad.layer_mask & (1u64 << l)) != 0 {
                                     set_bit(&mut static_obs_bits, (l * height + y) * width + x);
                                 }
                             }
                         }
-                        if d_pad < (min_via_r + pad_cu_clr) as f64 {
+                        if d_pad < min_via_r.saturating_add(pad_cu_clr_via) as f64 {
                             set_bit(&mut via_block_bits, y * width + x);
                         }
                     }
@@ -473,10 +558,10 @@ impl RoutingGrid {
             if pad.is_through_hole || pad.hx_nm.min(pad.hy_nm) >= 1_000_000 {
                 continue;
             }
-            let reach = pad.bound_r_nm + edge_margin as i64;
+            let reach = pad.bound_r_nm.saturating_add(edge_margin as i64);
             let Some((gx0, gx1)) = span_cells(
-                pad.x_nm - reach,
-                pad.x_nm + reach,
+                pad.x_nm.saturating_sub(reach),
+                pad.x_nm.saturating_add(reach),
                 origin_x_nm,
                 pitch_nm,
                 width,
@@ -484,8 +569,8 @@ impl RoutingGrid {
                 continue;
             };
             let Some((gy0, gy1)) = span_cells(
-                pad.y_nm - reach,
-                pad.y_nm + reach,
+                pad.y_nm.saturating_sub(reach),
+                pad.y_nm.saturating_add(reach),
                 origin_y_nm,
                 pitch_nm,
                 height,
@@ -619,8 +704,14 @@ impl RoutingGrid {
             let via_r = via_dia / 2;
             let via_drill_r = via_drill / 2;
             let clr = own_clr.max(board.rules.min_clearance_nm);
-            let wire_r_cells = (((track_w / 2 + clr + pitch_nm - 1) / pitch_nm).clamp(1, 3)) as i32;
-            let via_r_cells = (((via_dia / 2 + clr + pitch_nm - 1) / pitch_nm).clamp(1, 4)) as i32;
+            let wire_clr_halo = clr.max(tr.track_to_track_clearance_nm);
+            let via_clr_halo = clr
+                .max(tr.via_to_via_clearance_nm)
+                .max(tr.via_to_track_clearance_nm);
+            let wire_r_cells =
+                (((track_w / 2 + wire_clr_halo + pitch_nm - 1) / pitch_nm).clamp(1, 3)) as i32;
+            let via_r_cells =
+                (((via_dia / 2 + via_clr_halo + pitch_nm - 1) / pitch_nm).clamp(1, 4)) as i32;
             profile_wire_halo_stamps.push(make_circle_stamp(wire_r_cells));
             profile_via_halo_stamps.push(make_circle_stamp(via_r_cells));
 
@@ -638,20 +729,101 @@ impl RoutingGrid {
                     board.pair_clearance_nm(rep_net, pad.net_id)
                 };
                 let pad_clr = exact_clr.max(pad.local_clearance_nm);
-                let mut pad_ihc = inner_hole_clr
-                    .max(pad.local_clearance_nm)
-                    .max(hole_clr_prof)
-                    .max(board.hole_clearance_for_net(pad.net_id));
+                let pad_clr_wire = pad_clr.max(tr.pad_to_track_clearance_nm);
+                let pad_clr_via = pad_clr.max(tr.pad_to_via_clearance_nm);
+                let is_npth = crate::is_npth_pad(pad);
+                let (extra_hc_wire, outer_hc_extra, extra_hc_via_outer, extra_hc_via_inner) =
+                    if is_npth {
+                        (
+                            tr.npth_track_inner_nm,
+                            tr.npth_track_outer_nm,
+                            tr.npth_via_outer_nm.max(tr.via_pad_outer_nm),
+                            if layers <= 2 {
+                                0
+                            } else {
+                                tr.npth_via_inner_nm.max(tr.via_pad_inner_nm)
+                            },
+                        )
+                    } else {
+                        (
+                            tr.pth_track_inner_nm,
+                            tr.pth_track_outer_nm,
+                            tr.pth_via_outer_nm.max(tr.via_pad_outer_nm),
+                            if layers <= 2 {
+                                0
+                            } else {
+                                tr.pth_via_inner_nm.max(tr.via_pad_inner_nm)
+                            },
+                        )
+                    };
+                let extra_hc_via = extra_hc_via_outer.max(extra_hc_via_inner);
+                let mut pad_ihc = (if is_npth {
+                    board.rules.min_hole_clearance_nm
+                } else {
+                    inner_hole_clr
+                })
+                .max(pad.local_clearance_nm)
+                .max(hole_clr_prof)
+                .max(board.hole_clearance_for_net(pad.net_id));
                 if pad.net_id == 0 {
                     pad_ihc = pad_ihc.max(board.hole_clearance_for_net(rep_net));
                 }
-                let reach = pad.bound_r_nm
-                    + via_r.max(track_half)
-                    + pad_clr.max(pad_ihc)
-                    + if pi == 0 { prox_extra as i64 } else { 0 };
+                let pad_ihc_wire = if extra_hc_wire > 0 {
+                    board
+                        .rules
+                        .min_hole_clearance_nm
+                        .max(pad.local_clearance_nm)
+                        .max(hole_clr_prof)
+                        .max(board.hole_clearance_for_net(pad.net_id))
+                        .max(if pad.net_id == 0 {
+                            board.hole_clearance_for_net(rep_net)
+                        } else {
+                            0
+                        })
+                        .max(extra_hc_wire)
+                } else {
+                    pad_ihc
+                };
+                let pad_ihc_via = pad_ihc.max(extra_hc_via);
+                let outer_hc_wire = if outer_hc_extra > 0 {
+                    let mut base = board
+                        .rules
+                        .min_hole_clearance_nm
+                        .max(pad.local_clearance_nm)
+                        .max(hole_clr_prof)
+                        .max(board.hole_clearance_for_net(pad.net_id))
+                        .max(outer_hc_extra);
+                    if pad.net_id == 0 {
+                        base = base.max(board.hole_clearance_for_net(rep_net));
+                    }
+                    base
+                } else {
+                    0
+                };
+                let hh_via_foreign = board
+                    .via_pad_hole_to_hole_nm(pad, false)
+                    .max(min_hole_to_hole);
+                let reach = pad
+                    .bound_r_nm
+                    .saturating_add(
+                        via_r.saturating_add(pad_clr_via.max(pad_ihc_via)).max(
+                            track_half
+                                .saturating_add(pad_clr_wire.max(pad_ihc_wire).max(outer_hc_wire)),
+                        ),
+                    )
+                    .saturating_add(if pi == 0 { prox_extra as i64 } else { 0 });
+                let reach = if hh_via_foreign > min_hole_to_hole {
+                    reach.max(
+                        hole_r
+                            .saturating_add(via_drill_r)
+                            .saturating_add(hh_via_foreign),
+                    )
+                } else {
+                    reach
+                };
                 let Some((gx0, gx1)) = span_cells(
-                    pad.x_nm - reach,
-                    pad.x_nm + reach,
+                    pad.x_nm.saturating_sub(reach),
+                    pad.x_nm.saturating_add(reach),
                     origin_x_nm,
                     pitch_nm,
                     width,
@@ -659,8 +831,8 @@ impl RoutingGrid {
                     continue;
                 };
                 let Some((gy0, gy1)) = span_cells(
-                    pad.y_nm - reach,
-                    pad.y_nm + reach,
+                    pad.y_nm.saturating_sub(reach),
+                    pad.y_nm.saturating_add(reach),
                     origin_y_nm,
                     pitch_nm,
                     height,
@@ -672,11 +844,19 @@ impl RoutingGrid {
                 } else {
                     pad.net_id
                 };
-                let t_req = (track_half + pad_clr) as f64;
-                let v_req = (via_r + pad_clr) as f64;
-                let h_req_wire = (hole_r + track_half + pad_ihc) as f64;
-                let h_req_via = ((hole_r + via_drill_r + min_hole_to_hole)
-                    .max(hole_r + via_r + pad_ihc)) as f64;
+                let t_req = track_half.saturating_add(pad_clr_wire) as f64;
+                let v_req = via_r.saturating_add(pad_clr_via) as f64;
+                let h_req_wire = hole_r
+                    .saturating_add(track_half)
+                    .saturating_add(pad_ihc_wire) as f64;
+                let h_req_wire_outer = hole_r
+                    .saturating_add(track_half)
+                    .saturating_add(outer_hc_wire) as f64;
+                let h_req_via = hole_r
+                    .saturating_add(via_drill_r)
+                    .saturating_add(hh_via_foreign)
+                    .max(hole_r.saturating_add(via_r).saturating_add(pad_ihc_via))
+                    as f64;
                 let prox_req = t_req + prox_extra;
 
                 for y in gy0..=gy1 {
@@ -739,6 +919,20 @@ impl RoutingGrid {
                                 }
                             }
                         }
+                        if outer_hc_extra > 0
+                            && pad.is_through_hole
+                            && hole_r > 0
+                            && d_center < h_req_wire_outer
+                        {
+                            for l in [0usize, layers.saturating_sub(1)] {
+                                let idx = (l * height + y) * width + x;
+                                if pad_owner[idx] == 0 {
+                                    pad_owner[idx] = owner_val;
+                                } else if pad_owner[idx] != owner_val {
+                                    pad_owner[idx] = u32::MAX;
+                                }
+                            }
+                        }
                         if d_cu < v_req
                             || (pad.is_through_hole && hole_r > 0 && d_center < h_req_via)
                         {
@@ -764,15 +958,35 @@ impl RoutingGrid {
                 } else {
                     board.pair_clearance_nm(rep_net, seg.net_id)
                 };
-                let r_wire = (seg.width_nm / 2 + track_half + seg_clr).max(0);
-                let r_via = (seg.width_nm / 2 + via_r + seg_clr).max(0);
+                let r_wire = (seg.width_nm / 2)
+                    .saturating_add(track_half)
+                    .saturating_add(seg_clr.max(tr.track_to_track_clearance_nm))
+                    .max(0);
+                let is_inner_seg = seg.layer_idx > 0 && seg.layer_idx + 1 < layers;
+                let vt_clr = if is_inner_seg {
+                    tr.via_track_inner_nm
+                } else {
+                    tr.via_track_outer_nm
+                };
+                let r_via_hole = if via_drill_r > 0 && vt_clr > 0 {
+                    (seg.width_nm / 2)
+                        .saturating_add(via_drill_r)
+                        .saturating_add(vt_clr)
+                } else {
+                    0
+                };
+                let r_via = (seg.width_nm / 2)
+                    .saturating_add(via_r)
+                    .saturating_add(seg_clr.max(tr.via_to_track_clearance_nm))
+                    .max(r_via_hole)
+                    .max(0);
                 let r_max = r_wire.max(r_via);
                 if seg.layer_idx >= layers {
                     continue;
                 }
                 let Some((gx0, gx1)) = span_cells(
-                    seg.ax_nm.min(seg.bx_nm) - r_max,
-                    seg.ax_nm.max(seg.bx_nm) + r_max,
+                    seg.ax_nm.min(seg.bx_nm).saturating_sub(r_max),
+                    seg.ax_nm.max(seg.bx_nm).saturating_add(r_max),
                     origin_x_nm,
                     pitch_nm,
                     width,
@@ -780,8 +994,8 @@ impl RoutingGrid {
                     continue;
                 };
                 let Some((gy0, gy1)) = span_cells(
-                    seg.ay_nm.min(seg.by_nm) - r_max,
-                    seg.ay_nm.max(seg.by_nm) + r_max,
+                    seg.ay_nm.min(seg.by_nm).saturating_sub(r_max),
+                    seg.ay_nm.max(seg.by_nm).saturating_add(r_max),
                     origin_y_nm,
                     pitch_nm,
                     height,
@@ -823,30 +1037,73 @@ impl RoutingGrid {
                 } else {
                     board.pair_clearance_nm(rep_net, v.net_id)
                 };
-                let r_wire = (v.diameter_nm / 2 + track_half + via_clr).max(0);
-                let r_via = (v.diameter_nm / 2 + via_r + via_clr)
-                    .max(v.drill_nm / 2 + via_drill_r + min_hole_to_hole)
+                let lo = v.top_layer.min(v.bottom_layer);
+                let hi = v.top_layer.max(v.bottom_layer);
+                let has_inner_v = layers > 2 && lo <= hi && lo < layers - 1 && hi > 0;
+                let r_wire_base = (v.diameter_nm / 2)
+                    .saturating_add(track_half)
+                    .saturating_add(via_clr.max(tr.via_to_track_clearance_nm))
+                    .max(0);
+                let rw_for = |vt_clr: i64| {
+                    let h = if v.drill_nm > 0 && vt_clr > 0 {
+                        (v.drill_nm / 2)
+                            .saturating_add(track_half)
+                            .saturating_add(vt_clr)
+                    } else {
+                        0
+                    };
+                    r_wire_base.max(h)
+                };
+                let r_wire_outer = rw_for(tr.via_track_outer_nm);
+                let r_wire_inner = if has_inner_v {
+                    rw_for(tr.via_track_inner_nm)
+                } else {
+                    r_wire_outer
+                };
+                let r_wire = r_wire_outer.max(r_wire_inner);
+                let vv_leaf =
+                    tr.via_via_outer_nm
+                        .max(if has_inner_v { tr.via_via_inner_nm } else { 0 });
+                let vv_hc = board
+                    .hole_clearance_for_net(v.net_id)
+                    .max(hole_clr_prof)
+                    .max(vv_leaf);
+                let r_via = (v.diameter_nm / 2)
+                    .saturating_add(via_r)
+                    .saturating_add(via_clr.max(tr.via_to_via_clearance_nm))
                     .max(
-                        v.drill_nm / 2
-                            + via_r
-                            + board.hole_clearance_for_net(v.net_id).max(hole_clr_prof),
-                    );
+                        (v.drill_nm / 2)
+                            .saturating_add(via_drill_r)
+                            .saturating_add(board.via_via_hole_to_hole_nm(false)),
+                    )
+                    .max(crate::via_pair_hole_reach_nm(
+                        via_r,
+                        via_drill_r,
+                        v.diameter_nm / 2,
+                        v.drill_nm / 2,
+                        vv_hc,
+                    ));
                 let r_max = r_wire.max(r_via);
-                let Some((gx0, gx1)) =
-                    span_cells(v.x_nm - r_max, v.x_nm + r_max, origin_x_nm, pitch_nm, width)
-                else {
+                let Some((gx0, gx1)) = span_cells(
+                    v.x_nm.saturating_sub(r_max),
+                    v.x_nm.saturating_add(r_max),
+                    origin_x_nm,
+                    pitch_nm,
+                    width,
+                ) else {
                     continue;
                 };
                 let Some((gy0, gy1)) = span_cells(
-                    v.y_nm - r_max,
-                    v.y_nm + r_max,
+                    v.y_nm.saturating_sub(r_max),
+                    v.y_nm.saturating_add(r_max),
                     origin_y_nm,
                     pitch_nm,
                     height,
                 ) else {
                     continue;
                 };
-                let rw_f = r_wire as f64 + 500.0;
+                let rw_outer_f = r_wire_outer as f64 + 500.0;
+                let rw_inner_f = r_wire_inner as f64 + 500.0;
                 let rv_f = r_via as f64 + 500.0;
                 let tl = v.top_layer.min(layers.saturating_sub(1));
                 let bl = v.bottom_layer.min(layers.saturating_sub(1));
@@ -855,13 +1112,16 @@ impl RoutingGrid {
                     for x in gx0..=gx1 {
                         let xn = origin_x_nm + x as i64 * pitch_nm;
                         let d = ((xn - v.x_nm) as f64).hypot((yn - v.y_nm) as f64);
-                        if d <= rw_f {
+                        if d <= rw_outer_f.max(rw_inner_f) {
                             for l in tl..=bl {
-                                let idx = (l * height + y) * width + x;
-                                if pad_owner[idx] == 0 {
-                                    pad_owner[idx] = owner_val;
-                                } else if pad_owner[idx] != owner_val {
-                                    pad_owner[idx] = u32::MAX;
+                                let is_inner_l = l > 0 && l + 1 < layers;
+                                if d <= if is_inner_l { rw_inner_f } else { rw_outer_f } {
+                                    let idx = (l * height + y) * width + x;
+                                    if pad_owner[idx] == 0 {
+                                        pad_owner[idx] = owner_val;
+                                    } else if pad_owner[idx] != owner_val {
+                                        pad_owner[idx] = u32::MAX;
+                                    }
                                 }
                             }
                         }
@@ -1175,6 +1435,7 @@ mod tests {
             corner_r_nm: 0,
             angle_deg: 0.0,
             is_through_hole,
+            is_npth: false,
             drill_nm: if is_through_hole { 300_000 } else { 0 },
             local_clearance_nm: 0,
             bound_r_nm: ((hx_nm as f64).hypot(hy_nm as f64)) as i64,
@@ -1609,3 +1870,7 @@ mod tests {
         assert!(cells <= 2_400_000, "pitch {pitch} cells {cells}");
     }
 }
+
+#[cfg(test)]
+#[path = "grid_type_tests.rs"]
+mod grid_type_tests;

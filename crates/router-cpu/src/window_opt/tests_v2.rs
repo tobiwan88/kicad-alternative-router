@@ -144,7 +144,9 @@ fn t49_raster_agrees_with_drc() {
             "asymmetric {p:?}"
         );
     }
-    assert!(r.movable.vias.contains(&(x, y + 15)));
+    // Exact reach = max(250+200, 100+300)+200 = 650 um (13 cells), so y+12 is blocked and y+15 is legal.
+    assert!(r.movable.vias.contains(&(x, y + 12)));
+    assert!(!r.movable.vias.contains(&(x, y + 15)));
 }
 
 fn route(b: &BoardIR, g: &RoutingGrid, d: &mut DrcEngine, ports: &[Vec<TapPort>]) {

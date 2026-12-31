@@ -1120,6 +1120,7 @@ def extract_board_meta(pcbnew: Any, board: Any, pcb_path: str | Path | None, str
                     "angle_deg": angle_deg,
                     "drill_nm": drill_nm,
                     "is_through_hole": bool(is_th),
+                    "is_npth": bool(attr == pcbnew.PAD_ATTRIB_NPTH),
                     "roundrect_radius_nm": int(rr),
                     "local_clearance_nm": max(pad_lc, fp_lc),
                     **pad_thermal_fields(pad, fp),

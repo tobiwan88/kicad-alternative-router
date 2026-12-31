@@ -84,8 +84,8 @@ pub(super) fn expand_centerline_to_pair(
             .net(dp.neg_net)
             .via_def_idx
             .min(board.via_defs.len() - 1)];
-        let via_clr = board.pair_clearance_nm(dp.pos_net, dp.neg_net);
-        let via_hh = board.rules.min_hole_to_hole_nm;
+        let via_clr = board.via_via_clearance_nm(dp.pos_net, dp.neg_net);
+        let via_hh = board.via_via_hole_to_hole_nm(false);
         let via_offset = ((vd_p.diameter_nm / 2 + vd_n.diameter_nm / 2 + via_clr)
             .max(vd_p.drill_nm / 2 + vd_n.drill_nm / 2 + via_hh) as f64
             * 0.5

@@ -17,6 +17,7 @@ fn pad(id: usize, x: i64, y: i64, hx: i64) -> PadIR {
         corner_r_nm: 0,
         angle_deg: 0.0,
         is_through_hole: false,
+        is_npth: false,
         drill_nm: 0,
         local_clearance_nm: 0,
         bound_r_nm: hx.max(150_000),

@@ -278,3 +278,59 @@ fn negative_via_diameter_stays_indexed_across_add_rollback_and_remove() {
     drc.remove_via(vid);
     check_parity(&drc, false, "after remove_via");
 }
+
+#[test]
+fn spatial_dyn_stamp_includes_type_rules_beyond_base_clearance() {
+    let mut board = test_board("type_rules_spatial", 24000);
+    board.rules.type_rules.track_to_track_clearance_nm = 2_600_000;
+    board.rules.type_rules.via_track_outer_nm = 2_400_000;
+    board.rules.type_rules.via_diff_net_hole_to_hole_nm = 2_800_000;
+    let grid = RoutingGrid::build(&board, 500_000);
+    let mut drc = DrcEngine::new(&board);
+    drc.add_segment(SegmentIR {
+        net_id: 2,
+        layer_idx: 0,
+        width_nm: 200_000,
+        ax_nm: 15_000_000,
+        ay_nm: 18_000_000,
+        bx_nm: 15_000_000,
+        by_nm: 22_000_000,
+    });
+    drc.add_via(ViaIR {
+        net_id: 2,
+        x_nm: 25_000_000,
+        y_nm: 20_000_000,
+        diameter_nm: 400_000,
+        drill_nm: 300_000,
+        via_def_idx: 0,
+        top_layer: 0,
+        bottom_layer: 3,
+    });
+    let task = RouteTask {
+        id: 0,
+        net_id: 1,
+        class_id: 0,
+        width_nm: 200_000,
+        via_dia_nm: 600_000,
+        via_drill_nm: 500_000,
+        via_def_idx: 0,
+        src_pad_id: 0,
+        goal: TaskGoal::Pad(1),
+        est_dist_nm: 6_000_000,
+        bbox_nm: (18_000_000, 20_000_000, 24_000_000, 20_000_000),
+    };
+    let (x0, y0) = grid.nm_to_cell_clamped(17_000_000, 18_000_000);
+    let (x1, y1) = grid.nm_to_cell_clamped(24_000_000, 22_000_000);
+    let window = (x0, y0, x1, y1);
+    for exact in [false, true] {
+        let mut sc = AStarScratch::new(grid.total_cells(), grid.width * grid.height);
+        sc.exact_stamps = exact;
+        stamp_committed_in_window_spatial(&grid, &board, &drc, &task, &mut sc, 0, window);
+        let got_cells: Vec<bool> = sc.dyn_stamp.iter().map(|&g| g == sc.dyn_gen).collect();
+        let got_vias: Vec<bool> = sc.dyn_via_stamp.iter().map(|&g| g == sc.dyn_gen).collect();
+        let (exp_cells, exp_vias) =
+            full_scan_reference(&grid, &board, &drc, &task, window, exact, false);
+        assert_eq!(got_cells, exp_cells, "exact={exact} cells");
+        assert_eq!(got_vias, exp_vias, "exact={exact} vias");
+    }
+}

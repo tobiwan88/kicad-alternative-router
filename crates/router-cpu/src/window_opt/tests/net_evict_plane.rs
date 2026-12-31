@@ -19,6 +19,7 @@ fn smd_pad(id: usize, net_id: u32, x_nm: i64, y_nm: i64, layer_mask: u64) -> Pad
         corner_r_nm: 0,
         angle_deg: 0.0,
         is_through_hole: false,
+        is_npth: false,
         drill_nm: 0,
         bound_r_nm: 150_000,
         local_clearance_nm: 0,

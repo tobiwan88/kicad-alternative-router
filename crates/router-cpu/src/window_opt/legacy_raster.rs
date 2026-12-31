@@ -97,10 +97,11 @@ pub(crate) fn collect_live_blocks(
             continue;
         }
         let (cx, cy) = grid.nm_to_cell_clamped(via.x_nm, via.y_nm);
-        let clr = board.pair_clearance_nm(own_net, via.net_id);
-        let r_wire = own_hw + via.diameter_nm / 2 + clr;
-        let r_via = (own_vr + via.diameter_nm / 2 + clr + board.hole_clearance_for_net(own_net))
-            .max(own_dr + via.drill_nm / 2 + board.rules.min_hole_to_hole_nm);
+        let clr_sw = board.seg_via_clearance_nm(own_net, via.net_id);
+        let clr_vv = board.via_via_clearance_nm(own_net, via.net_id);
+        let r_wire = own_hw + via.diameter_nm / 2 + clr_sw;
+        let r_via = (own_vr + via.diameter_nm / 2 + clr_vv + board.hole_clearance_for_net(own_net))
+            .max(own_dr + via.drill_nm / 2 + board.via_via_hole_to_hole_nm(false));
         let lo = via.top_layer.min(via.bottom_layer);
         let hi = via
             .top_layer

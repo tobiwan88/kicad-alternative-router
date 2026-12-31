@@ -52,6 +52,7 @@ fn pad(
         corner_r_nm: radius,
         angle_deg: 0.0,
         is_through_hole: through,
+        is_npth: false,
         drill_nm: drill,
         bound_r_nm: radius.max(drill / 2),
         local_clearance_nm: 0,

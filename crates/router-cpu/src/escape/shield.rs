@@ -83,12 +83,23 @@ impl SiteShield {
     }
 
     fn site(&self, board: &BoardIR, grid: &RoutingGrid, via: &ViaIR) -> Site {
-        let clr = board.pair_clearance_nm(via.net_id, via.net_id);
-        let hole_clr = board.hole_clearance_for_net(via.net_id);
+        let clr_vv = board.via_via_clearance_nm(via.net_id, via.net_id);
+        let clr_sw = board.seg_via_clearance_nm(via.net_id, via.net_id);
+        let has_inner = board.num_layers() > 2;
+        let hole_clr_sw = board
+            .seg_via_hole_clearance_nm(via.net_id, via.net_id, false)
+            .max(if has_inner {
+                board.seg_via_hole_clearance_nm(via.net_id, via.net_id, true)
+            } else {
+                0
+            });
+        let hole_clr_vv = board.via_via_hole_clearance_nm(via.net_id, via.net_id, has_inner);
         let (via_r, drill_r) = (via.diameter_nm / 2, via.drill_nm / 2);
-        let keep = (via_r + clr).max(drill_r + hole_clr);
-        let wire_r = keep + board.net(via.net_id).width_nm / 2;
-        let via_reach = (via_r + keep).max(2 * drill_r + board.rules.min_hole_to_hole_nm);
+        let wire_r =
+            (via_r + clr_sw).max(drill_r + hole_clr_sw) + board.net(via.net_id).width_nm / 2;
+        let via_reach = (2 * via_r + clr_vv)
+            .max(via_r + drill_r + hole_clr_vv)
+            .max(2 * drill_r + board.via_via_hole_to_hole_nm(false));
         let at_nm = (via.x_nm, via.y_nm);
         let mut keys = columns_within(grid, at_nm, wire_r);
         let ring = columns_within(grid, at_nm, via_reach);

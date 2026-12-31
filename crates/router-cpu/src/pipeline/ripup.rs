@@ -314,7 +314,7 @@ pub(crate) fn route_task_drc_clean_seeded(
                 bad_via_idx = via_budget_excess_idx(drc, &vias, remaining_vias);
             }
             if bad_via_idx.is_none() {
-                bad_via_idx = intra_path_bad_via(&vias, board.rules.min_hole_to_hole_nm);
+                bad_via_idx = intra_path_bad_via(&vias, board.via_via_hole_to_hole_nm(true));
             }
             if bad_seg_idx.is_none() && bad_via_idx.is_none() {
                 return Some((segs, vias, gpath));

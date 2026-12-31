@@ -21,6 +21,7 @@ pub(super) fn pad(id: usize, net_id: u32, x_nm: i64, y_nm: i64, layer_mask: u64)
         corner_r_nm: 300_000,
         angle_deg: 0.0,
         is_through_hole: th,
+        is_npth: false,
         drill_nm: if th { 300_000 } else { 0 },
         bound_r_nm: 300_000,
         local_clearance_nm: 0,

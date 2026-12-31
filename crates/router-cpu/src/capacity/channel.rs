@@ -74,7 +74,7 @@ struct Obstacle {
     keep: i64,
 }
 
-fn pad_obstacle(pad: &PadIR, rule: &LaneRule) -> Obstacle {
+fn pad_obstacle(pad: &PadIR, rule: &LaneRule, pad_to_track_clr_nm: i64) -> Obstacle {
     let (s, c) = pad.angle_deg.to_radians().sin_cos();
     let (hx, hy) = (pad.hx_nm as f64, pad.hy_nm as f64);
     let ex = ((hx * c).abs() + (hy * s).abs()).ceil() as i64;
@@ -82,7 +82,11 @@ fn pad_obstacle(pad: &PadIR, rule: &LaneRule) -> Obstacle {
     Obstacle {
         lo: (pad.x_nm - ex, pad.y_nm - ey),
         hi: (pad.x_nm + ex, pad.y_nm + ey),
-        keep: rule.clr.max(pad.local_clearance_nm) + rule.width / 2,
+        keep: rule
+            .clr
+            .max(pad.local_clearance_nm)
+            .max(pad_to_track_clr_nm)
+            + rule.width / 2,
     }
 }
 
@@ -92,11 +96,12 @@ fn layer_obstacles(
     vias: &[ViaIR],
     rule: &LaneRule,
 ) -> Vec<Obstacle> {
+    let pad_clr = board.rules.type_rules.pad_to_track_clearance_nm;
     let mut out: Vec<Obstacle> = board
         .pads
         .iter()
         .filter(|p| p.layer_mask & (1u64 << layer) != 0)
-        .map(|p| pad_obstacle(p, rule))
+        .map(|p| pad_obstacle(p, rule, pad_clr))
         .collect();
     let segs = board.fixed_segments.iter().filter(|s| s.layer_idx == layer);
     out.extend(segs.map(|s| Obstacle {

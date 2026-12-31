@@ -66,7 +66,7 @@ pub(crate) fn try_commit_geometry(drc: &mut DrcEngine, segs: &[SegmentIR], vias:
         if !drc.is_via_legal(v, None) {
             return false;
         }
-        // Check candidate-to-candidate drill spacing (regardless of net identity!).
+        // Check candidate-to-candidate drill spacing, copper clearance, and hole clearance.
         for o in &vias[(i + 1)..] {
             let dc = ((v.x_nm - o.x_nm) as f64).hypot((v.y_nm - o.y_nm) as f64);
             let same_net = v.net_id == o.net_id && v.net_id != 0;
@@ -74,10 +74,29 @@ pub(crate) fn try_commit_geometry(drc: &mut DrcEngine, segs: &[SegmentIR], vias:
                 continue;
             }
             if v.drill_nm > 0 && o.drill_nm > 0 {
-                let hh = v.drill_nm / 2 + o.drill_nm / 2 + drc.board.rules.min_hole_to_hole_nm;
+                let hh =
+                    v.drill_nm / 2 + o.drill_nm / 2 + drc.board.via_via_hole_to_hole_nm(same_net);
                 if dc < hh as f64 - 0.5 {
                     return false;
                 }
+            }
+            if same_net {
+                continue;
+            }
+            let vr = v.diameter_nm / 2;
+            let o_vr = o.diameter_nm / 2;
+            let clr = drc.board.via_via_clearance_nm(v.net_id, o.net_id);
+            if dc < (vr + o_vr + clr) as f64 - 0.5 {
+                return false;
+            }
+            let has_inner = drc.board.vias_share_inner_layer(v, o);
+            let hc_clr = drc
+                .board
+                .via_via_hole_clearance_nm(v.net_id, o.net_id, has_inner);
+            let hc =
+                grid_core::via_pair_hole_reach_nm(vr, v.drill_nm / 2, o_vr, o.drill_nm / 2, hc_clr);
+            if hc > 0 && dc < hc as f64 - 0.5 {
+                return false;
             }
         }
     }
@@ -110,3 +129,7 @@ pub(crate) fn commit_geometry(
     }
     (sids, vids)
 }
+
+#[cfg(test)]
+#[path = "commit_tests.rs"]
+mod tests;

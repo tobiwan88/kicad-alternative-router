@@ -1835,6 +1835,7 @@ fn local_window_fixture() -> (BoardIR, RoutingGrid, Vec<LocalWindowTask>) {
         corner_r_nm: 0,
         angle_deg: 0.0,
         is_through_hole: false,
+        is_npth: false,
         drill_nm: 0,
         bound_r_nm: 565_685,
         local_clearance_nm: 0,

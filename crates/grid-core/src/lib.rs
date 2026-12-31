@@ -11,6 +11,7 @@ pub mod ir;
 pub mod package;
 mod pad_thermal;
 pub mod tuning;
+pub mod type_rules;
 
 pub use constraints::{
     compile_constraints, detect_auto_diff_pairs, export_constraints_to_dru, matches_pattern,
@@ -33,3 +34,4 @@ pub use ir::{
 };
 pub use pad_thermal::PadThermal;
 pub use tuning::{TuningLayerEntry, TuningProfile, TuningProfiles};
+pub use type_rules::{is_npth_pad, via_pair_hole_reach_nm, TypeRules};

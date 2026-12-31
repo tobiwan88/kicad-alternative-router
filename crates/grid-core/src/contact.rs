@@ -186,6 +186,7 @@ mod tests {
             corner_r_nm: corner_r,
             angle_deg: angle,
             is_through_hole: false,
+            is_npth: false,
             drill_nm: 0,
             local_clearance_nm: 0,
             bound_r_nm: ((hx as f64).hypot(hy as f64)).ceil() as i64,
