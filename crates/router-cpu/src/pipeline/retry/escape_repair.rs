@@ -40,8 +40,7 @@ fn try_joint_trial(
         dst: s.dst_pad,
         before: s.before,
         avoid: &[],
-        grids: s.grids,
-        prefix: "t",
+        pair: super::roi::RepairPair::Target(s.grids),
     };
     let (t_res, tv) = route_pair_step(ctx, tx, &base_step, main_sc);
     *t_max_v = (*t_max_v).max(tv);

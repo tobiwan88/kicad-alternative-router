@@ -348,12 +348,11 @@ fn main_grid_fallback_enforces_smd_policy_and_rolls_back() {
     let task = make_pair_task(&b, 1, 100_000, (0, 1, 223_000_000));
     let c = CompiledConstraints::empty(&b);
     let step = Step {
-        grids: None,
+        pair: super::roi::RepairPair::Target(None),
         task: &task,
         dst: 1,
         before: &before,
         avoid: &[],
-        prefix: "t",
     };
     for allow_vip in [false, true] {
         let cfg = RouterConfig {

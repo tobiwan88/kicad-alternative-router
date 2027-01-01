@@ -1,7 +1,7 @@
 use super::escape_diag::roi_err_tag;
 use super::escape_tx::commit_step;
 use super::mask::AvoidZone;
-use super::roi::{search_local_roi_fast, TargetGrids};
+use super::roi::{search_local_roi_fast, RepairPair, TargetGrids};
 use super::route::{search_main_grid, LocalRouteCtx};
 use crate::{
     geometry::connectivity::NetPartition,
@@ -18,8 +18,7 @@ pub(super) struct Step<'a> {
     pub dst: usize,
     pub before: &'a NetPartition,
     pub avoid: &'a [AvoidZone],
-    pub grids: Option<&'a TargetGrids>,
-    pub prefix: &'static str,
+    pub pair: RepairPair<'a>,
 }
 
 pub(super) fn try_direct_pair(
@@ -35,7 +34,7 @@ pub(super) fn try_direct_pair(
     let (mut closed, mut reason) = (0usize, "grid_limit".to_string());
     let (mut next_pitch, mut tried_100k) = (Some(75_000i64), false);
     while let Some(pitch) = next_pitch.take() {
-        match search_local_roi_fast(ctx, d, &task, dst, pitch, grids, &[]) {
+        match search_local_roi_fast(ctx, d, &task, dst, pitch, RepairPair::Target(grids), &[]) {
             Ok(out) => {
                 let pg = guard.get_or_insert_with(|| {
                     PlaneGuard::capture_with(ctx.board, d, ctx.cfg.phase6.plane_guard_mode())
@@ -76,9 +75,10 @@ fn try_pitch_once(
     s: &Step<'_>,
     pitch: i64,
 ) -> Result<NetPartition, (&'static str, String, usize)> {
-    let out = search_local_roi_fast(ctx, tx.query(), s.task, s.dst, pitch, s.grids, s.avoid)
-        .map_err(|(tag, v)| (tag, roi_err_tag(s.prefix, tag), v))?;
-    commit_step(ctx, tx, s.task.net_id, out, s.before, s.prefix).map_err(|e| ("commit", e, 0))
+    let out = search_local_roi_fast(ctx, tx.query(), s.task, s.dst, pitch, s.pair, s.avoid)
+        .map_err(|(tag, v)| (tag, roi_err_tag(s.pair.prefix(), tag), v))?;
+    commit_step(ctx, tx, s.task.net_id, out, s.before, s.pair.prefix())
+        .map_err(|e| ("commit", e, 0))
 }
 
 fn try_adaptive_roi(
@@ -117,10 +117,10 @@ fn try_main_grid(
 ) -> (Result<NetPartition, String>, usize) {
     let out = match search_main_grid(ctx, tx.query(), s.task, fast, main_sc) {
         Ok(out) => out,
-        Err((tag, v)) => return (Err(roi_err_tag(s.prefix, tag)), v),
+        Err((tag, v)) => return (Err(roi_err_tag(s.pair.prefix(), tag)), v),
     };
     (
-        commit_step(ctx, tx, s.task.net_id, out, s.before, s.prefix),
+        commit_step(ctx, tx, s.task.net_id, out, s.before, s.pair.prefix()),
         0,
     )
 }
@@ -132,7 +132,7 @@ fn try_main_escalate(
     main_sc: &mut Option<AStarScratch>,
 ) -> (Result<NetPartition, String>, usize) {
     let (r, mut mv) = try_main_grid(ctx, tx, s, true, main_sc);
-    if r.is_ok() || s.prefix != "r" || mv < CAP_VISITED {
+    if r.is_ok() || !matches!(s.pair, RepairPair::Reconnect) || mv < CAP_VISITED {
         return (r, mv);
     }
     let (rf, vf) = try_main_grid(ctx, tx, s, false, main_sc);
@@ -176,7 +176,7 @@ pub(super) fn route_pair_step(
             return (m1, max_v);
         }
         let mut m_err = m1.err().unwrap_or_default();
-        if s.prefix == "r" {
+        if matches!(s.pair, RepairPair::Reconnect) {
             let (m2, v2) = try_main_escalate(ctx, tx, &rs, main_sc);
             max_v = max_v.max(v2);
             if m2.is_ok() {

@@ -2,6 +2,7 @@ use super::{
     axial,
     axial_tests::leads,
     cage::{collect_targets, BlockerSeed},
+    roi::RepairPair,
     route::LocalRouteCtx,
 };
 use crate::{
@@ -149,9 +150,41 @@ fn via_removal_reveals_exits_beyond_a_full_quadrant_quota() {
     let seeds = [seed(3, 8_000_000), seed(2, 6_300_000)];
     let before = format!("{:?}", d.vias);
     let mut ports = Vec::new();
-    axial::append(&g, &mut d, &task, &b.pads[0], &mut ports);
+    let target = RepairPair::Target(None);
+    axial::append(&g, &mut d, &task, &b.pads[0], &mut ports, target);
     assert_eq!(ports.len(), 16);
     let ranked = axial::rank_trials(&ctx, &mut d, &task, &seeds, 1);
     assert_eq!(ranked[0].1[0].net_id, 2);
     assert_eq!(format!("{:?}", d.vias), before);
+}
+
+#[test]
+fn reconnect_keeps_short_exits_and_adds_longer_legal_ones() {
+    let b = leads();
+    let mut d = DrcEngine::new(&b);
+    let g = RoutingGrid::build(&b, 50_000);
+    let task = make_pair_task(&b, 1, 100_000, (0, 1, 2_000_000));
+    let pad = &b.pads[0];
+    let mut exits = |pair| {
+        let mut ports = Vec::new();
+        axial::append(&g, &mut d, &task, pad, &mut ports, pair);
+        let mut quadrants = [0; 4];
+        for port in &ports {
+            let (x, y) = g.cell_to_nm(port.gx, port.gy);
+            let q = 2 * usize::from(x > pad.x_nm) + usize::from(y > pad.y_nm);
+            quadrants[q] += 1;
+            let leg = segment(1, 0, (pad.x_nm, pad.y_nm), (x, y));
+            for s in crate::geometry::bend::split(leg, true) {
+                assert!(d.is_segment_legal(&s, None));
+            }
+        }
+        (ports, quadrants)
+    };
+    let (short, counts) = exits(RepairPair::Target(None));
+    assert_eq!(counts, [4; 4]);
+    let (long, counts) = exits(RepairPair::Reconnect);
+    assert_eq!(counts, [16; 4]);
+    assert!(short
+        .iter()
+        .all(|p| long.iter().any(|q| (p.gx, p.gy) == (q.gx, q.gy))));
 }

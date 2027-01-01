@@ -1,4 +1,4 @@
-use super::{axial, cage::collect_targets};
+use super::{axial, cage::collect_targets, roi::RepairPair};
 use crate::{
     escape::tests::{ball_grid, board, qfn, segment},
     geometry::{bend, path_to_geometry},
@@ -93,7 +93,7 @@ fn live_copper_blocks_the_axial_leg_and_keeps_the_other_side() {
     let mut d = DrcEngine::new(&b);
     let collect = |d: &mut DrcEngine| {
         let mut taps = vec![];
-        axial::append(&g, d, &task, p, &mut taps);
+        axial::append(&g, d, &task, p, &mut taps, RepairPair::Target(None));
         assert!(!taps.is_empty() && taps.len() <= 16);
         taps.into_iter()
             .map(|t| {
@@ -165,11 +165,12 @@ fn an_existing_surface_tap_does_not_consume_an_axial_slot() {
     let task = make_pair_task(&b, 1, 100_000, (0, 1, 2_000_000));
     let mut d = DrcEngine::new(&b);
     let mut ports = Vec::new();
-    axial::append(&g, &mut d, &task, &b.pads[0], &mut ports);
+    let target = RepairPair::Target(None);
+    axial::append(&g, &mut d, &task, &b.pads[0], &mut ports, target);
     let first = &ports[0];
     let cell = (first.gx, first.gy, first.layer);
     let mut taps = vec![TapPort::plain(cell.0, cell.1, cell.2, first.tap_dist_nm)];
-    axial::append(&g, &mut d, &task, &b.pads[0], &mut taps);
+    axial::append(&g, &mut d, &task, &b.pads[0], &mut taps, target);
     assert_eq!(taps.len(), 17);
     assert!(taps[1..].iter().all(|p| (p.gx, p.gy, p.layer) != cell));
 }

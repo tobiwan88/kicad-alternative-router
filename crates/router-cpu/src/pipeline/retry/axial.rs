@@ -1,4 +1,4 @@
-use super::{cage::BlockerSeed, route::LocalRouteCtx};
+use super::{cage::BlockerSeed, roi::RepairPair, route::LocalRouteCtx};
 use crate::{
     geometry::bend,
     types::{RouteTask, TapPort, TapShape},
@@ -109,13 +109,19 @@ pub(super) fn append(
     task: &RouteTask,
     pad: &PadIR,
     ports: &mut Vec<TapPort>,
+    pair: RepairPair<'_>,
 ) {
     let layer = pad.layer_mask.trailing_zeros() as usize;
     let mut options = candidates(grid, drc, task, pad, ports);
     options.sort_unstable();
+    // Displaced branches may need a longer straight exit past the newly routed target.
+    let limit = match pair {
+        RepairPair::Target(_) => 4,
+        RepairPair::Reconnect => 16,
+    };
     let mut quota = [0; 4];
     for (length, gx, gy, q) in options {
-        if quota[q] >= 4 {
+        if quota[q] >= limit {
             continue;
         }
         quota[q] += 1;

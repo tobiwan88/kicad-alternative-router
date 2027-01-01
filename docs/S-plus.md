@@ -248,3 +248,7 @@ With contacted-copper checks enabled, Raiden’s median peak RSS fell from 534.1
 ### Wave 8.32 — [Skip clear cells during outline construction](../benchmarks/reports/wave832.md)
 
 Across five board outlines and three pitches each, all 8,878,369 cell flags matched the scalar calculation. Median route time with QFN repair and contacted-plane checks fell 5.2% on Raiden and 3.9% on RP Micro. Median peak RSS fell 19.8 MiB on Raiden and rose 4.9 MiB on RP Micro. All ten configurations preserved copper, pad connectivity and KiCad DRC results. Only Tier 1 and Bunny passed cleanly. **S+ remains open.**
+
+### Wave 8.33 — [Reconnect displaced QFN branches](../benchmarks/reports/wave833.md)
+
+Glasgow went from 56 to 54 opens with QFN repair. With contacted-only plane checks, Raiden went from four to two opens and added two isolated copper warnings on the front `+3.3V` zone. KiCad error sites and existing connected pad groups were preserved in all ten configurations. The two switches stay opt-in. **S+ remains open.**

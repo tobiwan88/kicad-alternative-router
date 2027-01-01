@@ -161,12 +161,11 @@ pub(super) fn reconnect_evicted(
             (src, dst, (d2 as f64).sqrt() as i64),
         );
         let step = Step {
-            grids: None,
+            pair: super::roi::RepairPair::Reconnect,
             task: &task,
             dst,
             before: &cur,
             avoid,
-            prefix: "r",
         };
         if let Err(e) = route_pair_step(ctx, tx, &step, main_sc).0 {
             return Err((e, Some((src, dst))));
