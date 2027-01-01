@@ -46,7 +46,7 @@ fn target_reuse_sees_eviction_and_rollback() {
 }
 
 #[test]
-fn each_pitch_is_independent_and_avoidance_bypasses_the_cache() {
+fn avoidance_is_local_to_one_trial_at_each_pitch() {
     let mut board = leads();
     board.pads[2].x_nm = 6_000_000;
     board.pads[2].y_nm = 5_000_000;
@@ -77,15 +77,21 @@ fn each_pitch_is_independent_and_avoidance_bypasses_the_cache() {
         pad_id: 2,
         radius_nm: 900_000,
     }];
-    let detour = run(0, 1, 75_000, &avoid);
-    assert!(grids.normal.get().is_none());
-    assert_ne!(detour, run(0, 1, 75_000, &[]));
-    assert!(grids.fine.get().is_none());
-    run(1, 0, 75_000, &[]);
-    run(0, 1, 50_000, &[]);
-    assert_eq!(detour, run(0, 1, 75_000, &avoid));
-    assert_eq!(grids.normal.get().unwrap().pitch_nm, 75_000);
-    assert_eq!(grids.fine.get().unwrap().pitch_nm, 50_000);
+    for (pitch, slot) in [(75_000, &grids.normal), (50_000, &grids.fine)] {
+        let detour = run(0, 1, pitch, &avoid);
+        assert!(slot.get().is_none());
+        let direct = run(0, 1, pitch, &[]);
+        assert_ne!(detour, direct);
+        let grid = slot.get().unwrap();
+        assert_eq!(grid.pitch_nm, pitch);
+        let wire = grid.static_obs_bits.clone();
+        let via = grid.via_block_bits.clone();
+        assert_eq!(detour, run(0, 1, pitch, &avoid));
+        run(1, 0, pitch, &avoid);
+        assert_eq!(wire, grid.static_obs_bits);
+        assert_eq!(via, grid.via_block_bits);
+        assert_eq!(direct, run(0, 1, pitch, &[]));
+    }
 }
 
 #[test]

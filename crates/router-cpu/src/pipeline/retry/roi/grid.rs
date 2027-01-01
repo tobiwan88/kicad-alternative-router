@@ -13,7 +13,7 @@ pub(in crate::pipeline::retry) struct TargetGrids {
 type GridResult = Result<RoutingGrid, (&'static str, usize)>;
 
 fn build_grid(ctx: &LocalRouteCtx<'_>, t: &RouteTask, q: &RoiQuery<'_>) -> GridResult {
-    let (dst, pitch, via_mask, avoid) = (q.dst, q.pitch, q.via_mask, q.avoid);
+    let (dst, pitch, via_mask) = (q.dst, q.pitch, q.via_mask);
     let b = ctx.board;
     let (a, z, margin) = (&b.pads[t.src_pad_id], &b.pads[dst], 4_000_000);
     let dim = |x: i64, y: i64| {
@@ -50,9 +50,6 @@ fn build_grid(ctx: &LocalRouteCtx<'_>, t: &RouteTask, q: &RoiQuery<'_>) -> GridR
             ViaMask::None => {}
         }
     }
-    if !avoid.is_empty() {
-        mask::apply_avoid_zones(b, &mut grid, [t.src_pad_id, dst], avoid);
-    }
     Ok(grid)
 }
 
@@ -63,15 +60,21 @@ pub(super) fn get<'a>(
     local: &'a OnceCell<RoutingGrid>,
 ) -> Result<&'a RoutingGrid, (&'static str, usize)> {
     // Only the unchanged target uses the same pad pair and via policy across evictions.
-    let slot = match (q.pair, q.pitch, q.avoid.is_empty()) {
-        (Some(RepairPair::Target(Some(c))), 75_000, true) => &c.normal,
-        (Some(RepairPair::Target(Some(c))), 50_000, true) => &c.fine,
+    let slot = match (q.pair, q.pitch) {
+        (Some(RepairPair::Target(Some(c))), 75_000) => &c.normal,
+        (Some(RepairPair::Target(Some(c))), 50_000) => &c.fine,
         _ => local,
     };
-    if let Some(grid) = slot.get() {
-        return Ok(grid);
+    let mut grid = match slot.get() {
+        Some(grid) if q.avoid.is_empty() => return Ok(grid),
+        Some(grid) => grid.clone_clean(),
+        None => build_grid(ctx, task, q)?,
+    };
+    // Avoidance belongs to this trial only. Live copper is stamped again by the search.
+    if !q.avoid.is_empty() {
+        mask::apply_avoid_zones(ctx.board, &mut grid, [task.src_pad_id, q.dst], q.avoid);
+        return Ok(local.get_or_init(|| grid));
     }
-    let grid = build_grid(ctx, task, q)?;
     // Both pitches together retain at most one full grid's worth of cells.
     let retain = grid.total_cells() <= MAX_GRID_CELLS / 2;
     let slot = if retain { slot } else { local };

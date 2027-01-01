@@ -252,3 +252,7 @@ Across five board outlines and three pitches each, all 8,878,369 cell flags matc
 ### Wave 8.33 — [Reconnect displaced QFN branches](../benchmarks/reports/wave833.md)
 
 Glasgow went from 56 to 54 opens with QFN repair. With contacted-only plane checks, Raiden went from four to two opens and added two isolated copper warnings on the front `+3.3V` zone. KiCad error sites and existing connected pad groups were preserved in all ten configurations. The two switches stay opt-in. **S+ remains open.**
+
+### Wave 8.34 — [Reuse target grids for temporary avoidance](../benchmarks/reports/wave834.md)
+
+The tscircuit and paper comparison led to a smaller change in opt-in QFN repair. Preparing a temporary masked grid was about four times faster on a synthetic fixture. Median board time fell 1.8% on Raiden and 3.1% on RP Micro with both switches. Raiden’s median peak RSS rose 40.8 MiB. Clean passes remain limited to Tier 1 and Bunny. **S+ remains open.**
