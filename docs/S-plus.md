@@ -244,3 +244,7 @@ With contacted-copper checks enabled, median routing time fell 6.4% on Raiden an
 ### Wave 8.31 — [Bound QFN grid retention and simplify A* bookkeeping](../benchmarks/reports/wave831.md)
 
 With contacted-copper checks enabled, Raiden’s median peak RSS fell from 534.1 to 433.0 MiB and routing took 0.487 s longer. RP Micro stayed near 6.02 s. All ten configurations preserved copper, pad connectivity and KiCad DRC summaries. The cache limit only affects opt-in QFN repair. **S+ remains open.**
+
+### Wave 8.32 — [Skip clear cells during outline construction](../benchmarks/reports/wave832.md)
+
+Across five board outlines and three pitches each, all 8,878,369 cell flags matched the scalar calculation. Median route time with QFN repair and contacted-plane checks fell 5.2% on Raiden and 3.9% on RP Micro. Median peak RSS fell 19.8 MiB on Raiden and rose 4.9 MiB on RP Micro. All ten configurations preserved copper, pad connectivity and KiCad DRC results. Only Tier 1 and Bunny passed cleanly. **S+ remains open.**
