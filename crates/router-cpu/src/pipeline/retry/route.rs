@@ -70,15 +70,10 @@ pub(crate) fn search_main_grid(
         None,
     );
     let Some((segments, vias, _)) = route else {
-        let g = scratch.gen;
-        let visited = if g == prev_gen {
+        let visited = if scratch.gen == prev_gen {
             0
         } else {
-            scratch
-                .closed_gen
-                .iter()
-                .filter(|&&v| v != 0 && v == g)
-                .count()
+            scratch.expanded
         };
         return Err(("search_or_drc", visited));
     };

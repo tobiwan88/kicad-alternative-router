@@ -26,13 +26,15 @@ struct RoiQuery<'a> {
     avoid: &'a [mask::AvoidZone],
 }
 
-type GridResult = Result<RoutingGrid, (&'static str, usize)>;
+const MAX_GRID_CELLS: usize = 1_200_000;
 
 #[derive(Default)]
 pub(super) struct TargetGrids {
-    normal: OnceCell<GridResult>,
-    fine: OnceCell<GridResult>,
+    normal: OnceCell<RoutingGrid>,
+    fine: OnceCell<RoutingGrid>,
 }
+
+type GridResult = Result<RoutingGrid, (&'static str, usize)>;
 
 fn build_grid(ctx: &LocalRouteCtx<'_>, t: &RouteTask, q: &RoiQuery<'_>) -> GridResult {
     let (dst, pitch, via_mask, avoid) = (q.dst, q.pitch, q.via_mask, q.avoid);
@@ -57,7 +59,7 @@ fn build_grid(ctx: &LocalRouteCtx<'_>, t: &RouteTask, q: &RoiQuery<'_>) -> GridR
         pitch,
         dim(a.x_nm, z.x_nm).ok_or(("bounds", 0))?,
         dim(a.y_nm, z.y_nm).ok_or(("bounds", 0))?,
-        1_200_000,
+        MAX_GRID_CELLS,
     )
     .ok_or(("grid_limit", 0))?;
     if t.via_dia_nm > 0 {
@@ -93,10 +95,15 @@ fn search_local_roi_inner(
         (Some(c), 50_000, true) => &c.fine,
         _ => &local,
     };
-    let grid = slot
-        .get_or_init(|| build_grid(ctx, t, &q))
-        .as_ref()
-        .map_err(|&e| e)?;
+    let grid = if let Some(grid) = slot.get() {
+        grid
+    } else {
+        let grid = build_grid(ctx, t, &q)?;
+        // Both pitches together retain at most one full grid's worth of cells.
+        let retain = grid.total_cells() <= MAX_GRID_CELLS / 2;
+        let slot = if retain { slot } else { &local };
+        slot.get_or_init(|| grid)
+    };
     let mut taps = vec![Vec::new(); b.pads.len()];
     for pid in [t.src_pad_id, dst] {
         taps[pid] = build_pad_tap_ports(b, grid, d, &b.pads[pid], false);
@@ -134,12 +141,7 @@ fn search_local_roi_inner(
         None,
     );
     let Some((segments, vias, _)) = route else {
-        let g = scratch.gen;
-        let visited = scratch
-            .closed_gen
-            .iter()
-            .filter(|&&v| v != 0 && v == g)
-            .count();
+        let visited = scratch.expanded;
         status.push_str(&format!(" closed={visited}"));
         return Err(("search_or_drc", visited));
     };
@@ -179,7 +181,6 @@ pub(super) fn search_local_roi_fast(
     cache: Option<&TargetGrids>,
     avoid: &[mask::AvoidZone],
 ) -> LocalRouteOut {
-    let mut status = String::new();
     let q = RoiQuery {
         cache,
         dst,
@@ -192,7 +193,7 @@ pub(super) fn search_local_roi_fast(
         fast: true,
         avoid,
     };
-    search_local_roi_inner(ctx, d, t, q, &mut status)
+    search_local_roi_inner(ctx, d, t, q, &mut String::new())
 }
 
 #[cfg(test)]

@@ -418,3 +418,23 @@ fn via_forbidden_nets_never_change_layer() {
         assert!(f.search(engine, &[]).is_some());
     }
 }
+
+#[test]
+fn stale_scores_and_parents_do_not_affect_paths_or_expansion_counts() {
+    for engine in ENGINES {
+        let mut f = fixture();
+        f.ports = vec![vec![f.access(0, SITE)], vec![f.access(1, MIRRORED)]];
+        let path = f.search(engine, &[]).unwrap();
+        let expanded = f.sc.expanded;
+        assert!(expanded > 1);
+        for epoch in [1, u32::MAX] {
+            f.sc.gen = epoch;
+            f.sc.g_score.fill(0);
+            f.sc.parent.fill(u32::MAX);
+            assert_eq!(f.search(engine, &[]).unwrap(), path);
+            let counted = f.sc.closed_gen.iter().filter(|&&e| e == f.sc.gen).count();
+            assert_eq!(f.sc.expanded, counted);
+            assert_eq!(counted, expanded);
+        }
+    }
+}

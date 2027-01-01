@@ -189,8 +189,8 @@ fn search_main_grid_reports_zero_visits_when_astar_exits_early() {
         main: Some((&grid, &taps)),
     };
     let mut sc = AStarScratch::new(grid.total_cells(), grid.width * grid.height);
-    sc.gen = 7;
-    sc.closed_gen.fill(7);
+    sc.next_gen();
+    assert!(sc.close(0));
     let mut slot = Some(sc);
     let task = make_pair_task(&b, 1, 100_000, (0, 1, 4_000_000));
     let res = search_main_grid(&ctx, &mut d, &task, true, &mut slot);

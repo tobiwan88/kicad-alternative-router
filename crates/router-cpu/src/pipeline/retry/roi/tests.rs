@@ -82,9 +82,37 @@ fn each_pitch_is_independent_and_avoidance_bypasses_the_cache() {
     run(1, 0, 75_000, &[]);
     run(0, 1, 50_000, &[]);
     assert_eq!(detour, run(0, 1, 75_000, &avoid));
-    assert_eq!(
-        grids.normal.get().unwrap().as_ref().unwrap().pitch_nm,
-        75_000
-    );
-    assert_eq!(grids.fine.get().unwrap().as_ref().unwrap().pitch_nm, 50_000);
+    assert_eq!(grids.normal.get().unwrap().pitch_nm, 75_000);
+    assert_eq!(grids.fine.get().unwrap().pitch_nm, 50_000);
+}
+
+#[test]
+fn oversized_fine_grid_routes_at_full_resolution_without_being_retained() {
+    let mut pads = leads().pads;
+    pads.truncate(2);
+    pads[1].x_nm = pads[0].x_nm + 20_000_000;
+    pads[1].y_nm = pads[0].y_nm + 20_000_000;
+    let board = crate::escape::tests::board(2, (500_000, 250_000), pads);
+    let mut cfg = RouterConfig::default();
+    cfg.phase6.qfn_repair = true;
+    let ctx = LocalRouteCtx {
+        board: &board,
+        cfg: &cfg,
+        constraints: &CompiledConstraints::empty(&board),
+        via_cost: 500,
+        main: None,
+    };
+    let task = make_pair_task(&board, 1, 100_000, (0, 1, 28_284_271));
+    let mut d = DrcEngine::new(&board);
+    let cache = TargetGrids::default();
+    let mut run = |pitch, grids| {
+        let path = search_local_roi_fast(&ctx, &mut d, &task, 1, pitch, grids, &[]).unwrap();
+        assert!(!path.0.is_empty());
+        format!("{path:?}")
+    };
+    run(75_000, Some(&cache));
+    assert!(cache.normal.get().is_some());
+    assert_eq!(run(50_000, Some(&cache)), run(50_000, None));
+    assert!(cache.fine.get().is_none());
+    assert!(cache.normal.get().is_some());
 }

@@ -121,7 +121,6 @@ pub(crate) fn astar_pathfinder(
     let w = grid.width;
     let h_grid = grid.height;
     let plane_sz = w * h_grid;
-    let mut expanded = 0usize;
     let roi_cells = (gx1 - gx0 + 1) * (gy1 - gy0 + 1) * grid.layers;
     let (pad_cap, plane_cap) = if board.pads.len() >= 1_800 {
         (180_000, 45_000)
@@ -137,12 +136,10 @@ pub(crate) fn astar_pathfinder(
     };
 
     while let Some(cur) = scratch.heap.pop() {
-        if scratch.closed_gen[cur.idx] == gen {
+        if !scratch.close(cur.idx) {
             continue;
         }
-        scratch.closed_gen[cur.idx] = gen;
-        expanded += 1;
-        if expanded > max_expand {
+        if scratch.expanded > max_expand {
             return None;
         }
 

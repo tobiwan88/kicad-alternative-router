@@ -240,3 +240,7 @@ The opt-in `--p6-qfn-repair` restored GPIO35 on Raiden. With the existing `--p6-
 ### Wave 8.30 — [Reuse local QFN repair grids](../benchmarks/reports/wave830.md)
 
 With contacted-copper checks enabled, median routing time fell 6.4% on Raiden and 35.3% on RP Micro. Peak RSS increased by 114.3 MiB and 18.5 MiB respectively. All seven configurations preserved the previous copper and KiCad results, including the four recovered connections. QFN repair stays opt-in. **S+ remains open.**
+
+### Wave 8.31 — [Bound QFN grid retention and simplify A* bookkeeping](../benchmarks/reports/wave831.md)
+
+With contacted-copper checks enabled, Raiden’s median peak RSS fell from 534.1 to 433.0 MiB and routing took 0.487 s longer. RP Micro stayed near 6.02 s. All ten configurations preserved copper, pad connectivity and KiCad DRC summaries. The cache limit only affects opt-in QFN repair. **S+ remains open.**
