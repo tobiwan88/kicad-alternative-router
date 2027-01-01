@@ -236,3 +236,7 @@ The SES writer leaves component placement to the original board. KiCad 10.0.7 sk
 ### Wave 8.29 — [Congestion-aware QFN escape repair](../benchmarks/reports/wave829.md)
 
 The opt-in `--p6-qfn-repair` restored GPIO35 on Raiden. With the existing `--p6-plane-contacted-only` switch it restored three connections on Raiden and one on RP Micro. That plane switch alone had no effect on either board. Glasgow stayed at 56 opens. Only Tier 1 and Bunny passed cleanly. The additional search cost keeps the new pass off by default. **S+ remains open.**
+
+### Wave 8.30 — [Reuse local QFN repair grids](../benchmarks/reports/wave830.md)
+
+With contacted-copper checks enabled, median routing time fell 6.4% on Raiden and 35.3% on RP Micro. Peak RSS increased by 114.3 MiB and 18.5 MiB respectively. All seven configurations preserved the previous copper and KiCad results, including the four recovered connections. QFN repair stays opt-in. **S+ remains open.**

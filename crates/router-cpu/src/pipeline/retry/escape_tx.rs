@@ -161,6 +161,7 @@ pub(super) fn reconnect_evicted(
             (src, dst, (d2 as f64).sqrt() as i64),
         );
         let step = Step {
+            grids: None,
             task: &task,
             dst,
             before: &cur,

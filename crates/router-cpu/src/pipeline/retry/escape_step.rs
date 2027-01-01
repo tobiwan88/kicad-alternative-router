@@ -1,7 +1,8 @@
 use super::escape_diag::roi_err_tag;
 use super::escape_tx::commit_step;
 use super::mask::AvoidZone;
-use super::route::{search_local_roi_fast, search_main_grid, LocalRouteCtx};
+use super::roi::{search_local_roi_fast, TargetGrids};
+use super::route::{search_main_grid, LocalRouteCtx};
 use crate::{
     geometry::connectivity::NetPartition,
     plane::{make_pair_task, PlaneGuard},
@@ -17,6 +18,7 @@ pub(super) struct Step<'a> {
     pub dst: usize,
     pub before: &'a NetPartition,
     pub avoid: &'a [AvoidZone],
+    pub grids: Option<&'a TargetGrids>,
     pub prefix: &'static str,
 }
 
@@ -24,6 +26,7 @@ pub(super) fn try_direct_pair(
     ctx: &LocalRouteCtx<'_>,
     d: &mut DrcEngine,
     guard: &mut Option<PlaneGuard>,
+    grids: Option<&TargetGrids>,
     target: (NetId, i64, usize, usize, i64),
     before: &NetPartition,
 ) -> (Option<NetPartition>, usize, String) {
@@ -32,7 +35,7 @@ pub(super) fn try_direct_pair(
     let (mut closed, mut reason) = (0usize, "grid_limit".to_string());
     let (mut next_pitch, mut tried_100k) = (Some(75_000i64), false);
     while let Some(pitch) = next_pitch.take() {
-        match search_local_roi_fast(ctx, d, &task, dst, pitch, !ctx.cfg.allow_via_in_pad, &[]) {
+        match search_local_roi_fast(ctx, d, &task, dst, pitch, grids, &[]) {
             Ok(out) => {
                 let pg = guard.get_or_insert_with(|| {
                     PlaneGuard::capture_with(ctx.board, d, ctx.cfg.phase6.plane_guard_mode())
@@ -73,8 +76,7 @@ fn try_pitch_once(
     s: &Step<'_>,
     pitch: i64,
 ) -> Result<NetPartition, (&'static str, String, usize)> {
-    let mask = !ctx.cfg.allow_via_in_pad;
-    let out = search_local_roi_fast(ctx, tx.query(), s.task, s.dst, pitch, mask, s.avoid)
+    let out = search_local_roi_fast(ctx, tx.query(), s.task, s.dst, pitch, s.grids, s.avoid)
         .map_err(|(tag, v)| (tag, roi_err_tag(s.prefix, tag), v))?;
     commit_step(ctx, tx, s.task.net_id, out, s.before, s.prefix).map_err(|e| ("commit", e, 0))
 }

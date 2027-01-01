@@ -2,6 +2,7 @@ use super::cage::{build_blocker_trials, collect_cage_blockers, collect_targets};
 use super::escape_diag::{avoid_zones_for_pads, record_recovered, TargetDiag};
 use super::escape_step::{route_pair_step, try_direct_pair, Step};
 use super::escape_tx::{collect_evicted, reconnect_evicted, EvictedNet};
+use super::roi::TargetGrids;
 use super::route::LocalRouteCtx;
 use crate::{
     geometry::connectivity::{ContactMode, NetPartition},
@@ -20,6 +21,7 @@ struct TrialSpec<'a> {
     dst_pad: usize,
     before: &'a NetPartition,
     evicted: &'a [EvictedNet],
+    grids: Option<&'a TargetGrids>,
     pg: &'a PlaneGuard,
 }
 
@@ -38,6 +40,7 @@ fn try_joint_trial(
         dst: s.dst_pad,
         before: s.before,
         avoid: &[],
+        grids: s.grids,
         prefix: "t",
     };
     let (t_res, tv) = route_pair_step(ctx, tx, &base_step, main_sc);
@@ -113,7 +116,10 @@ pub(crate) fn run_escape_repair(
         if before.len() < 2 {
             continue;
         }
-        let (done, ca, da) = try_direct_pair(ctx, d, &mut guard, (n, w, pa, pb, dist), &before);
+        let grids = ctx.cfg.phase6.qfn_repair.then(TargetGrids::default);
+        let grids = grids.as_ref();
+        let (done, ca, da) =
+            try_direct_pair(ctx, d, &mut guard, grids, (n, w, pa, pb, dist), &before);
         if let Some(after) = done {
             record_recovered(tasks, n, &after, &mut recovered);
             report.insert(name, "direct connected".into());
@@ -121,7 +127,7 @@ pub(crate) fn run_escape_repair(
         }
         let (cb, dir_reason) = if ca > 2_000 {
             let (done_b, cb, db) =
-                try_direct_pair(ctx, d, &mut guard, (n, w, pb, pa, dist), &before);
+                try_direct_pair(ctx, d, &mut guard, grids, (n, w, pb, pa, dist), &before);
             if let Some(after) = done_b {
                 record_recovered(tasks, n, &after, &mut recovered);
                 report.insert(name, "direct connected".into());
@@ -183,6 +189,7 @@ pub(crate) fn run_escape_repair(
                 dst_pad,
                 before: &before,
                 evicted: &evicted,
+                grids,
                 pg,
             };
             match try_joint_trial(ctx, &mut tx, &spec, &mut diag.t_max_v, &mut main_sc) {

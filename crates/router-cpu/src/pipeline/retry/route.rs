@@ -1,4 +1,4 @@
-use super::mask;
+pub(crate) use super::roi::search_local_roi;
 use crate::{
     config::RouterConfig,
     geometry::connectivity::{ContactMode, NetPartition},
@@ -6,7 +6,6 @@ use crate::{
     post::via_guard::{
         is_through_via_def, validate_candidate_copper, CandidatePolicy, PadViaPolicy,
     },
-    tasks::build_pad_tap_ports,
     types::{AStarScratch, RouteTask, TapPort},
 };
 use drc_check::{edit::DrcTxn, DrcEngine};
@@ -21,170 +20,6 @@ pub(crate) struct LocalRouteCtx<'a> {
 }
 
 pub(crate) type LocalRouteOut = Result<(Vec<SegmentIR>, Vec<ViaIR>), (&'static str, usize)>;
-
-#[derive(Clone, Copy)]
-enum ViaMask {
-    None,
-    OwnPad,
-    SmdPad,
-}
-
-struct RoiQuery<'a> {
-    dst: usize,
-    pitch: i64,
-    via_mask: ViaMask,
-    fast: bool,
-    avoid: &'a [mask::AvoidZone],
-}
-
-fn search_local_roi_inner(
-    ctx: &LocalRouteCtx<'_>,
-    d: &mut DrcEngine,
-    t: &RouteTask,
-    q: RoiQuery<'_>,
-    status: &mut String,
-) -> LocalRouteOut {
-    let RoiQuery {
-        dst,
-        pitch,
-        via_mask,
-        fast,
-        avoid,
-    } = q;
-    let b = ctx.board;
-    let (a, z, margin) = (&b.pads[t.src_pad_id], &b.pads[dst], 4_000_000);
-    let dim = |x: i64, y: i64| {
-        usize::try_from(x.abs_diff(y).checked_add(2 * margin)? / pitch as u64 + 2).ok()
-    };
-    let origin = (
-        a.x_nm
-            .min(z.x_nm)
-            .checked_sub(margin as i64)
-            .ok_or(("bounds", 0))?,
-        a.y_nm
-            .min(z.y_nm)
-            .checked_sub(margin as i64)
-            .ok_or(("bounds", 0))?,
-    );
-    let mut grid = RoutingGrid::build_roi(
-        b,
-        origin,
-        pitch,
-        dim(a.x_nm, z.x_nm).ok_or(("bounds", 0))?,
-        dim(a.y_nm, z.y_nm).ok_or(("bounds", 0))?,
-        1_200_000,
-    )
-    .ok_or(("grid_limit", 0))?;
-    if t.via_dia_nm > 0 {
-        match via_mask {
-            ViaMask::OwnPad => mask::exclude_pad_vias(b, &mut grid, t.net_id, t.via_dia_nm),
-            ViaMask::SmdPad => {
-                mask::exclude_smd_pad_vias(b, &mut grid, t.via_dia_nm);
-                if ctx.cfg.phase6.qfn_repair {
-                    mask::exclude_pad_vias(b, &mut grid, t.net_id, t.via_dia_nm);
-                }
-            }
-            ViaMask::None => {}
-        }
-    }
-    if !avoid.is_empty() {
-        mask::apply_avoid_zones(b, &mut grid, [t.src_pad_id, dst], avoid);
-    }
-    let mut taps = vec![Vec::new(); b.pads.len()];
-    for pid in [t.src_pad_id, dst] {
-        taps[pid] = build_pad_tap_ports(b, &grid, d, &b.pads[pid], false);
-        if fast && ctx.cfg.phase6.qfn_repair {
-            super::axial::append(&grid, d, t, &b.pads[pid], &mut taps[pid]);
-        }
-    }
-    *status = format!("ports={}/{}", taps[t.src_pad_id].len(), taps[dst].len());
-    if taps[t.src_pad_id].is_empty() || taps[dst].is_empty() {
-        return Err(("no_ports", 0));
-    }
-    let mut scratch = AStarScratch::new(grid.total_cells(), grid.width * grid.height);
-    let stamps = ctx.cfg.phase6.stamps();
-    scratch.exact_stamps = stamps.radii;
-    scratch.strict_boundary = stamps.boundary;
-    scratch.release_start = stamps.start;
-    let pen = crate::search::smd_pen_for_round(ctx.cfg.allow_via_in_pad, 8);
-    let route = super::super::repair::route_attempt(
-        b,
-        &grid,
-        d,
-        t,
-        &taps,
-        &mut scratch,
-        ctx.constraints,
-        ctx.cfg,
-        ctx.via_cost,
-        2,
-        8,
-        0,
-        0,
-        pen,
-        fast,
-        0,
-        None,
-    );
-    let Some((segments, vias, _)) = route else {
-        let g = scratch.gen;
-        let visited = scratch
-            .closed_gen
-            .iter()
-            .filter(|&&v| v != 0 && v == g)
-            .count();
-        status.push_str(&format!(" closed={visited}"));
-        return Err(("search_or_drc", visited));
-    };
-    Ok((segments, vias))
-}
-
-pub(crate) fn search_local_roi(
-    ctx: &LocalRouteCtx<'_>,
-    d: &mut DrcEngine,
-    t: &RouteTask,
-    dst: usize,
-    pitch: i64,
-    mask_pad_vias: bool,
-    status: &mut String,
-) -> Result<(Vec<SegmentIR>, Vec<ViaIR>), &'static str> {
-    let q = RoiQuery {
-        dst,
-        pitch,
-        via_mask: if mask_pad_vias {
-            ViaMask::OwnPad
-        } else {
-            ViaMask::None
-        },
-        fast: false,
-        avoid: &[],
-    };
-    search_local_roi_inner(ctx, d, t, q, status).map_err(|(e, _)| e)
-}
-
-pub(crate) fn search_local_roi_fast(
-    ctx: &LocalRouteCtx<'_>,
-    d: &mut DrcEngine,
-    t: &RouteTask,
-    dst: usize,
-    pitch: i64,
-    mask_pad_vias: bool,
-    avoid: &[mask::AvoidZone],
-) -> LocalRouteOut {
-    let mut status = String::new();
-    let q = RoiQuery {
-        dst,
-        pitch,
-        via_mask: if mask_pad_vias {
-            ViaMask::SmdPad
-        } else {
-            ViaMask::None
-        },
-        fast: true,
-        avoid,
-    };
-    search_local_roi_inner(ctx, d, t, q, &mut status)
-}
 
 pub(crate) fn search_main_grid(
     ctx: &LocalRouteCtx<'_>,

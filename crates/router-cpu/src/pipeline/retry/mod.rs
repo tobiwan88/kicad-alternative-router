@@ -17,6 +17,7 @@ mod escape_step;
 mod escape_tx;
 pub(crate) mod mask;
 mod probe;
+mod roi;
 pub(crate) mod route;
 mod shift;
 use crate::{

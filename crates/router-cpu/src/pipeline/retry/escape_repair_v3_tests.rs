@@ -150,6 +150,7 @@ fn main_scratch_reuse_is_deterministic_across_multiple_fallback_calls() {
             let before = NetPartition::of(&b, &d, n, ContactMode::Exact);
             let task = make_pair_task(&b, n, 100_000, (src, dst, 158_000_000));
             let step = Step {
+                grids: None,
                 task: &task,
                 dst,
                 before: &before,
