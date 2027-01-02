@@ -272,3 +272,7 @@ With `--p6-final-masks`, DDR5 went from 12 to 10 opens and OpenJBOD from two to 
 ### Wave 8.38 — [Prioritize pending pads in plane repair](../benchmarks/reports/wave838.md)
 
 The opt-in reconnect pass avoided 1.188 mm of unnecessary copper on OpenJBOD. Its isolated GND pad is U1.19. C9.2 belongs to the main 147-pad group. None of the six boards gained a connection or a clean pass. **S+ remains open.**
+
+### Wave 8.39 — [Full-width plane escape past one movable via](../benchmarks/reports/wave839.md)
+
+Moving one SDA via 40.3 µm let OpenJBOD connect all 148 GND pads in three runs. XIN stayed fixed. The 11 existing KiCad errors still prevent clean pass. The five other boards retained their copper, including the two clean controls. The repair stays opt-in. **S+ remains open.**

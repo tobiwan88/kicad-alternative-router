@@ -18,7 +18,7 @@ Separate reroutes that preserve ordinary zones from placement-only inputs that r
 
 ## Work in order
 
-[Wave 8.38](../benchmarks/reports/wave838.md) found a 34 µm gap deficit between two vias near OpenJBOD U1.19. Next, test one bounded move of a mutable via with its attached tracks. Keep the oscillator fixed and the trace at full width. Require a refilled pad-group merge in three runs before retaining a move. Check the same rule on Raiden, DDR5 and RP Micro.
+[Wave 8.39](../benchmarks/reports/wave839.md) closed the last open on OpenJBOD by shifting one SDA via 40.3 µm. Eleven KiCad errors remain. The same pass left Raiden, DDR5 and RP Micro unchanged. Check whether Raiden U1.46 can reach a legal same-layer landing or needs a separate fanout before widening the search. Keep the one-move cap until another family shows a verified need.
 
 [Wave 8.36](../benchmarks/reports/wave836.md) recovered `21_CS` on RP Micro by restoring the blocked branch first. On Raiden, all six `/EN` avoidance retries reproduced their original target copper. Step 1 remains open. Check for distinct legal exits before routing the target.
 

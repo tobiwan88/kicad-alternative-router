@@ -118,3 +118,38 @@ pub(crate) fn follow(
     );
     out
 }
+
+// A pad partition cannot detect a dangling branch left by a displaced via.
+pub(crate) fn untracked_contacts<'a>(
+    d: &'a DrcEngine,
+    v: &'a ViaIR,
+    ends: &'a [(usize, SegmentIR, bool)],
+) -> impl Iterator<Item = &'a SegmentIR> {
+    d.segs.iter().enumerate().filter_map(move |(i, slot)| {
+        let s = slot.as_ref()?;
+        if s.net_id != v.net_id
+            || !(v.top_layer.min(v.bottom_layer)..=v.top_layer.max(v.bottom_layer))
+                .contains(&s.layer_idx)
+            || gap_nm(v, s) > 1000.0
+        {
+            return None;
+        }
+        let retained = ends.iter().any(|(j, stub, a)| {
+            // follow() retains the opposite endpoint, including its continuation.
+            let fixed = if *a {
+                (stub.bx_nm, stub.by_nm)
+            } else {
+                (stub.ax_nm, stub.ay_nm)
+            };
+            i == *j
+                || (s.layer_idx == stub.layer_idx
+                    && (fixed == (s.ax_nm, s.ay_nm) || fixed == (s.bx_nm, s.by_nm)))
+        });
+        (!retained).then_some(s)
+    })
+}
+
+pub(crate) fn gap_nm(v: &ViaIR, s: &SegmentIR) -> f64 {
+    grid_core::geom::dist_pt_seg(v.x_nm, v.y_nm, s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm)
+        - (v.diameter_nm as f64 + s.width_nm as f64) / 2.0
+}

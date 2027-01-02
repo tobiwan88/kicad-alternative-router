@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     plane::PlaneGuard,
     post::stitch::legal_stitch,
-    shove::via::{attached, follow},
+    shove::via::{attached, follow, untracked_contacts},
 };
 use drc_check::edit::DrcTxn;
 use grid_core::{NetId, ViaIR};
@@ -58,7 +58,7 @@ impl Retry<'_> {
             let Some(v) = d.vias[i].clone() else { continue };
             let Ok(ends) = attached(d, &v) else { continue };
             if b.net(v.net_id).pad_ids.len() < 2
-                || has_untracked_contact(d, &v, &ends)
+                || untracked_contacts(d, &v, &ends).next().is_some()
                 || ends.is_empty()
                 || ends.len() > 3
                 || ends
@@ -158,36 +158,4 @@ impl Retry<'_> {
         }
         (tries, false)
     }
-}
-
-// A pad partition cannot detect a dangling branch left by a displaced via.
-fn has_untracked_contact(
-    d: &DrcEngine,
-    v: &ViaIR,
-    ends: &[(usize, grid_core::SegmentIR, bool)],
-) -> bool {
-    d.segs.iter().enumerate().any(|(i, slot)| {
-        let Some(s) = slot else { return false };
-        if s.net_id != v.net_id
-            || !(v.top_layer.min(v.bottom_layer)..=v.top_layer.max(v.bottom_layer))
-                .contains(&s.layer_idx)
-            || grid_core::geom::dist_pt_seg(v.x_nm, v.y_nm, s.ax_nm, s.ay_nm, s.bx_nm, s.by_nm)
-                > (v.diameter_nm as f64 + s.width_nm as f64) / 2.0 + 1000.0
-        {
-            return false;
-        }
-        !ends.iter().any(|(j, stub, a)| {
-            if i == *j {
-                return true;
-            }
-            // follow() retains the opposite endpoint, including its continuation.
-            let fixed = if *a {
-                (stub.bx_nm, stub.by_nm)
-            } else {
-                (stub.ax_nm, stub.ay_nm)
-            };
-            s.layer_idx == stub.layer_idx
-                && (fixed == (s.ax_nm, s.ay_nm) || fixed == (s.bx_nm, s.by_nm))
-        })
-    })
 }

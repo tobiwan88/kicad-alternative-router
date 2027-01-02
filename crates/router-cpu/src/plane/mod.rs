@@ -7,6 +7,7 @@ mod joint;
 pub(crate) use anchor::anchor_isolated;
 pub(crate) use anchor_sites::coincident;
 mod copper;
+mod exit;
 mod guard;
 mod reconnect;
 mod reconnect_task;

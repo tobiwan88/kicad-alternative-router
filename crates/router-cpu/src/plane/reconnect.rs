@@ -161,9 +161,6 @@ pub(crate) fn reconnect_split_planes(
             let pairs = ordered_open_pairs(b, &before_part, MAX_ATTEMPTS - attempts, pending);
             let mut progressed = false;
             for (pa, pb, dist) in pairs {
-                if attempts >= MAX_ATTEMPTS {
-                    break;
-                }
                 attempts += 1;
                 let task = make_task(b, n, width_nm, (pa, pb, dist));
                 if let Some(after) = [100_000, 75_000].into_iter().find_map(|pitch| {
@@ -184,6 +181,13 @@ pub(crate) fn reconnect_split_planes(
                     reconnected += 1;
                     progressed = true;
                     break;
+                }
+                // End this pass after one via move. Further inferred splits can be spurious.
+                if ctx.cfg.phase6.shove_depth > 0
+                    && pending.contains(&pa)
+                    && super::exit::try_exit(ctx, d, &task, pb, &before_part, &protected)
+                {
+                    return reconnected + 1;
                 }
             }
             if !progressed {

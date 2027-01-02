@@ -10,7 +10,7 @@ use grid_core::{
 };
 use std::{cmp::Reverse, collections::HashSet};
 
-fn horizontal(pad: &PadIR) -> Option<bool> {
+pub(crate) fn horizontal(pad: &PadIR) -> Option<bool> {
     if pad.hx_nm.min(pad.hy_nm) <= 0
         || pad.is_through_hole
         || pad.layer_mask.count_ones() != 1

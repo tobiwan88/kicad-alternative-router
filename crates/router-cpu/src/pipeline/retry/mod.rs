@@ -1,4 +1,5 @@
 mod axial;
+pub(crate) use axial::horizontal;
 #[cfg(test)]
 mod axial_rank_tests;
 #[cfg(test)]

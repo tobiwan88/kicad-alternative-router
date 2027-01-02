@@ -50,6 +50,15 @@ pub(crate) struct ShoveStats {
     vias: Vec<(usize, usize)>,
 }
 
+impl ShoveStats {
+    pub(crate) fn single_moved_via(&self) -> Option<usize> {
+        match self.vias.as_slice() {
+            [(_, new)] => Some(*new),
+            _ => None,
+        }
+    }
+}
+
 pub(crate) struct ShoveEnv<'a> {
     pub board: &'a BoardIR,
     pub constraints: &'a CompiledConstraints,
