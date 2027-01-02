@@ -8,6 +8,14 @@ Use the [S+ gates](S-plus.md#what-s-will-mean) together. Publish every attempt, 
 
 Freeze input revisions, rules, layer roles, machine, router versions, command lines and budgets before scoring. Keep related revisions in the same split. Reserve TankSync and other untouched families for release evaluation. Cover at least two independent families per tier on small two-layer, medium four-layer and dense BGA designs. Use identical DSNs for the process comparison and separately time the complete KiCad workflow. A best-in-class claim requires reproducible public results against multiple maintained routers on the supported intersection of their design rules. A Freerouting win alone cannot establish that claim.
 
+## Coverage across board families
+
+[Wave 8.37](../benchmarks/reports/wave837.md) recovered connections on six-layer DDR5 and four-layer OpenJBOD with one scheduling change. The same pass left two-layer RP Micro and four-layer Raiden unchanged. Layer count alone cannot identify the right repair. Record which pass ran, the pad groups it recovered and the cost in vias and wire.
+
+For each new repair, test a dense memory board, a zone-heavy controller, a fine-pitch two-layer board and a clean control. Repeat gains three times and inspect unchanged controls under equal search work. Keep TankSync blind. Expand beyond these development boards with a qualified second small two-layer family and a board with explicit pair, length and impedance targets. Report missing constraints separately from verified results.
+
+Separate reroutes that preserve ordinary zones from placement-only inputs that remove them. [Koppar's eight-board benchmark](https://github.com/Koppar-AI/autorouter-bench#the-boards) removes copper zones too. [PCBWorld](https://arxiv.org/abs/2607.05915) reports different transfer results on small and larger boards. Publish clean passes by family and size for each input mode.
+
 ## Work in order
 
 [Wave 8.36](../benchmarks/reports/wave836.md) recovered `21_CS` on RP Micro by restoring the blocked branch first. On Raiden, all six `/EN` avoidance retries reproduced their original target copper. Step 1 remains open. Check for distinct legal exits before routing the target.

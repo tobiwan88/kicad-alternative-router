@@ -23,6 +23,8 @@ use grid_core::SegmentIR;
 use grid_core::ViaIR;
 use std::time::Instant;
 
+const FIRST_STALL_ROUND: usize = 13;
+
 pub(crate) struct RepairArgs<'a, 'd> {
     pub(crate) board: &'d BoardIR,
     pub(crate) grid: &'a mut RoutingGrid,
@@ -195,7 +197,7 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
         };
         let pass1_start = fair.then(Instant::now);
         let saved = (ctx.scratch.strict_boundary, ctx.scratch.exact_stamps);
-        let local = cfg.phase6.final_masks && round + 1 == max_rounds;
+        let local = cfg.phase6.final_masks && round + 1 == max_rounds.min(FIRST_STALL_ROUND);
         if local {
             ctx.p6_stats.final_mask_pending = current_pending.len();
             ctx.scratch.strict_boundary = true;
@@ -269,7 +271,7 @@ pub(crate) fn run_phase_c(args: RepairArgs<'_, '_>) -> RepairOut {
         }
 
         pending = next_pending;
-        if !made_progress && round >= 12 {
+        if !made_progress && round + 1 >= FIRST_STALL_ROUND {
             break;
         }
     }

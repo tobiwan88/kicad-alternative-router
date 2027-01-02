@@ -200,24 +200,53 @@ fn check_parity(board: BoardIR, phase6: Phase6Config, expected: (usize, usize, u
     assert_eq!(res.metrics.unrouted_tasks, 0);
 }
 
-#[test]
-fn final_masks_only_activate_on_the_scheduled_round() {
-    let board = dense_parity_board();
-    let pending = |enabled, rounds| {
-        let cfg = RouterConfig {
-            threads: 1,
-            portfolio_size: 1,
-            backend: BackendMode::Cpu,
-            phase6: Phase6Config {
-                fixed_rounds: Some(rounds),
-                final_masks: enabled,
-                ..Phase6Config::off()
-            },
-            ..Default::default()
-        };
-        route_board(&board, &cfg).metrics.phase6.final_mask_pending
+fn mask_run(board: &BoardIR, enabled: bool, rounds: usize) -> crate::RouteMetrics {
+    let cfg = RouterConfig {
+        threads: 1,
+        portfolio_size: 1,
+        backend: BackendMode::Cpu,
+        phase6: Phase6Config {
+            fixed_rounds: Some(rounds),
+            final_masks: enabled,
+            ..Phase6Config::off()
+        },
+        ..Default::default()
     };
+    route_board(board, &cfg).metrics
+}
+
+#[test]
+fn final_masks_respect_short_round_limits() {
+    let board = dense_parity_board();
+    let pending = |enabled, rounds| mask_run(&board, enabled, rounds).phase6.final_mask_pending;
     assert_eq!(pending(false, 1), 0);
     assert_eq!(pending(true, 0), 0);
     assert!(pending(true, 1) > 0);
+}
+
+#[test]
+fn final_masks_reach_pending_tasks_before_a_stall_exit() {
+    use crate::escape::tests::{ball_grid, board};
+
+    let mut pads = ball_grid(2, 2_000_000, 200_000);
+    pads.truncate(2);
+    pads[1].net_id = pads[0].net_id;
+    let mut board = board(2, (500_000, 250_000), pads);
+    let (_, bottom, _, top) = board.bbox_nm;
+    let (a, b) = (5_800_000, 6_200_000);
+    board.keepouts.push(grid_core::KeepoutIR {
+        layer_mask: u64::MAX,
+        block_tracks: true,
+        block_vias: true,
+        polygon_nm: vec![(a, bottom), (b, bottom), (b, top), (a, top)],
+        holes_nm: vec![],
+        circle: None,
+        bbox_nm: (a, bottom, b, top),
+        is_board_cutout: false,
+        clearance_nm: 0,
+    });
+    let metrics = mask_run(&board, true, 18);
+    assert_eq!(metrics.repair_rounds, 13);
+    assert_eq!(metrics.phase6.final_mask_pending, 1);
+    assert_eq!(metrics.internal_drc_violations, 0);
 }

@@ -106,7 +106,7 @@ pub struct Phase6Args {
     /// Isolate individual clearance experiments for fixed-arm comparisons.
     #[arg(long = "p6-stamp-parts", value_enum, value_delimiter = ',', conflicts_with_all = ["off", "exact_stamps"])]
     stamp_parts: Vec<StampPart>,
-    /// Use full DRC masks for unresolved tasks in the last scheduled first pass.
+    /// Use full DRC masks once in pass 1 at the first possible stall or earlier round limit.
     #[arg(long = "p6-final-masks", conflicts_with_all = ["off", "exact_stamps", "stamp_parts"])]
     final_masks: bool,
     #[arg(long = "p6-fixed-rounds")]

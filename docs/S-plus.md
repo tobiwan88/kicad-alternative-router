@@ -264,3 +264,7 @@ Raiden used three fewer vias and 7.431 mm less wire. RP Micro used one extra GND
 ### Wave 8.36 — [Give the blocked branch first choice on a repeated QFN route](../benchmarks/reports/wave836.md)
 
 RP Micro connected `21_CS` in three runs with both experimental options. Opens fell from 17 to 16 at a cost of one via and 20.640 mm of wire. The other nine configurations retained their copper. Raiden still has two opens. Only Tier 1 and Bunny passed cleanly. **S+ remains open.**
+
+### Wave 8.37 — [Reach the final repair pass across board families](../benchmarks/reports/wave837.md)
+
+With `--p6-final-masks`, DDR5 went from 12 to 10 opens and OpenJBOD from two to one in three candidate runs each. Both added four vias. Tier 1 and Bunny stayed clean. The option remains experimental. The next plane test should compare refilled pad groups with the internal component count. **S+ remains open.**
