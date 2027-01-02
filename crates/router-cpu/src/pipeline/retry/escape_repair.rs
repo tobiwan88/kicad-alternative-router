@@ -1,7 +1,8 @@
 use super::cage::{build_blocker_trials, collect_cage_blockers, collect_targets};
-use super::escape_diag::{avoid_zones_for_pads, record_recovered, TargetDiag};
-use super::escape_step::{route_pair_step, try_direct_pair, Step};
-use super::escape_tx::{collect_evicted, reconnect_evicted, EvictedNet};
+use super::escape_diag::{record_recovered, TargetDiag};
+use super::escape_step::try_direct_pair;
+use super::escape_tx::collect_evicted;
+use super::joint::{try_joint_trial, TrialSpec};
 use super::roi::TargetGrids;
 use super::route::LocalRouteCtx;
 use crate::{
@@ -13,88 +14,6 @@ use drc_check::{edit::DrcTxn, DrcEngine};
 use std::collections::BTreeMap;
 
 const MAX_TOTAL_TRIALS: usize = 64;
-
-struct TrialSpec<'a> {
-    t_task: &'a RouteTask,
-    endpoints: [usize; 2],
-    anchor_pad: usize,
-    dst_pad: usize,
-    before: &'a NetPartition,
-    evicted: &'a [EvictedNet],
-    grids: Option<&'a TargetGrids>,
-    pg: &'a PlaneGuard,
-}
-
-fn try_joint_trial(
-    ctx: &LocalRouteCtx<'_>,
-    tx: &mut DrcTxn<'_, '_>,
-    s: &TrialSpec<'_>,
-    t_max_v: &mut usize,
-    main_sc: &mut Option<AStarScratch>,
-) -> Result<(NetPartition, &'static str), String> {
-    let b = ctx.board;
-    let anchor_xy = (b.pads[s.anchor_pad].x_nm, b.pads[s.anchor_pad].y_nm);
-    let sp_ev = tx.savepoint();
-    let base_step = Step {
-        task: s.t_task,
-        dst: s.dst_pad,
-        before: s.before,
-        avoid: &[],
-        pair: super::roi::RepairPair::Target(s.grids),
-    };
-    let (t_res, tv) = route_pair_step(ctx, tx, &base_step, main_sc);
-    *t_max_v = (*t_max_v).max(tv);
-    let after = t_res?;
-    let r1 = s
-        .evicted
-        .iter()
-        .find_map(|ev| reconnect_evicted(ctx, tx, ev, anchor_xy, &[], main_sc).err());
-    let (mut last_err, fail_pads) = match r1 {
-        None => match s.pg.regression(b, tx.query()) {
-            None => return Ok((after, "connected")),
-            Some(r) => return Err(format!("plane:{r}")),
-        },
-        Some(err) => err,
-    };
-    if let Some((b_src, b_dst)) = fail_pads {
-        tx.rollback_to(sp_ev);
-        let avoid_b = avoid_zones_for_pads(&[b_src, b_dst]);
-        let st = Step {
-            avoid: &avoid_b,
-            ..base_step
-        };
-        if let Ok(a) = route_pair_step(ctx, tx, &st, main_sc).0 {
-            if s.evicted
-                .iter()
-                .all(|ev| reconnect_evicted(ctx, tx, ev, anchor_xy, &[], main_sc).is_ok())
-            {
-                match s.pg.regression(b, tx.query()) {
-                    None => return Ok((a, "avoid_b connected")),
-                    Some(r) => last_err = format!("plane:{r}"),
-                }
-            }
-        }
-    }
-    tx.rollback_to(sp_ev);
-    let t_pads: &[usize] = if s.evicted.len() > 1 {
-        &s.endpoints
-    } else {
-        std::slice::from_ref(&s.anchor_pad)
-    };
-    let avoid_t = avoid_zones_for_pads(t_pads);
-    if s.evicted
-        .iter()
-        .all(|ev| reconnect_evicted(ctx, tx, ev, anchor_xy, &avoid_t, main_sc).is_ok())
-    {
-        if let Ok(a) = route_pair_step(ctx, tx, &base_step, main_sc).0 {
-            match s.pg.regression(b, tx.query()) {
-                None => return Ok((a, "swap_order connected")),
-                Some(r) => last_err = format!("plane:{r}"),
-            }
-        }
-    }
-    Err(last_err)
-}
 
 pub(crate) fn run_escape_repair(
     ctx: &LocalRouteCtx<'_>,

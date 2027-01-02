@@ -15,6 +15,7 @@ mod escape_repair_v2_tests;
 mod escape_repair_v3_tests;
 mod escape_step;
 mod escape_tx;
+mod joint;
 pub(crate) mod mask;
 mod probe;
 mod roi;

@@ -260,3 +260,7 @@ The tscircuit and paper comparison led to a smaller change in opt-in QFN repair.
 ### Wave 8.35 — [Delay island stitching for contacted-only QFN repair](../benchmarks/reports/wave835.md)
 
 Raiden used three fewer vias and 7.431 mm less wire. RP Micro used one extra GND stitch. All ten configurations retained their open and error counts. All six Raiden `/EN` trials now reach reconnection and fail there. The [roadmap](autorouter-roadmap.md) prioritizes preserving escape access on both sides of each eviction. **S+ remains open.**
+
+### Wave 8.36 — [Give the blocked branch first choice on a repeated QFN route](../benchmarks/reports/wave836.md)
+
+RP Micro connected `21_CS` in three runs with both experimental options. Opens fell from 17 to 16 at a cost of one via and 20.640 mm of wire. The other nine configurations retained their copper. Raiden still has two opens. Only Tier 1 and Bunny passed cleanly. **S+ remains open.**

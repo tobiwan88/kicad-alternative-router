@@ -171,7 +171,7 @@ pub struct LayerIR {
     pub is_power_plane: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SegmentIR {
     pub net_id: NetId,
     pub layer_idx: usize,
@@ -182,7 +182,7 @@ pub struct SegmentIR {
     pub by_nm: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ViaIR {
     pub net_id: NetId,
     pub x_nm: i64,

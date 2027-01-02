@@ -10,6 +10,8 @@ Freeze input revisions, rules, layer roles, machine, router versions, command li
 
 ## Work in order
 
+[Wave 8.36](../benchmarks/reports/wave836.md) recovered `21_CS` on RP Micro by restoring the blocked branch first. On Raiden, all six `/EN` avoidance retries reproduced their original target copper. Step 1 remains open. Check for distinct legal exits before routing the target.
+
 | Step | Experiment | Pass condition or reason to stop |
 | --- | --- | --- |
 | 1. Recover both sides of an escape | On Raiden, preserve the original exit of each displaced branch while routing the target. For each [bounded eviction](../crates/router-cpu/src/pipeline/retry/axial.rs), remove the same mutable branch used by the trial, then probe at most 128 surface cells for distinct legal drill sites or an exit beyond the local blocker radius. Use live DRC for each leg. Score target and displaced endpoints together. Keep the existing trial caps and rollback checks. | Connect `/EN` without losing a pad group, moving a lock, or adding a warning or via-in-pad site. Reject a score that improves target access while leaving the first displaced net trapped. Log the failing net and the occupied exit. |
