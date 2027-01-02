@@ -21,13 +21,13 @@ Both binaries used the flag with automatic portfolios. Queued counts refer to th
 | Tier 1 | 2 | 0 | 0 → 0 | 0 | 27 → 27 | 368.147 → 368.147 |
 | Bunny | 4 | 0 | 0 → 0 | 0 | 487 → 487 | 3010.009 → 3010.009 |
 
-DDR5 connected `CS_N` and merged two GND components. OpenJBOD connected `/MCU/SPI0_MOSI`, leaving C9 pad 2 on GND open. Only these nets changed copper on the two boards. Both reached round 14. Two additional candidate runs per board reproduced the pad groups, copper inventories, via centers in SMD pads, DRC summaries and error and warning sites. Neither QFN option from [Wave 8.36](wave836.md) was enabled. Raiden and RP Micro retained their baseline copper.
+DDR5 connected `CS_N` and merged two GND components. OpenJBOD connected `/MCU/SPI0_MOSI`, leaving GND pad U1.19 isolated. [Wave 8.38](wave838.md) corrected the endpoint identification using refilled pad groups. Only these nets changed copper on the two boards. Both reached round 14. Two additional candidate runs per board reproduced the pad groups, copper inventories, via centers in SMD pads, DRC summaries and error and warning sites. Neither QFN option from [Wave 8.36](wave836.md) was enabled. Raiden and RP Micro retained their baseline copper.
 
 OpenJBOD has two annular width and nine hole clearance errors. RP Micro has six courtyard overlaps and one footprint type mismatch. These count against clean pass. The router flagged two thermal risk sites on OpenJBOD, five on Raiden and 28 on RP Micro. KiCad reported zero starved thermal errors on the six boards.
 
 ## Two limits on generalization
 
-**Plane connectivity.** Adding `--p6-plane-reconnect` once left DDR5 unchanged. On OpenJBOD the router recorded one reconnect, reduced `open_components_final` from 10 to 9 and added 1.188 mm of wire on `/+3.3vSB`. KiCad's refilled pad groups stayed identical and C9.2 was still open. Compare the internal plane partition with KiCad on the specific pad group before expanding the repair search.
+**Plane connectivity.** Adding `--p6-plane-reconnect` once left DDR5 unchanged. On OpenJBOD the router recorded one reconnect, reduced `open_components_final` from 10 to 9 and added 1.188 mm of wire on `/+3.3vSB`. KiCad's refilled pad groups stayed identical. The unconnected item linked C9.2 in the main group to isolated U1.19. Compare the internal plane partition with KiCad on the specific pad group before expanding the repair search.
 
 **Load sensitivity.** The table uses an isolated Bunny pair. The initial parent run overlapped a build and finished 13 PathFinder iterations with 481 vias and 2994.932 mm of wire. The initial candidate ran 14 iterations, gained one GND via center in an SMD pad and one track-centering warning relative to that parent. Both completed repair in one round, so neither reached the changed pass. In isolation both binaries ran 14 iterations and reproduced the initial candidate's copper, pads, warnings and via sites. [PathFinder](../../crates/router-cpu/src/pipeline/pathfinder.rs) checks elapsed time between iterations. This is a reason to compare equal work before drawing performance conclusions.
 

@@ -3,14 +3,31 @@ use crate::{
     types::{RouteTask, TaskGoal},
 };
 use grid_core::{BoardIR, NetId};
-use std::collections::BinaryHeap;
+use std::collections::{BTreeSet, BinaryHeap};
 
 pub(crate) fn ordered_open_pairs(
     board: &BoardIR,
     part: &NetPartition,
     limit: usize,
+    pending: &BTreeSet<usize>,
 ) -> Vec<(usize, usize, i64)> {
-    ordered_open_pairs_where(board, part, limit, |_, _| true)
+    let isolated: BTreeSet<_> = part
+        .groups()
+        .iter()
+        .filter_map(|group| match group.as_slice() {
+            [id] if pending.contains(id) => Some(*id),
+            _ => None,
+        })
+        .collect();
+    let mut pairs = ordered_open_pairs_where(board, part, limit, |a, b| {
+        isolated.is_empty() || isolated.contains(&a) || isolated.contains(&b)
+    });
+    for (a, b, _) in &mut pairs {
+        if isolated.contains(b) && !isolated.contains(a) {
+            std::mem::swap(a, b);
+        }
+    }
+    pairs
 }
 
 pub(crate) fn ordered_open_pairs_where(
@@ -105,11 +122,18 @@ fn ordered_open_pairs_streams_closest_pairs() {
     let b = board(2, (500_000, 250_000), pads);
     let d = drc_check::DrcEngine::new(&b);
     let part = NetPartition::of(&b, &d, 1, ContactMode::Exact);
-    assert!(ordered_open_pairs(&b, &part, 0).is_empty());
-    let top1 = ordered_open_pairs(&b, &part, 1);
+    assert!(ordered_open_pairs(&b, &part, 0, &BTreeSet::new()).is_empty());
+    let top1 = ordered_open_pairs(&b, &part, 1, &BTreeSet::new());
     assert_eq!(top1.len(), 1);
     assert_eq!((top1[0].0, top1[0].1), (0, 1));
-    let top2 = ordered_open_pairs(&b, &part, 2);
+    let pending = BTreeSet::from([2]);
+    assert_eq!(
+        ordered_open_pairs(&b, &part, 1, &pending),
+        [(2, 1, 5_000_000)]
+    );
+    let joined = NetPartition::new(vec![vec![0], vec![1, 2]]);
+    assert_eq!(ordered_open_pairs(&b, &joined, 1, &pending), top1);
+    let top2 = ordered_open_pairs(&b, &part, 2, &BTreeSet::new());
     assert_eq!(
         top2.iter().map(|&(a, b, _)| (a, b)).collect::<Vec<_>>(),
         vec![(0, 1), (1, 2)]

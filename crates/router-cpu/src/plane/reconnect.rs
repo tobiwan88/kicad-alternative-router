@@ -121,7 +121,11 @@ pub(super) fn commit_reconnect(
     Some(after_part)
 }
 
-pub(crate) fn reconnect_split_planes(ctx: &ReconnectCtx<'_>, d: &mut DrcEngine) -> usize {
+pub(crate) fn reconnect_split_planes(
+    ctx: &ReconnectCtx<'_>,
+    d: &mut DrcEngine,
+    pending: &BTreeSet<usize>,
+) -> usize {
     let b = ctx.board;
     let protected = super::protected_copper(b, ctx.constraints);
     let route_ctx = LocalRouteCtx {
@@ -132,7 +136,14 @@ pub(crate) fn reconnect_split_planes(ctx: &ReconnectCtx<'_>, d: &mut DrcEngine) 
         main: None,
     };
     let (mut attempts, mut reconnected) = (0, 0);
-    for net in &b.nets {
+    let mut nets: Vec<_> = b
+        .nets
+        .iter()
+        .filter(|n| b.planes.iter().any(|p| p.net_id == n.id))
+        .collect();
+    // A speculative split on an earlier pour can consume the entire repair budget.
+    nets.sort_by_key(|net| !net.pad_ids.iter().any(|id| pending.contains(id)));
+    for net in nets {
         if attempts >= MAX_ATTEMPTS {
             break;
         }
@@ -142,16 +153,12 @@ pub(crate) fn reconnect_split_planes(ctx: &ReconnectCtx<'_>, d: &mut DrcEngine) 
             .for_net(n)
             .and_then(|nc| nc.width_nm_override)
             .unwrap_or(net.width_nm);
-        if protected.contains(&n)
-            || !b.planes.iter().any(|p| p.net_id == n)
-            || width_nm <= 0
-            || width_nm < b.rules.min_track_width_nm
-        {
+        if protected.contains(&n) || width_nm <= 0 || width_nm < b.rules.min_track_width_nm {
             continue;
         }
         let mut before_part = NetPartition::of_with_islands(b, d, n, &Islands::build(b, d, n));
         while before_part.len() > 1 && attempts < MAX_ATTEMPTS {
-            let pairs = ordered_open_pairs(b, &before_part, MAX_ATTEMPTS - attempts);
+            let pairs = ordered_open_pairs(b, &before_part, MAX_ATTEMPTS - attempts, pending);
             let mut progressed = false;
             for (pa, pb, dist) in pairs {
                 if attempts >= MAX_ATTEMPTS {

@@ -33,6 +33,12 @@ pub(super) fn finish_planes(
 
     let guard_mode = args.cfg.phase6.plane_guard_mode();
     if args.cfg.phase6.plane_reconnect && !args.cfg.phase6.skip_island_stitching {
+        let pending = args
+            .tasks
+            .iter()
+            .zip(&args.committed)
+            .filter_map(|(task, route)| route.is_none().then_some(task.src_pad_id))
+            .collect();
         args.p6_stats.plane_reconnects = crate::plane::reconnect_split_planes(
             &crate::plane::ReconnectCtx {
                 board: args.board,
@@ -42,6 +48,7 @@ pub(super) fn finish_planes(
                 mode: guard_mode,
             },
             args.drc,
+            &pending,
         );
     }
 

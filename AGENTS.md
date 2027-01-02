@@ -2,6 +2,9 @@
 
 Code is the truth. Keep every module KISS, lean, and single-responsibility.
 
+## Choosing the next wave
+- Before selecting each wave, consult both a research agent and a PM agent. Have them compare the technical evidence, the user impact across board families and the checks that would justify keeping the change. Record the decision and remaining blockers in the wave report.
+
 ## Structure & Naming
 - Express architecture through folder and module names (`pipeline/`, `search/`, `tasks/`, `geometry/`, `post/`, `polish/`, `window_opt/`).
 - Use clear, self-documenting type, function, and variable names.

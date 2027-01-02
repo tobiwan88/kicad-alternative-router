@@ -268,3 +268,7 @@ RP Micro connected `21_CS` in three runs with both experimental options. Opens f
 ### Wave 8.37 — [Reach the final repair pass across board families](../benchmarks/reports/wave837.md)
 
 With `--p6-final-masks`, DDR5 went from 12 to 10 opens and OpenJBOD from two to one in three candidate runs each. Both added four vias. Tier 1 and Bunny stayed clean. The option remains experimental. The next plane test should compare refilled pad groups with the internal component count. **S+ remains open.**
+
+### Wave 8.38 — [Prioritize pending pads in plane repair](../benchmarks/reports/wave838.md)
+
+The opt-in reconnect pass avoided 1.188 mm of unnecessary copper on OpenJBOD. Its isolated GND pad is U1.19. C9.2 belongs to the main 147-pad group. None of the six boards gained a connection or a clean pass. **S+ remains open.**
