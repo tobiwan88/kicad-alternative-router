@@ -18,13 +18,6 @@ fn via_span(net_id: u32, x_nm: i64, y_nm: i64, top: usize, bottom: usize) -> Via
     }
 }
 
-fn full_cut(layer_idx: usize, x: i64, height: i64) -> SegmentIR {
-    let mut s = barrier(layer_idx, x);
-    s.ay_nm = 0;
-    s.by_nm = height;
-    s
-}
-
 fn finger_poly(x_end: i64, y0: i64, y1: i64) -> Vec<(i64, i64)> {
     vec![
         (0, 0),

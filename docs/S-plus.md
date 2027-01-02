@@ -256,3 +256,7 @@ Glasgow went from 56 to 54 opens with QFN repair. With contacted-only plane chec
 ### Wave 8.34 — [Reuse target grids for temporary avoidance](../benchmarks/reports/wave834.md)
 
 The tscircuit and paper comparison led to a smaller change in opt-in QFN repair. Preparing a temporary masked grid was about four times faster on a synthetic fixture. Median board time fell 1.8% on Raiden and 3.1% on RP Micro with both switches. Raiden’s median peak RSS rose 40.8 MiB. Clean passes remain limited to Tier 1 and Bunny. **S+ remains open.**
+
+### Wave 8.35 — [Delay island stitching for contacted-only QFN repair](../benchmarks/reports/wave835.md)
+
+Raiden used three fewer vias and 7.431 mm less wire. RP Micro used one extra GND stitch. All ten configurations retained their open and error counts. All six Raiden `/EN` trials now reach reconnection and fail there. The [roadmap](autorouter-roadmap.md) prioritizes preserving escape access on both sides of each eviction. **S+ remains open.**

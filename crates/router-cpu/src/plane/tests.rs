@@ -56,14 +56,46 @@ fn single_pour(mode: ZoneConnection, pad_override: Option<ZoneConnection>) -> Bo
     b
 }
 
+fn full_cut(layer_idx: usize, x: i64, height: i64) -> SegmentIR {
+    let mut s = barrier(layer_idx, x);
+    s.ay_nm = 0;
+    s.by_nm = height;
+    s
+}
+
+#[test]
+fn contacted_qfn_finalization_stitches_a_split_pour_once_unless_disabled() {
+    let mut b = fixture();
+    b.pads[1].x_nm = 6_000_000;
+    b.fixed_segments.push(full_cut(0, 7_000_000, b.bbox_nm.3));
+    for (skip_island_stitching, expected) in [(false, 1), (true, 0)] {
+        let cfg = crate::RouterConfig {
+            threads: 1,
+            backend: crate::BackendMode::Cpu,
+            enable_return_vias: false,
+            enable_window_opt: false,
+            phase6: crate::Phase6Config {
+                plane_islands: true,
+                plane_contacted_only: true,
+                qfn_repair: true,
+                skip_island_stitching,
+                ..crate::Phase6Config::off()
+            },
+            ..Default::default()
+        };
+        let result = crate::route_board(&b, &cfg);
+        assert_eq!(result.metrics.stitch_vias_added, expected);
+        assert_eq!(result.metrics.phase6.plane_islands_stitched, expected);
+        assert_eq!(result.metrics.plane_drop_tasks, 1);
+        assert_eq!(result.vias.len(), 1 + expected);
+    }
+}
+
 #[test]
 fn t44_bisected_pour_stitches_once() {
     let b = fixture();
     let mut d = DrcEngine::new(&b);
-    let mut s = barrier(0, 7_000_000);
-    s.ay_nm = 0;
-    s.by_nm = b.bbox_nm.3;
-    d.add_segment(s);
+    d.add_segment(full_cut(0, 7_000_000, b.bbox_nm.3));
     let map = Islands::build(&b, &d, 1);
     assert_eq!(
         map.pours[0]

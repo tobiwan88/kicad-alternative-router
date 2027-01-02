@@ -67,7 +67,7 @@ Route a board from the command line (the CLI accepts a KiCad board file):
 cargo run --release --bin kicad-router -- board.kicad_pcb
 ```
 
-For boards with open QFN leads, the experimental `--p6-qfn-repair` option tries surface exits and reroutes nearby traces. It can add substantial runtime. See the [KiCad verification results](benchmarks/reports/wave829.md) for limitations.
+For boards with open QFN leads, the experimental `--p6-qfn-repair` option tries surface exits and reroutes nearby traces. It can add substantial runtime. With `--p6-plane-contacted-only`, island stitching follows signal retries and QFN repair so a stitch via cannot occupy the escape first. Explicit `--p6-plane-reconnect` keeps stitching first. See the [KiCad verification results](benchmarks/reports/wave835.md) for trade-offs.
 
 Run `cargo run --release --bin kicad-router -- --help` to see available options. The `skills/kicad-autorouter/` directory contains the companion workflow skill.
 

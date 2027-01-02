@@ -1,8 +1,10 @@
+mod stitch;
 use super::FinalizeArgs;
 use crate::geometry::connectivity::{net_pad_components, NetPartition};
 use crate::types::TapPort;
 use grid_core::{SegmentIR, ViaIR};
 use std::time::Instant;
+use stitch::{stitch_islands, stitch_stage, StitchStage};
 
 pub(super) fn count_access_vias(final_vias: &[ViaIR], tap_ports: &[Vec<TapPort>]) -> usize {
     final_vias
@@ -24,19 +26,9 @@ pub(super) fn finish_planes(
     args: &mut FinalizeArgs<'_, '_>,
     mut stitch_vias_added: usize,
 ) -> (usize, Vec<usize>) {
-    if args.cfg.phase6.plane_islands && !args.cfg.phase6.skip_island_stitching {
-        let start = Instant::now();
-        for n in &args.board.nets {
-            stitch_vias_added += crate::plane::stitch_orphan_islands(
-                args.board,
-                args.drc,
-                args.constraints,
-                n.id,
-                args.cfg.allow_via_in_pad,
-            );
-        }
-        args.p6_stats.plane_islands_stitched = stitch_vias_added;
-        args.p6_stats.finalize_ms += start.elapsed().as_secs_f64() * 1000.0;
+    let stitch = stitch_stage(&args.cfg.phase6);
+    if stitch == Some(StitchStage::BeforeRepair) {
+        stitch_vias_added = stitch_islands(args, stitch_vias_added);
     }
 
     let guard_mode = args.cfg.phase6.plane_guard_mode();
@@ -79,6 +71,10 @@ pub(super) fn finish_planes(
             args.tasks,
             &mut args.p6_stats.escape_repairs,
         ));
+    }
+
+    if stitch == Some(StitchStage::AfterRepair) {
+        stitch_vias_added = stitch_islands(args, stitch_vias_added);
     }
 
     if args.cfg.phase6.thermal_bridge && !args.cfg.phase6.skip_island_stitching {
